@@ -16,19 +16,25 @@ evidence for each row is in the two audit comments on #220.
 
 The farm's phones are James's or Jim's (W33d on #192). Hugo re-encodes
 every photo it serves, which drops EXIF, so no served image carries
-location data; the originals marked GPS still hold it in the
-repository.
+location data. No tracked original holds GPS either: the six rows
+noted below had their GPS tags stripped with exiftool on 2026-12-15,
+every other tag and every pixel unchanged, and
+`test/image-gps.test.mjs` keeps every tracked image without it
+(2026-12-15: this said the originals marked GPS still hold it). The
+commits before that one still do, and James decided that day not to
+rewrite the public history, which would change every later commit's
+hash and could not recall copies already cloned.
 
 | File | Made by | Credit | Source and notes |
 | --- | --- | --- | --- |
 | `assets/images/chicken-suit.jpg` | Jim | | Photo of the farm's table at the Foster Farmers’ Market, fall 2025, someone in a chicken suit behind it. No person in it can be identified, so no permission is needed. James supplied the file for #224. |
 | `assets/images/grill.jpg` | James | | A whole chicken and its parts cooking on a round charcoal grill, which James cooked and photographed on 2026-10-26 (13:35 by the file's own timestamp) with the farm's iPhone 14 Pro, exported in Pixelmator Pro. It is the first of two shots a minute apart. James chose and supplied the file (#303): the second shot first (comment 6423373984), then this one instead. Resized to 2400px wide, uncropped, EXIF and GPS stripped. Beside How to buy on the home page. It replaced `cooked.jpg`, so the home page carries no photo credit. |
-| `assets/images/chicks.jpg` | James or Jim | | Farm iPhone, exported in Pixelmator Pro. June post. Original has GPS. |
-| `assets/images/ivy-sniffs-chick.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro. June post. Original has GPS. |
-| `assets/images/photogenic-hen.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro. June post. Original has GPS. |
-| `assets/images/tilted-market.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro. August post, home markets band. Original has GPS. |
-| `assets/images/winter-tunnel.jpg` | James or Jim | | iPhone 14 Pro, Pixelmator Pro. Home ways band (#137), Instagram slide 5. Original has GPS. |
-| `assets/images/egg-basket.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro, 2024. Unused on the site; kept for the Instagram questions on #192. Original has GPS. |
+| `assets/images/chicks.jpg` | James or Jim | | Farm iPhone, exported in Pixelmator Pro. June post. GPS stripped 2026-12-15, pixels unchanged (this said the original has GPS). |
+| `assets/images/ivy-sniffs-chick.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro. June post. GPS stripped 2026-12-15, pixels unchanged (this said the original has GPS). |
+| `assets/images/photogenic-hen.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro. June post. GPS stripped 2026-12-15, pixels unchanged (this said the original has GPS). |
+| `assets/images/tilted-market.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro. August post, home markets band. GPS stripped 2026-12-15, pixels unchanged (this said the original has GPS). |
+| `assets/images/winter-tunnel.jpg` | James or Jim | | iPhone 14 Pro, Pixelmator Pro. Home ways band (#137), Instagram slide 5. GPS stripped 2026-12-15, pixels unchanged (this said the original has GPS). |
+| `assets/images/egg-basket.jpg` | James or Jim | | Farm iPhone, Pixelmator Pro, 2024. Unused on the site; kept for the Instagram questions on #192. GPS stripped 2026-12-15, pixels unchanged (this said the original has GPS). |
 | `assets/images/chickens.jpg` | James or Jim | | iPhone 13 Pro Max, 2024. The ordering-tour post's closing figure (#430); until then unused, kept for the Instagram questions on #192. |
 | `assets/images/brooder.jpg` | James | | Three-day-old chicks in the brooder, 2000 × 1125, handed to the coordinator directly (2026-10-26). EXIF and location stripped. Spring figure of the "Three Quarters of the Way" post (#431). |
 | `assets/images/sheep-with-broilers.jpg` | James | | A sheep by a pen of broilers, from IMG_7109: the clean original of the Instagram post's cover (not the mockup with text on it), scaled from 4032 to 2400 wide. EXIF and location stripped. Summer figure of the "Three Quarters of the Way" post (#431). |
