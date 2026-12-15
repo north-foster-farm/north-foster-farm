@@ -158,9 +158,12 @@ and the full e2e suite that gates `main`, is the #502 rule in
 "Promoting to staging and e2e" in `docs/cloud-lanes.md` (2026-11-01:
 the copy here moved there, #494). None of the three ever
 takes a merge commit or a rebase-merge, and `main` moves only by a
-fast-forward from `staging`: promotion moves a branch to a SHA already
-checked, so the commit that ships is the commit that was tested. A
-hotfix rides the same road ("Hotfix" in `docs/cloud-lanes.md`).
+fast-forward: to `staging`'s head, or to the head of a release branch
+cut at a commit `staging` was held at, once `staging` has moved on
+(`bin/nff promote main release/<name>`, #902, 2026-12-15).
+Promotion moves a branch to a SHA already checked, so the commit that
+ships is the commit that was tested. A hotfix rides the same road
+("Hotfix" in `docs/cloud-lanes.md`).
 
 Four rulesets enforce it (`docs/security.md`). Only one has a bypass
 actor: `updates: admins only` lets the Admin role push, and no one
@@ -173,8 +176,9 @@ since James's rule of 2026-11-18 it covers all three and `main` takes
 no merge). `staging` and `main` also require `lint-and-test`,
 `supply-chain` and `codeql`, so a push to a commit with no passing
 check is refused. `next` requires no check, so the lanes can push to
-it. `bin/nff promote staging|main` makes the two promotions and
-refuses anything that is not a fast-forward of a commit that passed.
+it. `bin/nff promote staging|main [release/<name>]` makes the
+promotions and refuses anything that is not a fast-forward of a commit
+that passed.
 
 With branch deploys allowed for it on Netlify, `staging` has the
 stable address `staging--north-foster-farm.netlify.app` (the

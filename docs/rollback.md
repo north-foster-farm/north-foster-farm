@@ -33,9 +33,10 @@ for every release.)
    (`docs/daily-check.md`), and refund each where it was taken.
 3. **Fix on `next`**, let it reach `staging`, check it there, then the
    coordinator releases it to `main` after James's go, as a release
-   branch (`bin/nff promote main release/<name>`, below). The usual
-   path applies, including `lint-and-test` (2026-11-01, #494: this
-   said `main` is fast-forwarded, the flow before the launch merge).
+   branch (`bin/nff promote main release/<name>`, below), which
+   fast-forwards `main` to it. The usual path applies, including
+   `lint-and-test` (2026-12-15, #902: the release branch was a merge
+   commit until linear history reached `main`).
 4. **Check production** with the live checks on #237 (the launch
    guide's, which is no longer a file),
    then turn maintenance off (`bin/nff --production maintenance off`)
@@ -447,30 +448,32 @@ git -C <site> push origin revert-release:next
 ```
 
 The push to `next` starts CI. Once `lint-and-test`, `supply-chain`,
-`codeql`, `build` and `record-shape` are green on it, promote:
+`codeql`, `build` and `record-shape` are green on it, promote it to
+`staging`, hold `staging` there until the full e2e run has passed on
+the revert's commit, cut `release/<name>` at that commit, and release
+it:
 
 ```
 bin/nff promote staging
-bin/nff promote main
+git -C <site> push origin <revert commit>:refs/heads/release/<name>
+bin/nff promote main release/<name>
 ```
 
-`promote main` refuses until James's `LGTM` is on the open
-staging-to-main pull request, put on after the revert reached
-`staging`, and until the full e2e suite has passed against `staging`
-on the revert's own commit (point 7 of "Promoting to staging and
-e2e" in `docs/cloud-lanes.md`). If no
-such pull request is open, the first run opens it and stops.
-
-**Since the launch merge, `main` is promoted from a release branch.**
-The launch put a merge commit on `main` alone, and the linear-history rule
-keeps it off `staging`, so `staging` is no fast-forward of `main` any
-more and plain `promote main` refuses. Every later release, a revert
-included, goes as `release/<name>` (first parent `main`, second parent
-the `staging` commit, same tree) and `bin/nff promote main
-release/<name>`; see `docs/security.md`. To undo the launch itself,
-put one commit on `next` that restores the first parent's tree
-(`ff6270cf`), carry it through `staging`, and release it that way.
-Resetting `main` to that first parent instead needs the `no
+**A release, a revert included, goes from a release branch.**
+`promote main release/<name>` fast-forwards `main` to the branch's
+head whether `staging` still stands there or has moved on. It refuses
+until James's `LGTM` is on the open pull request from
+`release/<name>` into `main`, put on after the branch's last push,
+and until the full e2e suite has passed against `staging` on the
+revert's own commit (point 7 of "Promoting to staging and e2e" in
+`docs/cloud-lanes.md`). If no such pull request is open, the first
+run opens it and stops. Once `main` has moved, it deletes the branch
+(`docs/security.md`, 2026-12-15, #902: this described the release
+branch as a merge commit, which linear history on `main` refuses).
+To undo the launch itself, put one commit on `next` that restores
+the tree `main` held before the launch merge (`ff6270cf`), carry it
+through `staging`, and release it that way. Resetting `main` to
+`ff6270cf` instead needs the `no
 force-push` ruleset off, which only James can do, and it republishes
 the invoice checkout beside records the new code wrote, which the
 fix-forward rule above exists to avoid.

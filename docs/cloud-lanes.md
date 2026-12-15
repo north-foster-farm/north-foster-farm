@@ -309,9 +309,11 @@ here instead of restating it (2026-11-01, #494).
 7. **Production is promoted only from the exact commit the full suite
    passed on,** and only after James OKs `staging`. A green run on an
    earlier commit doesn't count once a later fix lands. `bin/nff
-   promote main` refuses a commit (for a release branch, its staging
-   parent) that is not the head of a successful run of the E2E staging
-   workflow on `e2e/staging-full` whose specs ran. The one exception
+   promote main` refuses a commit (for a release branch, its head)
+   that is not the head of a successful run of the E2E staging
+   workflow on `e2e/staging-full` whose specs ran, so staging served
+   it when they did (2026-12-15, #902: this said a release branch's
+   staging parent, from when the branch was a merge). The one exception
    is recorded (#654, 2026-11-18): a failed full run is accepted when
    every test that failed in it meets all three conditions. It is
    named, by spec and title, in `e2e/staging-exempt.json` at that

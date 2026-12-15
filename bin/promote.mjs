@@ -23,9 +23,9 @@
 // James's LGTM goes on it. Run it again once both are in.
 //
 // For main it also refuses a commit the full e2e suite has not passed
-// on against staging (#502, 2026-10-28): the commit itself, or for a
-// release branch its staging parent, must be the head of a successful
-// E2E staging run on e2e/staging-full whose specs ran. A green run on
+// on against staging (#502, 2026-10-28): the commit itself must be the
+// head of a successful E2E staging run on e2e/staging-full whose specs
+// ran, so staging served it when they did. A green run on
 // an earlier commit does not count once a later fix lands. Without one,
 // a failed run is accepted only through the recorded exemption in
 // bin/staging-exempt.mjs (#654), which prints each exemption it used
@@ -43,17 +43,19 @@
 // last edit, refuses any failure not listed, and once main has moved
 // logs `promote.override`.
 //
-// A release branch (`promote main release/<name>`, James, 2026-10-26)
-// takes main one step by a merge commit instead of moving it to a
-// staging commit: its first parent is exactly main, its second parent
-// is a commit already on staging, and its tree is that commit's tree,
-// so the merge adds nothing staging did not already hold. It is still
-// a fast-forward of main, and the commit itself, not staging's, must
-// carry the green checks and the approval: the pull request is the one
-// from the release branch, and the label is dated against the push of
-// that branch. A release branch is rebuilt by force-push, which the
-// activity records apart from a push, and its first push as a branch
-// creation; both count here and only here.
+// A release branch (`promote main release/<name>`, #902; James,
+// 2026-11-22, on #889) is cut from a commit staging was held at, and
+// main fast-forwards to its head whether staging still stands there or
+// has moved on (bin/promote-release.mjs). The head must be a linear
+// descendant of main, never a merge, and staging must once have been
+// pushed to it. The pull request is the one from the release branch,
+// and the label is dated against the push of that branch. A release
+// branch is rebuilt by force-push, which the activity records apart
+// from a push, and its first push as a branch creation; both count
+// here and only here. A draft pull request, or an LGTM a bot put on,
+// is refused. Once main has moved, `promote.release` logs the move at
+// once, and then the branch is deleted on origin while it still stands
+// at the released commit, and locally.
 
 import { execFile } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
@@ -68,6 +70,10 @@ import {
   SHIPPED_PAST, flakyInLog, named, retriedInLog, shippedPast,
   shippedPastItem,
 } from "./e2e/retries.mjs";
+import {
+  Refusal, closeRelease, heldOnStaging, linearRelease, logMove,
+  releaseApproval, sendMove, shipNow,
+} from "./promote-release.mjs";
 import {
   EXEMPTIONS, exemptionProblems, judgedRun, stagingExemption,
 } from "./staging-exempt.mjs";
@@ -129,12 +135,15 @@ export const USAGE = `
                                       when none is open, and stops.
                                       Reports the dependency audit
                                       without blocking on it. With a
-                                      release branch, main takes its
-                                      merge commit: first parent main,
-                                      second parent on staging, staging's
-                                      tree. Main also needs a passed full
+                                      release branch, main fast-forwards
+                                      to its head, a commit staging was
+                                      held at, whether staging stands
+                                      there still or has moved on; no
+                                      merge commit is taken, and the
+                                      branch is deleted once main has
+                                      moved. Main also needs a passed full
                                       e2e run against staging on that
-                                      staging commit (e2e/staging-full),
+                                      commit (e2e/staging-full),
                                       or a failed one whose failures are
                                       all exempt (e2e/staging-exempt.json)
                                       or all listed with a reason under
@@ -189,15 +198,18 @@ export const pullRequest = (branch = FROM.main) => {
   const staging = branch === FROM.main;
   const lead = staging
     ? "Fast-forwards main to the head of staging."
-    : `Moves main to the merge commit at the head of ${branch}.`;
+    : `Fast-forwards main to the head of ${branch}, a commit staging was `
+      + "held at.";
+  const command = staging ? "bin/nff promote main"
+    : `bin/nff promote main ${branch}`;
 
   return {
     title: staging ? "Promote staging to main" : `Promote ${branch} to main`,
     head: branch,
     base: "main",
-    body: `${lead} Opened by \`bin/nff promote main\` so release-audit `
-      + "runs on it. Label it LGTM to approve, then run `bin/nff promote "
-      + "main` again. It is never merged here: main moves only by "
+    body: `${lead} Opened by \`${command}\` so release-audit runs on it. `
+      + `Label it LGTM to approve, then run \`${command}\` again. It is `
+      + "never merged here: main moves only by "
       + "fast-forward.\n\n"
       + "Release checklist:\n\n"
       + "- [ ] Dates confirmed on every changed post and policy page",
@@ -217,34 +229,6 @@ export const fromStaging = (pulls) => fromBranch(pulls, FROM.main);
 export const pushedAt = (activity, sha, types = PUSH_TYPES) => activity
   .filter((a) => types.includes(a.activity_type) && a.after === sha)
   .map((a) => a.timestamp).sort().at(-1);
-
-// Whether `sha` is a release merge: two parents, the first exactly main,
-// the second a commit staging holds, and no tree of its own. `facts`
-// come from git: `parents` (the commit's, in order), `main`, `tree`
-// (the commit's), `secondTree` and `onStaging` (the second parent is
-// an ancestor of staging, or staging itself). -> { ok, reason }.
-export const releaseShape = ({
-  parents, main, tree, secondTree, onStaging,
-}) => {
-  if (parents.length !== 2) {
-    return { ok: false, reason: "a release must be a merge commit with "
-      + `two parents, and this one has ${parents.length}` };
-  }
-  if (parents[0] !== main) {
-    return { ok: false, reason: "the first parent of a release must be "
-      + `main (${main}), and it is ${parents[0]}` };
-  }
-  if (!onStaging) {
-    return { ok: false, reason: `the second parent (${parents[1]}) is not `
-      + "on staging" };
-  }
-  if (tree !== secondTree) {
-    return { ok: false, reason: "the merge changes the tree of its "
-      + "second parent, so it holds something staging does not" };
-  }
-
-  return { ok: true, reason: `release merge of ${parents[1]}` };
-};
 
 // The names of the checks that finished green on a commit.
 export const passedChecks = (runs) => new Set(runs
@@ -361,21 +345,6 @@ const isAncestor = async (sh, ancestor, descendant) => {
   }
 };
 
-// What git says about a release merge, for releaseShape().
-const releaseFacts = async (sh, sha, main) => {
-  const parents = (await sh(["rev-list", "--parents", "-n", "1", sha]))
-    .split(" ").slice(1);
-  const second = parents[1];
-
-  return {
-    parents, main,
-    tree: await sh(["rev-parse", `${sha}^{tree}`]),
-    secondTree: second ? await sh(["rev-parse", `${second}^{tree}`]) : "",
-    onStaging: second
-      ? await isAncestor(sh, second, `origin/${FROM.main}`) : false,
-  };
-};
-
 // Whether the full suite passed against staging on `sha`, from the
 // workflow's runs on e2e/staging-full and, for each green one, its
 // jobs. A reply without them counts as no run, so it refuses; a failed
@@ -477,6 +446,8 @@ export const listUnchanged = async (api, { pr, timeline }) => {
     .at(-1);
   let edited;
 
+  // These two stay plain errors, not Refusals: the override's guard
+  // tests (#696) read them as "Error: Refused: ...".
   try {
     const got = (await api("graphql", { query: EDITED,
       vars: { owner, name, number: pr.number } }))?.data?.repository
@@ -511,10 +482,10 @@ const shipPast = async (api, { pr, sha, listed, refusal }) => {
   const unlisted = read.failed.filter((t) => !listed.has(named(t)));
 
   if (unlisted.length) {
-    throw new Error(`Refused: these tests failed every try in staging run `
-      + `${run.id} and are not listed with a reason under "${SHIPPED_PAST}" `
-      + `on PR #${pr.number}: ${unlisted.map(named).join("; ")}.\n${
-        pasteHint(pr, unlisted)}`);
+    throw new Refusal("Refused: these tests failed every try in staging "
+      + `run ${run.id} and are not listed with a reason under `
+      + `"${SHIPPED_PAST}" on PR #${pr.number}: ${
+        unlisted.map(named).join("; ")}.\n${pasteHint(pr, unlisted)}`);
   }
 
   return {
@@ -616,15 +587,16 @@ export const promote = async (
 ) => {
   const {
     sh = git, api = ghApi, show = defaultShow, audit = npmAudit,
+    ship = shipNow,
   } = deps;
 
   if (!FROM[target]) throw new Error("Promote staging or main.");
   if (release !== undefined) {
     if (target !== "main") {
-      throw new Error("Refused: only main takes a release branch.");
+      throw new Refusal("Refused: only main takes a release branch.");
     }
     if (!RELEASE_BRANCH.test(release)) {
-      throw new Error(`Refused: ${release} is not a release/<name> branch.`);
+      throw new Refusal(`Refused: ${release} is not a release/<name> branch.`);
     }
   }
 
@@ -637,9 +609,8 @@ export const promote = async (
 
   if (sha === there) return out(`${target} is already at ${from} (${sha}).`);
 
-  // The staging commit the full suite must have passed on, and the
-  // exemptions that stood in for a green run on it, when any did.
-  let tested = sha;
+  // The exemptions that stood in for a green full run on the commit,
+  // when any did.
   let exempted;
   // The run that was accepted and its flaky tests (#693), and the
   // override that accepted a failed one, when it did.
@@ -647,20 +618,18 @@ export const promote = async (
   let overridden;
 
   if (release) {
-    const facts = await releaseFacts(sh, sha, there);
-    const shape = releaseShape(facts);
-
-    if (!shape.ok) throw new Error(`Refused: ${shape.reason}. Nothing is `
-      + "pushed.");
-    out(shape.reason);
-    [, tested] = facts.parents;
+    await linearRelease(sh, { release, head: sha, main: there });
+    await heldOnStaging(api, { repo: REPO, release, head: sha });
+    out(`${release} is a fast-forward of main to ${sha}, a commit staging `
+      + "was held at.");
   } else if (!await isAncestor(sh, `origin/${target}`, `origin/${from}`)) {
-    // A release merge puts a commit on main that staging never held, so
-    // from then on staging is no fast-forward of main.
-    const hint = target === "main" ? " If main holds a release merge, "
-      + "release from a branch: `promote main release/<name>`." : "";
+    // A commit on main that staging never held leaves staging no
+    // fast-forward of main until staging is rebased onto it (#890).
+    const hint = target === "main" ? " If main holds a commit staging "
+      + "lacks, rebase staging onto main with `bin/nff rebase-staging`, "
+      + "then promote again." : "";
 
-    throw new Error(`Refused: ${from} is not a fast-forward of ${target}.`
+    throw new Refusal(`Refused: ${from} is not a fast-forward of ${target}.`
       + `${hint} Nothing is pushed.`);
   }
 
@@ -669,7 +638,7 @@ export const promote = async (
   const missing = missingChecks(runs, target);
   const refuseMissing = (names) => {
     if (names.length) {
-      throw new Error(`Refused: ${sha} has no green ${names.join(", ")}.`);
+      throw new Refusal(`Refused: ${sha} has no green ${names.join(", ")}.`);
     }
   };
 
@@ -679,7 +648,7 @@ export const promote = async (
 
   for (const line of audited.counts) out(`audit ${line}`);
   if (audited.failed && AUDIT_BLOCKS) {
-    throw new Error("Refused: the dependency audit has unresolved "
+    throw new Refusal("Refused: the dependency audit has unresolved "
       + "findings on this commit.");
   }
 
@@ -690,7 +659,7 @@ export const promote = async (
 
     if (!pulls.length) {
       if (dryRun) {
-        throw new Error(`Refused: no ${release
+        throw new Refusal(`Refused: no ${release
           ? `pull request from ${release} into main`
           : "staging-to-main pull request"} is open. Without --dry-run, `
           + "this opens one and stops.");
@@ -700,7 +669,7 @@ export const promote = async (
         { fields: pullRequest(branch) });
 
       out(`Opened PR #${opened.number}: ${opened.html_url}`);
-      throw new Error(`Refused for now: PR #${opened.number} is new. `
+      throw new Refusal(`Refused for now: PR #${opened.number} is new. `
         + "Promote again once release-audit is green on it and it has "
         + `the ${APPROVAL_LABEL} label.`);
     }
@@ -718,11 +687,12 @@ export const promote = async (
         release ? RELEASE_PUSH_TYPES : PUSH_TYPES),
     });
 
-    if (!verdict.ok) throw new Error(`Refused: ${verdict.reason}.`);
+    if (!verdict.ok) throw new Refusal(`Refused: ${verdict.reason}.`);
+    if (release) releaseApproval({ pr, timeline, label: APPROVAL_LABEL });
     refuseMissing(missing.filter((name) => PR_CHECKS.includes(name)));
     out(verdict.reason);
 
-    const suite = await stagingSuite(api, tested);
+    const suite = await stagingSuite(api, sha);
 
     if (suite.ok) {
       out(suite.reason);
@@ -736,7 +706,7 @@ export const promote = async (
       // tests, or the exemption could not read a log with retries in it.
       try {
         exempted = await stagingExemption({
-          api, show, repo: REPO, staging: STAGING_E2E, sha: tested,
+          api, show, repo: REPO, staging: STAGING_E2E, sha,
           refusal: suite.reason,
         });
         for (const line of exempted.lines) out(line);
@@ -747,20 +717,20 @@ export const promote = async (
           // With retries on, the exemption cannot accept a retried
           // failure, so say how the override would (#696, qa 1). The
           // refusal itself stays the exemption's, word for word.
-          const read = await retriedRun(api, tested).catch(() => null);
+          const read = await retriedRun(api, sha).catch(() => null);
 
           if (read?.failed.length) out(pasteHint(pr, read.failed));
           throw error;
         }
         if (listed.size) await listUnchanged(api, { pr, timeline });
         overridden = await shipPast(api, {
-          pr, sha: tested, listed, refusal: error,
+          pr, sha, listed, refusal: error,
         });
         for (const f of overridden.failures) {
           out(`shipped past, as PR #${pr.number} lists it: ${named(f)}: ${
             printable(f.reason)}`);
         }
-        out(`full e2e failed on staging at ${tested} only on tests PR `
+        out(`full e2e failed on staging at ${sha} only on tests PR `
           + `#${pr.number} lists: ${printable(overridden.run.html_url)}`);
         accepted = overridden;
       }
@@ -774,12 +744,14 @@ export const promote = async (
         + `"${FLAKY_MILESTONE}".`);
     }
 
-    return out(`Would fast-forward ${target} to ${sha}.`);
+    return out(`Would fast-forward ${target} to ${sha}${release
+      ? `, then delete ${release}` : ""}.`);
   }
 
   await sh(["push", "origin", `${sha}:refs/heads/${target}`]);
 
   // On record once main has moved, never for a refusal or a dry run.
+  if (release) logMove({ release, head: sha, before: there });
   if (exempted) {
     log.info({
       event: "promote.exemptions", by: "cli", target, before: there,
@@ -794,19 +766,23 @@ export const promote = async (
       failures: overridden.failures,
     });
   }
+  if (release) await sendMove(ship, out);
   if (accepted) {
     await fileFlaky(api, { flaky: accepted.flaky, run: accepted.run,
-      sha: tested, out });
+      sha, out });
   }
+  out(`${target} is now at ${sha}.`);
 
-  return out(`${target} is now at ${sha}.`);
+  return release
+    ? closeRelease(sh, { release, head: sha, out })
+    : undefined;
 };
 
 // `promote main release/<name>`: the one word after the branch names
 // the release branch. Anything more is refused, not ignored.
 export const promoteCommand = (action, rest, { flags, out }, deps) => {
   if (rest.length > 1) {
-    throw new Error("Refused: promote takes at most one release branch.");
+    throw new Refusal("Refused: promote takes at most one release branch.");
   }
 
   return promote(action, {

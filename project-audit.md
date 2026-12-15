@@ -77,8 +77,9 @@ both current, both pinned in exactly one place each.
      Netlify's supported-versions doc first. Local can stay newer
      than the pin only if the build is proven on the pinned one
      (`nvm use` before `bin/prod` to prove it).
-4. Verify via deploy preview (branch push), then land on main and
-   confirm the production deploy log shows the pinned versions.
+4. Verify via deploy preview (branch push), then release it to main
+   through `bin/nff promote main release/<name>` and confirm the
+   production deploy log shows the pinned versions.
 5. System side: note the Homebrew story for THIS machine — how hugo
    updates (`brew upgrade hugo` is unpinned; decide whether that is
    fine given the netlify.toml pin is authoritative, or whether to

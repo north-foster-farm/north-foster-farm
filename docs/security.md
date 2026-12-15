@@ -290,7 +290,8 @@ this said three rulesets, none with a bypass actor):
   `linear history: next, staging` (2026-11-18, #612: this said linear
   history on `next` and `staging` only, so that `main` could take a
   release branch's merge; since James's rule of 2026-11-18 `main`
-  moves only by a fast-forward from `staging`).
+  moves only by a fast-forward, and since 2026-12-15, #902, to a
+  release branch's head as well as to `staging`'s).
 - `updates: admins only (next, staging, main)` (25783412): the
   "restrict updates" rule, with the repository's Admin role as its
   one bypass actor (always), so only an admin's push moves the three
@@ -331,34 +332,47 @@ check belongs to its SHA. So:
   see an advisory published since. When to promote is the #502 rule
   in "Promoting to staging and e2e" in `docs/cloud-lanes.md`
   (2026-11-01: the copy here moved there, #494). `promote main`
-  checks its point 7: the commit, or a release's staging
-  parent, must be the head of a successful E2E staging run on
+  checks its point 7: the commit must be the head of a successful
+  E2E staging run on
   `e2e/staging-full` whose `Run` step passed, read from the Actions
   API (`stagingSuite` in `bin/promote.mjs`). A run that stood down for
   a newer deploy also ends green, but runs no spec, so it does not
   count.
-- **A release branch to `main`:** no longer used (2026-11-18, #612):
-  linear history now covers `main`, which refuses the merge this
-  describes, and a hotfix takes `next`, `staging` and `main` instead
-  ("Hotfix" in `docs/cloud-lanes.md`). The code is still in
-  `bin/promote.mjs`. `bin/nff promote main release/<name>`
-  (James, 2026-10-26) takes `main` one step by a merge commit, so that
-  every staging commit stays reachable from `main`. It is still a
-  fast-forward of `main`. The commit must have exactly two parents: the
-  first is `main` as it is now, the second is a commit `staging`
-  already holds, and the commit's tree is that second parent's, so the
-  merge adds nothing `staging` did not. The checks, the pull request and
-  the `LGTM` label are those of this commit and its own branch, not
-  `staging`'s: the pull request is the open one from `release/<name>`
-  into `main`, and the label must be newer than the push (a creation or
-  a force-push, which the activity records apart from a push) that left
-  the branch at this commit. A rebuilt branch is a new commit, so the
-  checks and the label start again. The name must match
-  `release/[a-z0-9-]+`. `main`'s ruleset allows this because linear
-  history is required on `next` and `staging` only. Once `main` holds
-  a release merge, that commit is on `main` alone, so `staging` is no
-  fast-forward of `main` and plain `promote main` refuses: every later
-  release, a hotfix included, is a release branch too.
+- **A release branch to `main`:** `bin/nff promote main
+  release/<name>` (#902, from James's answers of 2026-11-22 on #889)
+  fast-forwards `main` to the head of a release branch cut from a
+  commit `staging` was held at, whether `staging` still stands there
+  or has moved on. It never makes a merge commit and never
+  force-pushes `main`. Its guards:
+  - The head descends from `main` with no merge commit between them.
+  - `staging` was once pushed or force-pushed to exactly that commit
+    (its activity, not mere ancestry: a commit `staging` passed over
+    in one push never stood as its head).
+  - The full e2e run passed on that commit, as above, so the specs
+    ran while `staging` served it. The exemption and the override
+    apply as on `staging`'s path.
+  - The checks are the head's own, and the approval is the open pull
+    request from `release/<name>` into `main` at that head. A draft
+    pull request is refused. The `LGTM` label must be newer than the
+    push (a creation or a force-push, which the activity records
+    apart from a push) that left the branch at the head, and a label
+    a bot put on is refused. An agent acting through James's own
+    account looks exactly like him to this check, so it stops a
+    workflow's token and bot accounts, never an agent holding his
+    token.
+  - The name is `release/`, then a lowercase letter or digit, then
+    any lowercase letters, digits and hyphens
+    (`^release\/[a-z0-9][a-z0-9-]*$`).
+
+  Once `main` has moved, promote logs `promote.release` with the
+  branch's name and head at once and sends it to the log store before
+  any cleanup that could fail or be interrupted. A failed send is
+  reported, and the cleanup goes on. Then it deletes the branch on origin by its full ref, leased on the
+  released commit, so a branch pushed to since the fetch is left and
+  said. The local branch goes only when it is at that commit, and
+  `promote.release_deleted` records what went. Until 2026-12-15 this
+  path took a merge commit, which linear history on `main` refused
+  from 2026-11-18, #612.
 
 **There is no pull-request rule on `main`.** It would reject the
 fast-forward, and the only way past it is a bypass for the one account

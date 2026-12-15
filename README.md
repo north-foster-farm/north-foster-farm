@@ -250,7 +250,8 @@ command quoted here had fallen behind `netlify.toml`, #494.)
 Work lands on `next`, which does not build. Promotion is a
 fast-forward push, never a merge: `staging` moves to a `next` commit
 that passed its checks, and `main` to a `staging` commit James has
-OKed, from a release branch since the launch (`docs/staging.md`).
+OKed, by way of a release branch cut at that commit
+(`bin/nff promote main release/<name>`, `docs/staging.md`).
 When each moves is the #502 rule in "Promoting to staging and e2e" in
 `docs/cloud-lanes.md`. The `LGTM` label merges only pull
 requests into `next`: it waits for the check on the labeled head,

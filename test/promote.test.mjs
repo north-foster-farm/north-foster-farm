@@ -5,8 +5,7 @@ import { describe, it } from "node:test";
 
 import {
   REQUIRED_CHECKS, approval, auditCommit, fromBranch, fromStaging,
-  fullRuns, missingChecks, promote, promoteCommand, pushedAt, releaseShape,
-  specsRan,
+  fullRuns, missingChecks, promote, promoteCommand, pushedAt, specsRan,
 } from "../bin/promote.mjs";
 
 // The E2E staging workflow's runs on e2e/staging-full and their jobs:
@@ -123,14 +122,22 @@ describe("bin/nff promote", () => {
     assert.deepEqual(pushes(w.calls), []);
   });
 
-  it("points main at a release branch once staging cannot fast-forward it",
+  // No release merge can reach main since #902, so the way back is to
+  // rebase staging onto main with the guarded command (#890).
+  it("points to rebasing staging once staging cannot fast-forward main",
     async () => {
       const w = world({ descends: false, heads: { staging: SHA, main: OLD } });
+      let message = "";
 
-      const refusal = promote("main", { out: w.out }, w.deps);
+      await assert.rejects(promote("main", { out: w.out }, w.deps),
+        (error) => {
+          message = String(error?.message);
 
-      await assert.rejects(refusal, /not a fast-forward of main\. If main/);
-      await assert.rejects(refusal, /`promote main release\/<name>`/);
+          return true;
+        });
+      assert.match(message, /not a fast-forward of main/);
+      assert.match(message, /rebas\w*.{0,40}\bstaging\b|rebase-staging/i);
+      assert.doesNotMatch(message, /release merge/i);
       assert.deepEqual(pushes(w.calls), []);
     });
 
@@ -484,15 +491,14 @@ describe("promoting main", () => {
 describe("promoting a release branch", () => {
   const BRANCH = "release/launch";
   const REPO = "north-foster-farm/north-foster-farm";
-  const MERGE = "c".repeat(40);
-  const STAGED = "d".repeat(40);
-  const TREE = "e".repeat(40);
+  // The release branch's head, a commit staging was held at (#902).
+  const CUT = "c".repeat(40);
   const AFTER = "2026-10-18T11:00:00Z";
-  const created = (sha = MERGE, type = "branch_creation") => ({
+  const created = (sha = CUT, type = "branch_creation") => ({
     activity_type: type, ref: `refs/heads/${BRANCH}`, after: sha,
     timestamp: PUSHED,
   });
-  const pr = (head = MERGE, ref = BRANCH, repo = REPO) => [{
+  const pr = (head = CUT, ref = BRANCH, repo = REPO) => [{
     number: 8, head: { sha: head, ref, repo: { full_name: repo } },
     labels: [{ name: "LGTM" }],
   }];
@@ -500,16 +506,16 @@ describe("promoting a release branch", () => {
     event: "labeled", label: { name: "LGTM" }, created_at: at,
   }];
 
-  // The git facts of a release merge, over the generic world: the
-  // commit's parents, its tree and its second parent's, and whether
-  // that parent is on staging. `paths` records the API paths asked.
+  // The git facts of a release branch, over the generic world: the
+  // head's parents (by default one, main), and whether the head is on
+  // staging. Staging stood at the head before the branch was cut.
+  // `paths` records the API paths asked.
   const releaseWorld = ({
-    parents = [OLD, STAGED], tree = TREE, secondTree = TREE,
-    onStaging = true, pulls = pr(), timeline = label(),
-    activity = [created()], ...rest
+    parents = [OLD], onStaging = true, pulls = pr(), timeline = label(),
+    activity = [created(), pushOf(CUT, "2026-10-18T10:10:00Z")], ...rest
   } = {}) => {
     const base = world({
-      heads: { [BRANCH]: MERGE, staging: STAGED, main: OLD },
+      heads: { [BRANCH]: CUT, staging: CUT, main: OLD },
       pulls, timeline, activity, ...rest,
     });
     const paths = [];
@@ -517,12 +523,7 @@ describe("promoting a release branch", () => {
       if (args[0] === "rev-list") {
         base.calls.push(args.join(" "));
 
-        return [MERGE, ...parents].join(" ");
-      }
-      if (args[0] === "rev-parse" && args[1].endsWith("^{tree}")) {
-        base.calls.push(args.join(" "));
-
-        return args[1].startsWith(MERGE) ? tree : secondTree;
+        return [CUT, ...parents].join(" ");
       }
       if (args[0] === "merge-base" && args[3] === "origin/staging"
         && args[2] !== "origin/main" && !onStaging) {
@@ -532,114 +533,78 @@ describe("promoting a release branch", () => {
 
       return base.deps.sh(args);
     };
+    // The activity of the branch asked about, as GitHub answers it.
     const api = async (path, options) => {
       paths.push(path);
+      if (!path.includes("/activity?")) return base.deps.api(path, options);
 
-      return base.deps.api(path, options);
+      const q = new URL(path, "https://x/").searchParams;
+
+      return activity.filter((a) => (!q.get("ref") || a.ref === q.get("ref"))
+        && (!q.get("activity_type")
+          || a.activity_type === q.get("activity_type")));
     };
 
     return { ...base, paths, deps: { ...base.deps, sh, api } };
   };
+  // The pushes that move main: a release also deletes its branch.
+  const toMain = (calls) => pushes(calls)
+    .filter((c) => c.endsWith(":refs/heads/main"));
   const release = (w, extra = {}) => promote("main",
     { out: w.out, release: BRANCH, ...extra }, w.deps);
 
-  it("pushes the merge commit of an approved pull request", async () => {
-    const w = releaseWorld();
-
-    await release(w);
-
-    assert.deepEqual(pushes(w.calls), [`push origin ${MERGE}:refs/heads/main`]);
-    assert.ok(w.lines.includes("PR #8 approved"));
-    assert.ok(w.calls.includes(`rev-list --parents -n 1 ${MERGE}`));
-    assert.ok(w.paths.some((p) => p.includes(`/commits/${MERGE}/`)));
-    assert.ok(w.paths.some((p) => p.includes(`ref=refs/heads/${BRANCH}&`)));
-    assert.ok(!w.calls.some((c) => /--force|-f\b/.test(c)));
-  });
-
-  it("asks the staging parent, not the merge, for the full suite",
-    async () => {
-      const w = releaseWorld({ suite: [STAGED] });
-
-      await release(w);
-
-      assert.equal(pushes(w.calls).length, 1);
-      assert.ok(w.paths.some((p) => p.includes("/actions/workflows/"
-        + `e2e-staging.yml/runs?branch=e2e/staging-full&head_sha=${STAGED}&`)));
-      assert.ok(!w.paths.some((p) => p.includes(`head_sha=${MERGE}`)));
-    });
-
   it("does not count a green run on an earlier staging commit",
     async () => {
-      const w = releaseWorld({ suite: [OLD, MERGE] });
+      const w = releaseWorld({ suite: [OLD] });
 
       await assert.rejects(release(w),
-        /full e2e suite has not passed against staging on d{40}/);
+        /full e2e suite has not passed against staging on c{40}/);
       assert.deepEqual(pushes(w.calls), []);
     });
 
   it("counts a rebuilt branch's force-push as the push", async () => {
-    const ok = releaseWorld({ activity: [created(MERGE, "force_push")] });
+    // Staging stood at the head before the branch was rebuilt.
+    const activity = [created(CUT, "force_push"),
+      pushOf(CUT, "2026-10-18T10:10:00Z")];
+    const ok = releaseWorld({ activity });
     const stale = releaseWorld({
-      activity: [created(MERGE, "force_push")],
-      timeline: label("2026-10-18T10:15:00Z"),
+      activity, timeline: label("2026-10-18T10:15:00Z"),
     });
 
     await release(ok);
 
-    assert.equal(pushes(ok.calls).length, 1);
+    assert.equal(toMain(ok.calls).length, 1);
     await assert.rejects(release(stale),
       /older than the push that brought this commit to release\/launch/);
     assert.deepEqual(pushes(stale.calls), []);
   });
 
   it("finds no push of the commit in other branch activity", async () => {
-    const w = releaseWorld({ activity: [created(OLD)] });
+    const w = releaseWorld({
+      activity: [created(OLD), pushOf(CUT, "2026-10-18T10:10:00Z")],
+    });
 
     await assert.rejects(release(w),
       /no push that brought this commit to release\/launch/);
     assert.deepEqual(pushes(w.calls), []);
   });
 
-  it("refuses a commit that is not a two-parent merge", async () => {
-    const one = releaseWorld({ parents: [OLD] });
-    const three = releaseWorld({ parents: [OLD, STAGED, "f".repeat(40)] });
+  it("refuses a release branch whose head is a merge commit", async () => {
+    const w = releaseWorld({ parents: [OLD, "d".repeat(40)] });
 
-    await assert.rejects(release(one), /two parents, and this one has 1/);
-    await assert.rejects(release(three), /two parents, and this one has 3/);
-    assert.deepEqual([...pushes(one.calls), ...pushes(three.calls)], []);
-  });
-
-  it("refuses a first parent that is not main", async () => {
-    const w = releaseWorld({ parents: ["f".repeat(40), STAGED] });
-
-    await assert.rejects(release(w), /first parent of a release must be main/);
+    await assert.rejects(release(w), /^Refused.*merge/);
     assert.deepEqual(pushes(w.calls), []);
   });
 
-  it("refuses a second parent that staging does not hold", async () => {
-    const w = releaseWorld({ onStaging: false });
-
-    await assert.rejects(release(w), /second parent .* is not on staging/);
-    assert.deepEqual(pushes(w.calls), []);
-  });
-
-  it("refuses a merge whose tree is not its second parent's", async () => {
-    const w = releaseWorld({ tree: "9".repeat(40) });
-
-    await assert.rejects(release(w), /holds something staging does not/);
-    assert.deepEqual(pushes(w.calls), []);
-  });
-
-  it("asks the merge commit itself for every required check", async () => {
+  it("asks the release head itself for every required check", async () => {
     const w = releaseWorld({ runs: without("codeql", "release-audit") });
 
     await assert.rejects(release(w), /no green codeql\./);
-    assert.ok(w.paths.some((p) => p.includes(`/commits/${MERGE}/check-runs`)));
-    assert.ok(!w.paths.some((p) => p.includes(`/commits/${STAGED}/`)));
+    assert.ok(w.paths.some((p) => p.includes(`/commits/${CUT}/check-runs`)));
     assert.deepEqual(pushes(w.calls), []);
   });
 
-  it("refuses with no green release-audit on the approved merge",
+  it("refuses with no green release-audit on the approved release head",
     async () => {
       const w = releaseWorld({ runs: without("release-audit") });
 
@@ -649,25 +614,24 @@ describe("promoting a release branch", () => {
 
   it("does not take the staging-to-main pull request as approval",
     async () => {
-      const w = releaseWorld({ pulls: pr(MERGE, "staging") });
+      const w = releaseWorld({ pulls: pr(CUT, "staging") });
 
       await assert.rejects(release(w), /PR #9 is new/);
       assert.equal(w.posts.length, 1);
       assert.deepEqual(pushes(w.calls), []);
     });
 
-  it("opens the release pull request when none is open, and stops",
-    async () => {
-      const w = releaseWorld({ pulls: [] });
+  it("refuses with no release pull request open, and opens none that "
+    + "speaks of a merge commit", async () => {
+    const w = releaseWorld({ pulls: [] });
 
-      await assert.rejects(release(w), /PR #9 is new/);
-      assert.deepEqual(
-        [w.posts[0].fields.head, w.posts[0].fields.base], [BRANCH, "main"]);
-      assert.match(w.posts[0].fields.title, /release\/launch/);
-      assert.match(w.posts[0].fields.body, /merge commit/);
-      assert.doesNotMatch(w.posts[0].fields.body, /[a-f0-9]{40}/);
-      assert.deepEqual(pushes(w.calls), []);
-    });
+    await assert.rejects(release(w), /^Refused/);
+    for (const { fields } of w.posts) {
+      assert.deepEqual([fields.head, fields.base], [BRANCH, "main"]);
+      assert.doesNotMatch(fields.body, /merge commit/);
+    }
+    assert.deepEqual(pushes(w.calls), []);
+  });
 
   it("refuses a pull request whose head is an earlier build", async () => {
     const w = releaseWorld({ pulls: pr("a".repeat(40)) });
@@ -687,10 +651,10 @@ describe("promoting a release branch", () => {
   });
 
   it("ignores a pull request from a fork's release branch", async () => {
-    const w = releaseWorld({ pulls: pr(MERGE, BRANCH, "someone/x") });
+    const w = releaseWorld({ pulls: pr(CUT, BRANCH, "someone/x") });
 
     await assert.rejects(release(w), /PR #9 is new/);
-    assert.deepEqual(fromBranch(pr(MERGE, BRANCH, "someone/x"), BRANCH), []);
+    assert.deepEqual(fromBranch(pr(CUT, BRANCH, "someone/x"), BRANCH), []);
     assert.deepEqual(pushes(w.calls), []);
   });
 
@@ -730,7 +694,7 @@ describe("promoting a release branch", () => {
   it("does nothing when main is already at the release", async () => {
     const w = releaseWorld();
 
-    w.deps.sh = async (args) => (args[0] === "rev-parse" ? MERGE : "");
+    w.deps.sh = async (args) => (args[0] === "rev-parse" ? CUT : "");
     await release(w);
 
     assert.deepEqual(pushes(w.calls), []);
@@ -761,30 +725,11 @@ describe("promoting a release branch", () => {
       await promoteCommand("main", [BRANCH],
         { flags: {}, out: w.out }, w.deps);
 
-      assert.deepEqual(pushes(w.calls),
-        [`push origin ${MERGE}:refs/heads/main`]);
+      assert.deepEqual(toMain(w.calls),
+        [`push origin ${CUT}:refs/heads/main`]);
       assert.throws(() => promoteCommand("main", [BRANCH, "x"],
         { flags: {}, out: w.out }, w.deps), /at most one release branch/);
     });
-
-  it("releaseShape() names the first thing wrong", () => {
-    const good = {
-      parents: [OLD, STAGED], main: OLD, tree: TREE, secondTree: TREE,
-      onStaging: true,
-    };
-
-    assert.equal(releaseShape(good).ok, true);
-    assert.match(releaseShape({ ...good, parents: [] }).reason, /has 0/);
-    assert.match(
-      releaseShape({ ...good, main: SHA }).reason, /first parent/);
-    assert.match(
-      releaseShape({ ...good, onStaging: false }).reason, /not on staging/);
-    assert.match(
-      releaseShape({ ...good, secondTree: SHA }).reason, /tree/);
-    assert.match(
-      releaseShape({ ...good, parents: [SHA, STAGED], onStaging: false })
-        .reason, /first parent/);
-  });
 });
 
 describe("the audit at promotion", () => {
