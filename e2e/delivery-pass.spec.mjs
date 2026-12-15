@@ -13,13 +13,15 @@
 // this spec checks.
 
 import catalog from "../data/catalog.json" with { type: "json" };
-import terms from "../data/delivery.json" with { type: "json" };
 import { cannedDates } from "./support/canned.mjs";
+import { TODAY, moneyFor } from "./support/money-day.mjs";
 import { OrderPage, SKU, expect, test } from "./support/order.mjs";
 
-// From the data, so the spec follows a new minimum (it goes to $50 on
-// 1 January 2027) or a new price. One dozen eggs is under any minimum.
-const { deliveryMinimum: MINIMUM, deliveryFee: FEE_DOLLARS } = terms.money;
+// From the data for the day the spec runs, so it follows a new minimum
+// (it goes to $50 on 1 January 2027) or a new price. One dozen eggs is
+// under any minimum.
+const { deliveryMinimum: MINIMUM, deliveryFee: FEE_DOLLARS } =
+  moneyFor(TODAY);
 const EGGS = catalog.groups.flatMap((g) => g.items)
   .find((i) => i.sku === SKU.eggs).price;
 

@@ -3,6 +3,7 @@
 
 import { readFileSync } from "node:fs";
 
+import { TODAY, moneyFor } from "./support/money-day.mjs";
 import {
   OrderPage, SKU, expect, settleCart, test,
 } from "./support/order.mjs";
@@ -11,6 +12,9 @@ import { PLENTY } from "./support/stock.mjs";
 const catalog = JSON.parse(readFileSync(
   new URL("../data/catalog.json", import.meta.url), "utf8"
 ));
+// The delivery minimum in force on the day the spec runs: $50 from
+// 2027-01-01 (data/delivery.json, money.changes).
+const MINIMUM = `$${moneyFor(TODAY).deliveryMinimum}`;
 
 test.describe("order page", () => {
   test("an empty cart owes nothing and cannot continue", async ({ page }) => {
@@ -26,10 +30,10 @@ test.describe("order page", () => {
     await expect(order.discountRow).toBeHidden();
     await expect(order.next).toBeDisabled();
     await expect(order.nudge).toHaveText(
-      "Delivery requires $40 or more."
+      `Delivery requires ${MINIMUM} or more.`
     );
     await expect(order.short).toHaveText(
-      "Delivery requires $40 or more after discounts."
+      `Delivery requires ${MINIMUM} or more after discounts.`
     );
   });
 

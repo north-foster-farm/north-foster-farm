@@ -5,22 +5,27 @@
 // date. From 1 January 2027 a SKU never changes.
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import catalog from "../data/catalog.json" with { type: "json" };
 import aliases from "../data/skuAliases.json" with { type: "json" };
 import {
   archived, current, currentLines, indexCatalog, shownLines,
 } from "../assets/scripts/order/lib/catalog.mjs";
+import { parseAdd } from "../assets/scripts/order/form/add-query.mjs";
 
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const items = [...indexCatalog(catalog).values()];
 const map = readFileSync(new URL("../docs/sku-map.csv", import.meta.url),
   "utf8").trim().split("\n");
 
-// Feet keep their old SKU until this week's weights set their tiers
-// (6305037316).
-const PENDING = new Set(["NFF-CHK-FET-0075-0125"]);
+// The feet's rename, decided 2026-12-15 (#287), before the freeze.
+const OLD_FEET = "NFF-CHK-FET-0075-0125";
+const NEW_FEET = "NFF-CHK-FET-10-14";
+const FEET_NAME = "Feet, 1.0 – 1.4 lbs";
 
 // An item's tier as its row shows it, without the product's name.
 const tier = (item) => item.row.replace(/^[^,]+, /, "");
@@ -42,7 +47,7 @@ describe("SKUs", () => {
 
   it("carry the bounds their tier names", () => {
     for (const item of items) {
-      if (archived(item) || PENDING.has(item.sku)) continue;
+      if (archived(item)) continue;
 
       const range = tier(item).match(/^(\d\.\d) – (\d\.\d) lbs$/);
       const up = tier(item).match(/^(\d\.\d) lbs and up$/);
@@ -97,6 +102,53 @@ describe("data/skuAliases.json", () => {
       "NFF-CHK-BRSBL-10-12");
     assert.equal(current("NFF-CHK-EGG-LG", aliases), "NFF-CHK-EGG-LG");
     assert.equal(current("toString", aliases), "toString");
+  });
+});
+
+// The feet move to their tier's SKU before the freeze (#287, James,
+// 2026-12-15).
+describe("the feet's SKU (#287)", () => {
+  const index = indexCatalog(catalog);
+
+  it("is mapped old to new in docs/sku-map.csv and data/skuAliases.json, " +
+    "dated 2026-12-15", () => {
+    assert.ok(map.includes(`${OLD_FEET},${NEW_FEET},2026-12-15`),
+      "docs/sku-map.csv has no dated row for the feet");
+    assert.equal(aliases[OLD_FEET], NEW_FEET);
+  });
+
+  // Everything but the map, its copy and the tests, which name the old
+  // SKU on purpose. Docs are neither data, script nor function.
+  it("is named by its old SKU in no data file, script or function, " +
+    "except the map, the aliases and tests", () => {
+    const named = spawnSync("git", ["grep", "-l", "-F", OLD_FEET], {
+      cwd: ROOT, encoding: "utf8",
+    }).stdout.split("\n").filter(Boolean);
+    const exempt = (path) => path === "docs/sku-map.csv"
+      || path === "data/skuAliases.json"
+      || /^(test|e2e|docs)\//.test(path);
+
+    assert.deepEqual(named.filter((path) => !exempt(path)), []);
+  });
+
+  // The order page resolves each ?add= SKU through `current`
+  // (form/links.js), and a saved cart's lines go through `current` on
+  // restore and `shownLines` in the header.
+  it("resolves a saved cart line and a reorder link that name the old " +
+    "SKU to the feet under the new one", () => {
+    const [link] = parseAdd(`${OLD_FEET}:2`);
+    const linked = current(link.sku, aliases);
+
+    assert.equal(linked, NEW_FEET);
+    assert.equal(index.get(linked)?.name, FEET_NAME);
+    assert.equal(link.qty, 2);
+
+    const saved = [{ sku: OLD_FEET, qty: 3 }];
+
+    assert.deepEqual(currentLines(saved, aliases),
+      [{ sku: NEW_FEET, qty: 3 }]);
+    assert.deepEqual(shownLines(saved, aliases, index),
+      [{ sku: NEW_FEET, qty: 3 }]);
   });
 });
 

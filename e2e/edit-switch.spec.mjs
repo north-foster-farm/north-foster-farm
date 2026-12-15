@@ -9,6 +9,7 @@ import {
   NONCE, eggOrder, firstDate, firstPickup, postOrder,
 } from "./support/api.mjs";
 import { SKU, expect, test, uniqueEmail } from "./support/order.mjs";
+import { TODAY, moneyFor } from "./support/money-day.mjs";
 import { signIn } from "./support/session.mjs";
 import {
   BACK_OFFICE_MISSING, BASE_URL, backOffice, clearMail, closeOrder,
@@ -17,6 +18,16 @@ import {
 import { withScope } from "./support/stock.mjs";
 
 const UPDATED = "Your order is updated";
+
+// One dozen is $7: enough to clear the delivery minimum in force on
+// the day the spec runs ($50 from 2027-01-01), less any bulk tier they
+// reach, in cents. Six on $40, eight on $50, and neither reaches a
+// tier.
+const MONEY = moneyFor(TODAY);
+const DOZENS = Math.ceil(MONEY.deliveryMinimum / 7);
+const TIER = [...MONEY.bulkTiers].reverse()
+  .find((t) => DOZENS * 7 >= t.threshold);
+const PAID = (DOZENS * 7 - (TIER ? TIER.off : 0)) * 100;
 
 // No retries (#693): a retry would pay a second time on staging.
 test.describe.configure({ mode: "serial", retries: 0 });
@@ -42,12 +53,11 @@ test.describe("switching a paid order between pickup and delivery", () => {
     });
   };
 
-  // One dozen is $7; six clear the delivery minimum.
   test.beforeAll(async ({ request }) => {
     since = new Date();
 
     const { status, body } = await postOrder(request, await eggOrder(
-      request, { email, nonce: NONCE.ok, qty: 6, claimedTotal: 4200 }
+      request, { email, nonce: NONCE.ok, qty: DOZENS, claimedTotal: PAID }
     ));
 
     expect(status, JSON.stringify(body)).toBe(200);
@@ -70,7 +80,7 @@ test.describe("switching a paid order between pickup and delivery", () => {
     const body = {
       idempotencyKey: `qa-e2e-switch-${Date.now().toString(36)}${
         Math.random().toString(36).slice(2, 6)}`,
-      lines: [{ sku: SKU.eggs, qty: 6 }],
+      lines: [{ sku: SKU.eggs, qty: DOZENS }],
       ...change,
       ...(payment && { payment }),
     };
@@ -109,14 +119,16 @@ test.describe("switching a paid order between pickup and delivery", () => {
       },
     }, { method: "card", sourceId: NONCE.ok });
 
-    expect(priced.totals).toMatchObject({ deliveryFee: 500, total: 4700 });
+    expect(priced.totals).toMatchObject({
+      deliveryFee: 500, total: PAID + 500,
+    });
     expect(answer.difference).toBe(500);
 
     const record = await orderRecord(orderId);
 
     expect(record.fulfilment.method).toBe("delivery");
-    expect(record.totals.total).toBe(4700);
-    expect(record.payments.map((p) => p.amount)).toEqual([4200, 500]);
+    expect(record.totals.total).toBe(PAID + 500);
+    expect(record.payments.map((p) => p.amount)).toEqual([PAID, 500]);
     expect(record.edits.at(-1)).toMatchObject({ switched: true });
     // Square cannot change a fulfillment's type, so a new order carries
     // it.
@@ -145,12 +157,12 @@ test.describe("switching a paid order between pickup and delivery", () => {
       fulfilment: { method: "onfarm", date, onfarm: { window } },
     });
 
-    expect(priced.totals).toMatchObject({ deliveryFee: 0, total: 4200 });
+    expect(priced.totals).toMatchObject({ deliveryFee: 0, total: PAID });
 
     const record = await orderRecord(orderId);
 
     expect(record.fulfilment).toMatchObject({ method: "onfarm", date });
-    expect(record.totals.total).toBe(4200);
+    expect(record.totals.total).toBe(PAID);
     expect(record.refunds.map((r) => [r.amount, r.source]))
       .toEqual([[500, "customer"]]);
     expect(record.refunds[0].squareRefundId).toBeTruthy();

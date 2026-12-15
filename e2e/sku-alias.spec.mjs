@@ -1,9 +1,12 @@
-// SKUs renamed on 2026-10-21 (#267, docs/sku-map.csv). A past order's
-// Reorder link and a saved cart still carry the old ones: the order
-// page maps them to the new ones (data/skuAliases.json), names an
-// archived one, and never shows a customer a raw SKU. An order holding
-// an old SKU can't be changed, only cancelled (test/account.test.mjs
-// holds the server's side).
+// SKUs renamed on 2026-10-21 and 2026-12-15 (#267, #287,
+// docs/sku-map.csv). A past order's Reorder link and a saved cart
+// still carry the old ones: the order page maps them to the new ones
+// (data/skuAliases.json), names an archived one, and never shows a
+// customer a raw SKU. A paid order holding a renamed SKU can be
+// changed, its line under the new SKU. One holding a SKU no alias
+// leads to can't be changed, only cancelled (test/edit.test.mjs and
+// test/account.test.mjs hold the server's side). (2026-12-15, #287:
+// this said no order holding an old SKU could be changed.)
 
 import { CUSTOMER, ORDER, cannedDates } from "./support/canned.mjs";
 import { OrderPage, SUITE_STOCK, expect, test } from "./support/order.mjs";
@@ -16,6 +19,30 @@ const HEN = "NFF-CHK-CRN-0000-0300";
 // no line here reads a count the spec didn't set.
 test.use({ stockPins: { ...SUITE_STOCK, [HEN]: 0 } });
 const qty = (page, sku) => page.locator(`[data-qty="${sku}"]`);
+
+// In neither the catalog nor data/skuAliases.json.
+const UNKNOWN = "NFF-CHK-GONE-10-12";
+
+// A paid order of two packs under `sku`, as /api/account/orders sends
+// it.
+const holding = (sku, canChange) => ({
+  ...ORDER,
+  lines: [{ sku, label: "Boneless Breasts, 1.0 – 1.2 lbs",
+    qty: 2, unitPrice: 15, lineTotal: 30 }],
+  totals: { ...ORDER.totals, subtotal: 3000, total: 3000 },
+  canChange,
+});
+
+// The account and the dates canned, so this runs on a local build.
+const canned = async (page, order) => {
+  await page.route("**/api/me", (route) => route.fulfill({
+    json: { signedIn: true, customer: CUSTOMER },
+  }));
+  await page.route("**/api/account/orders", (route) => route.fulfill({
+    json: { orders: [order] },
+  }));
+  await cannedDates(page);
+};
 
 test.describe("old SKUs (#267)", () => {
   test("a Reorder link with an old SKU adds the product", async ({ page }) => {
@@ -53,32 +80,40 @@ test.describe("old SKUs (#267)", () => {
     await expect(qty(page, NEW)).toHaveValue("3");
   });
 
-  test("an order holding one offers Cancel, not a change",
+  test("an order holding one can be changed without losing the line",
     async ({ page }) => {
-      const held = {
-        ...ORDER,
-        lines: [{ sku: OLD, label: "Boneless Breasts, 1.0 – 1.2 lbs",
-          qty: 2, unitPrice: 15, lineTotal: 30 }],
-        canChange: false,
-      };
+      // As the server answers once a renamed SKU can change (#287).
+      const held = holding(OLD, true);
 
-      await page.route("**/api/me", (route) => route.fulfill({
-        json: { signedIn: true, customer: CUSTOMER },
-      }));
-      await page.route("**/api/account/orders", (route) => route.fulfill({
-        json: { orders: [held] },
-      }));
-      await cannedDates(page);
+      await canned(page, held);
       await page.goto("/account/#orders");
 
       const card = page.locator(`#order-${ORDER.id}`);
 
-      await expect(card.getByRole("button", { name: "Cancel order" }))
-        .toBeVisible();
       await expect(card.getByRole("link", { name: "Change items" }))
-        .toHaveCount(0);
-      await expect(card.getByRole("button", {
-        name: /^Change (delivery|pickup)$/,
-      })).toHaveCount(0);
+        .toBeVisible();
+
+      const stock = page.waitForResponse("**/api/stock");
+
+      await page.goto(`/order/?edit=${ORDER.id}`);
+      await stock;
+      await expect(qty(page, NEW)).toHaveValue("2");
+      await expect(qty(page, OLD)).toHaveCount(0);
     });
+
+  test("an order holding a SKU no alias leads to offers Cancel, not a " +
+    "change", async ({ page }) => {
+    await canned(page, holding(UNKNOWN, false));
+    await page.goto("/account/#orders");
+
+    const card = page.locator(`#order-${ORDER.id}`);
+
+    await expect(card.getByRole("button", { name: "Cancel order" }))
+      .toBeVisible();
+    await expect(card.getByRole("link", { name: "Change items" }))
+      .toHaveCount(0);
+    await expect(card.getByRole("button", {
+      name: /^Change (delivery|pickup)$/,
+    })).toHaveCount(0);
+  });
 });

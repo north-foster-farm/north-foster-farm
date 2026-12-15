@@ -6,8 +6,9 @@ import { rescueCheckout } from "../netlify/functions/lib/checkout.mjs";
 import {
   diffLines, editOrder, farmEdit, finishEditVenmo, payloadFor,
 } from "../netlify/functions/lib/edit.mjs";
+import catalog from "../data/catalog.json" with { type: "json" };
 import {
-  cancelOrder, changeOrder, planChange,
+  cancelOrder, changeOrder, listOrders, planChange,
 } from "../netlify/functions/lib/account.mjs";
 import {
   amendOrder, getCheckout, getOrder, paymentsOf,
@@ -752,15 +753,19 @@ describe("a paid order holding an archived line", () => {
   });
 });
 
-// An order holding a SKU the catalog no longer knows (placed before
-// the rename, #267) can't be changed: saving would drop that line and
-// refund it. It can still be cancelled.
+// An order holding a SKU the catalog doesn't know, and no rename in
+// data/skuAliases.json leads to, can't be changed: saving would drop
+// that line and refund it. It can still be cancelled. (2026-12-15,
+// #287: this held a renamed SKU, which the feet's rename lets an
+// order change through the aliases.)
+const UNKNOWN = "NFF-CHK-GONE-10-19";
+
 describe("a paid order holding an unknown SKU", () => {
   it("refuses a change", async () => {
     const { stores, id } = await placed();
 
     await amendOrder(stores, id, {
-      lines: [{ sku: "NFF-CHK-WHL-0350-0400", label: "Whole Chicken, " +
+      lines: [{ sku: UNKNOWN, label: "Whole Chicken, " +
         "3.5 – 3.9 lbs", qty: 2, unitPrice: 30, lineTotal: 60 }],
     }, "test.renamed", now);
 
@@ -769,9 +774,88 @@ describe("a paid order holding an unknown SKU", () => {
     }, fakeSquare().square);
 
     assert.equal(result.status, 409);
-    assert.equal((await getOrder(stores, id)).lines[0].sku,
-      "NFF-CHK-WHL-0350-0400");
+    assert.equal((await getOrder(stores, id)).lines[0].sku, UNKNOWN);
   });
+});
+
+// The feet's SKU changes before the freeze (#287, 2026-12-15). A paid
+// order placed before then holds the old one, and the farm still
+// packs, changes and refunds it.
+describe("a paid order holding the feet's old SKU", () => {
+  const OLD_FEET = "NFF-CHK-FET-0075-0125";
+  const NEW_FEET = "NFF-CHK-FET-10-14";
+  // The feet as the catalog sells them today, whatever their SKU.
+  const feetNow = catalog.groups.flatMap((g) => g.items)
+    .find((i) => i.name === "Feet, 1.0 – 1.4 lbs").sku;
+
+  // Placed with two birds and two packs of feet, at the page's total,
+  // then held under the old SKU, as one placed before the change is.
+  const withOldFeet = async () => {
+    const stores = testStores();
+    const post = (claimedTotal) => placeOrder(new Request(
+      "http://x/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...newOrder, claimedTotal,
+          lines: [{ sku: SKU, qty: 2 }, { sku: feetNow, qty: 2 }] }),
+      }
+    ), { stores, square: fakeSquare().square, now, env,
+      mail: async () => ({}), ...quiet });
+    const asked = await (await post(0)).json();
+    const res = await post(asked.totals.total);
+
+    assert.equal(res.status, 200);
+
+    const { orderId: id } = await res.json();
+    const order = await getOrder(stores, id);
+
+    await amendOrder(stores, id, {
+      lines: order.lines.map((l) => (l.sku === feetNow
+        ? { ...l, sku: OLD_FEET } : l)),
+    }, "test.old_feet", now);
+
+    return { stores, id, paid: order.totals.total };
+  };
+
+  it("can still be shown, edited without losing the line, and refunded",
+    async () => {
+      const shown = await withOldFeet();
+      const { orders } = await listOrders(shown.stores, customer, { now });
+      const listed = orders.find((o) => o.id === shown.id);
+
+      assert.ok(listed, "the order is not listed");
+      assert.equal(listed.canChange, true);
+      assert.equal(listed.canCancel, true);
+      assert.deepEqual(listed.lines.map((l) => l.qty), [2, 2]);
+
+      const edited = await withOldFeet();
+      const { square, calls } = fakeSquare();
+      const result = await edit(edited.stores, edited.id, {
+        idempotencyKey: editKey(),
+        lines: [{ sku: SKU, qty: 1 }, { sku: OLD_FEET, qty: 2 }],
+      }, square);
+
+      assert.equal(result.ok, true, JSON.stringify(result.errors));
+
+      const saved = await getOrder(edited.stores, edited.id);
+
+      assert.deepEqual(saved.lines.map((l) => [l.sku, l.qty]),
+        [[SKU, 1], [NEW_FEET, 2]]);
+      assert.deepEqual(calls.filter((c) => c[0] === "refund")
+        .map((c) => c[2]), [edited.paid - saved.totals.total]);
+
+      const refunded = await withOldFeet();
+      const back = fakeSquare();
+      const r = await cancelOrder(refunded.stores, customer, refunded.id, {
+        now, env, mail: async () => ({}), square: back.square,
+      });
+
+      assert.equal(r.ok, true, JSON.stringify(r.errors));
+      assert.equal((await getOrder(refunded.stores, refunded.id)).status,
+        "cancelled");
+      assert.deepEqual(back.calls.filter((c) => c[0] === "refund")
+        .map((c) => c[2]), [refunded.paid]);
+    });
 });
 
 // The farm changes an order for the customer (#306).

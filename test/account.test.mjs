@@ -243,12 +243,15 @@ describe("listOrders", () => {
     assert.deepEqual(b.payments, []);
   });
 
+  // No rename in data/skuAliases.json leads to it (2026-12-15, #287:
+  // this held a renamed SKU, which the feet's rename lets an order
+  // change through the aliases).
   it("never offers a change to an order holding a SKU the catalog lacks",
     async () => {
       const stores = testStores();
       const old = {
         ...order("OLD"),
-        lines: [{ sku: "NFF-CHK-BRSBL-0000-0125", label: "Boneless " +
+        lines: [{ sku: "NFF-CHK-GONE-10-12", label: "Boneless " +
           "Breasts, 1.0 – 1.2 lbs", qty: 2, unitPrice: 15, lineTotal: 30 }],
       };
 

@@ -7,6 +7,7 @@
 import {
   locationCount, locationsLabel,
 } from "../assets/scripts/order/lib/scheduled.mjs";
+import { TODAY, moneyFor } from "./support/money-day.mjs";
 import {
   OrderPage, expect, pickupChosen, pickupRadios, pickupValues, test,
 } from "./support/order.mjs";
@@ -369,8 +370,11 @@ test.describe("a lapsed scheduled pickup", () => {
 
       const order = new OrderPage(page);
 
-      // Delivery needs its minimum before the dates are looked at.
-      await order.open({ eggs: way === "delivery" ? 6 : 1 });
+      // Delivery needs its minimum before the dates are looked at: the
+      // one in force on the day the spec runs, in $7 dozens.
+      const dozens = Math.ceil(moneyFor(TODAY).deliveryMinimum / 7);
+
+      await order.open({ eggs: way === "delivery" ? dozens : 1 });
       if (way === "scheduled") {
         await order.scheduled(DROP.series);
       } else if (way === "delivery") {

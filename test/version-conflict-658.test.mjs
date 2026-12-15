@@ -9,9 +9,11 @@
 // on every project, and `git diff --exit-code <baseline> --
 // e2e/edit-switch.spec.mjs` is empty against the commit that brought
 // these tests in. Delete the hash test below once #658 is closed.
+// (2026-12-15: the hash test is gone. #658 closed on 2026-11-20, and
+// the spec changed to take the delivery minimum in force on the day it
+// runs, $50 from 2027-01-01. Box 6 is the one left here.)
 
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
@@ -26,12 +28,6 @@ const read = (path) => readFileSync(new URL(path, root), "utf8");
 const CRITERIA = ["square-version-conflict", "edit-switch-cancel"]
   .map((name) => [`test/${name}.test.mjs`, `test/${name}.criteria.mjs`]
     .find((path) => existsSync(new URL(path, root))));
-
-// The spec at the baseline, 95371fb7 on `next` (last changed in
-// edb93aba), plus only the no-retries guard of #693.
-const SPEC = "e2e/edit-switch.spec.mjs";
-const SPEC_SHA256 =
-  "3cd143510bf7e95b81957f699e192b98cb59a219dd91e9891c28dd1b30dd3e3d";
 
 describe("#658: the recorded conflict and the e2e spec", () => {
   it("box 6: the version-conflict fixture is recorded from a real " +
@@ -77,13 +73,4 @@ describe("#658: the recorded conflict and the e2e spec", () => {
       assert.ok(!/errors:\s*\[/.test(text), `${path} writes an error body`);
     }
   });
-
-  it("box 7: e2e/edit-switch.spec.mjs is unchanged from the baseline",
-    () => {
-      const hash = createHash("sha256").update(readFileSync(new URL(SPEC,
-        root))).digest("hex");
-
-      assert.equal(hash, SPEC_SHA256,
-        `${SPEC} changed; #658 requires it unchanged`);
-    });
 });

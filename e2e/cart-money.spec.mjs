@@ -4,6 +4,7 @@
 // Proceed to checkout, and the empty cart. The figures themselves are
 // pricing.spec.mjs's; this is where the cart shows them.
 
+import { TODAY, moneyFor } from "./support/money-day.mjs";
 import {
   FULL_CART, OrderPage, expect, paneStill, settleCart as settled, test,
   unfoldCart as unfold,
@@ -47,9 +48,14 @@ test("the badges show whatever the way", async ({ page }) => {
 });
 
 // "Delivery" lights at the minimum and "Free delivery" at the waiver,
-// each a badge of its own, on a pickup too (#278, item 6).
+// each a badge of its own, on a pickup too (#278, item 6). Wings are
+// $10, and the minimum is the one in force on the day the spec runs
+// ($50 from 2027-01-01).
+const AT_MINIMUM = Math.ceil(moneyFor(TODAY).deliveryMinimum / 10);
+
 for (const [wings, delivery, free] of [
-  [3, "false", "false"], [4, "true", "false"], [15, "true", "true"],
+  [AT_MINIMUM - 1, "false", "false"], [AT_MINIMUM, "true", "false"],
+  [15, "true", "true"],
 ]) {
   test(`the delivery badges at $${wings * 10} on a pickup`, async ({
     page,
@@ -112,18 +118,27 @@ for (const width of [320, 360, 390, 414, 430]) {
   });
 }
 
+// The first bulk tier on the day the spec runs: $50, then $100 from
+// 2027-01-01, when money.changes drops the $50 tier and the page takes
+// its badge out (cart/badges.js, setMoney). Wings ($10) and a dozen
+// eggs ($7) come to less than a pack of drums ($8) short of it: $47
+// for $50, $97 for $100.
+const FIRST_TIER = Math.min(
+  ...moneyFor(TODAY).bulkTiers.map((t) => t.threshold)
+);
+const SHORT = { wings: Math.floor((FIRST_TIER - 8) / 10), eggs: 1 };
+
 test("the chicks leave the tier just earned", async ({ page }) => {
   await page.setViewportSize(PHONE);
 
   const order = new OrderPage(page);
 
-  // $48: two dollars short of the first tier.
-  await order.open({ wings: 4, eggs: 1 });
+  await order.open(SHORT);
   await page.evaluate(() => window.scrollTo(0, 300));
   await order.scrollSettled();
   await unfold(order);
 
-  const badge = order.cart.locator("[data-badge='tier-50']");
+  const badge = order.cart.locator(`[data-badge='tier-${FIRST_TIER}']`);
 
   await expect(badge).toBeVisible();
   await expect(badge).toHaveAttribute("data-on", "false");

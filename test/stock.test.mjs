@@ -4,7 +4,8 @@ import { describe, it, mock } from "node:test";
 import catalog from "../data/catalog.json" with { type: "json" };
 import { indexCatalog } from "../assets/scripts/order/lib/catalog.mjs";
 import {
-  adjust, availability, checkLines, getCounts, setCount, SNAPSHOT,
+  adjust, availability, checkLines, getCounts, setCount, setCounts,
+  SNAPSHOT,
 } from "../netlify/functions/lib/stock.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 import { handle } from "../netlify/functions/stock.mjs";
@@ -368,5 +369,31 @@ describe("GET /api/stock", () => {
       assert.equal(res.status, 200);
       assert.equal(work.length, 1);
       await work[0];
+    });
+});
+
+// Production's counts are Square's, by variation id, which the rename
+// keeps, over the store's, by SKU string, which it doesn't (#287). The
+// store's are what the page sells by while Square doesn't answer.
+describe("the feet's rename (#287)", () => {
+  const OLD_FEET = "NFF-CHK-FET-0075-0125";
+  const NEW_FEET = "NFF-CHK-FET-10-14";
+
+  it("still counts a stock count recorded under the old SKU for the feet",
+    async () => {
+      const stores = testStores();
+      const inventory = async () => {
+        throw new Error("Square 503");
+      };
+
+      await setCounts(stores, { [OLD_FEET]: 7 });
+
+      const res = await handle(new Request("http://x/api/stock"), {
+        stores, inventory, env: {},
+      });
+      const { items } = await res.json();
+
+      assert.equal(res.status, 200);
+      assert.equal(items[NEW_FEET]?.available, 7);
     });
 });
