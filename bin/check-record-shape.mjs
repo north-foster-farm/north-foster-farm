@@ -57,6 +57,9 @@ export const SHAPE_PATHS = [
   "netlify/functions/lib/giftcard-cart.mjs",
   "netlify/functions/lib/giftcard-limit.mjs",
   "netlify/functions/lib/giftcard-held.mjs",
+  "netlify/functions/lib/job-end.mjs",
+  "netlify/functions/lib/job-record.mjs",
+  "netlify/functions/lib/job-sweep.mjs",
   "netlify/migrations/",
   "bin/migrations/",
 ];

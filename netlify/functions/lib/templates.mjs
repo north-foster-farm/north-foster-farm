@@ -35,7 +35,8 @@ import {
 import {
   addDays, dayName, label, today, weekday,
 } from "../../../assets/scripts/order/lib/zoned.mjs";
-import { GUIDE, RUNBOOK_ALERTS } from "./alerts-guide.mjs";
+import { RUNBOOK_ALERTS } from "./alerts-guide.mjs";
+import { guideFor } from "./job-guide.mjs";
 import { company } from "./company.mjs";
 import { kit } from "./mail-kit.mjs";
 import {
@@ -2130,18 +2131,20 @@ const when = (iso) => (iso ? `${iso.replace("T", " ").slice(0, 16)} UTC`
   : "never");
 
 // A failure on the critical path, one per kind per hour unless `held`
-// is false, with the runbook's entry for it in the body.
+// is false or names what the hour holds instead ("for this job and
+// key"), with the runbook's entry for it in the body.
 export const farmAlert = (kind, detail = {}, {
   at, links, held = true,
 } = {}) => {
   const title = `Site alert: ${kind}`;
-  const guide = GUIDE[kind];
+  const guide = guideFor(kind);
   const rows = Object.entries(detail)
     .filter(([, v]) => v !== null && v !== undefined && v !== "")
     .map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)]);
   const blocks = [
     p(`**${kind}** at ${when(at ? at.toISOString() : null)}.${
-      held ? " Further alerts of this kind are held for an hour." : ""}`),
+      held ? ` Further alerts ${held === true ? "of this kind" : held} are ` +
+        "held for an hour." : ""}`),
   ];
 
   if (rows.length) blocks.push(table(["Field", "Value"], rows));

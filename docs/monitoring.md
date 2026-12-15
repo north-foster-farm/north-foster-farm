@@ -739,6 +739,75 @@ or a 5xx, or not at all: its client sleeps 5 s before trying again
 method and the status, never the key. A `function.slow` near 5.5 s
 beside one is Blobs, not the site.
 
+A resumable job (`lib/job-base.mjs`, `docs/resumable-jobs.md`) that
+must wait for a person raises `job.<name>.<reason>`, held an hour for
+that job and key alone, so two jobs parked in one hour are two
+alerts. Its detail names the job, its key, the step and the command
+that runs it again, with any address masked, and never an error's text:
+`bin/nff jobs stuck` prints the last error, masked.
+The job's own entry in `lib/alerts-guide.mjs` answers its kind, and
+any other kind takes the entry below for its reason
+(`lib/job-guide.mjs`).
+
+**`job.<name>.stuck`.** A job that works in steps stopped partway longer
+ago than its time allows, and nothing on record lets the site finish it
+by itself. What its steps did stays done. The alert names the job, its
+key, the step and the command that runs it again. 1. Run
+`bin/nff jobs stuck` to see the job, its step and its last error. 2. To
+run it again, run `bin/nff jobs resume <name> <key>`, or, where it says
+it cannot rebuild what the job needs, the rerun the alert names with
+--resume and the addresses or ids it needs. 3. If that cannot be done,
+run `bin/nff jobs drop <name> <key>`, which lists what its steps did and
+undoes none of it.
+
+**`job.<name>.tries`.** A job that works in steps failed on every try
+the site allows it, so the site stopped trying. What its earlier steps
+did stays done, and nothing was undone. The alert names the job, its key
+and the step, and its last error is on record. 1. Run
+`bin/nff jobs stuck` to see the step and its last error. 2. Fix the
+cause the error names: a service down, or a record in a state the step
+did not expect. 3. To go on from that step, run
+`bin/nff jobs resume <name> <key>`, or, where it says it cannot rebuild
+what the job needs, the rerun the alert names with --resume and the
+addresses or ids it needs. 4. If the job should not finish, run
+`bin/nff jobs drop <name> <key>`, which lists what its steps did and
+undoes none of it.
+
+**`job.<name>.refused-late`.** A job stopped after its money had moved:
+it found it should not go on, or it was due to be given up unfinished.
+Money is never undone by guesswork, so the job stopped there: what moved
+stays where it went, nothing was given back, and the alert gives the
+reason (abandoned for one due to be given up) and what the job names. 1.
+Run `bin/nff jobs stuck` to see the job and the step. 2. Check the money
+the alert names and set it right by hand if it should not have moved. 3.
+If the job should still finish, as one given up after a failed step may,
+once the cause is gone run `bin/nff jobs resume <name> <key>`, or, where
+it says it cannot rebuild what the job needs, the rerun the alert names
+with --resume and the addresses or ids it needs. 4. If it should not,
+run `bin/nff jobs drop <name> <key>`, which lists what its steps did and
+undoes none of it.
+
+**`job.<name>.recall-mismatch`.** The jobs run went to finish a job cut
+short, and the records it rebuilds the job's input from now name another
+job, by its key or by what it acts on. It stopped rather than run the
+wrong one. What the job's steps did stays done. 1. Run
+`bin/nff jobs stuck` to see the job and the step. 2. Run the rerun the
+alert names with --resume and the right addresses or ids, since resume
+would rebuild the same wrong input. 3. If that cannot be done, run
+`bin/nff jobs drop <name> <key>`, which lists what its steps did and
+undoes none of it.
+
+**`job.<name>.unknown-job`.** The jobs store holds the record of a job
+this version of the site does not define, so nothing can finish it: the
+job was renamed, or the site went back to a version from before it. What
+its steps did stays done. 1. Run `bin/nff jobs stuck` to see the job and
+the step. 2. Deploy a version of the site that defines the job, then run
+`bin/nff jobs resume <name> <key>`, or, where it says it cannot rebuild
+what the job needs, the rerun the alert names with --resume and the
+addresses or ids it needs. 3. If that cannot be done, run
+`bin/nff jobs drop <name> <key>`, which lists what its steps did and
+undoes none of it.
+
 ## The invariants
 
 Checked at the end of every run against every open order. Each is a
@@ -780,6 +849,20 @@ of its work, through the same channel.
 counts and any errors or violations, from the ledger in the jobs
 store (`run/<time>`, two days kept). It needs the Netlify Blobs
 variables in `.env.production` and the `--production` flag.
+
+Each run also looks at every resumable job cut short
+(`docs/resumable-jobs.md`, "The jobs run"): one nobody is running is
+finished when its record can rebuild what it needs or was already
+ending, ended by its own rule when it is never finished by hand, and
+told once as `job.<name>.stuck` when neither holds. A fault reading
+one record is an error of the run. `bin/nff jobs stuck` lists every
+unfinished one with the step it stands at, its age, why it waits, its
+last error and the steps started and not done. `bin/nff jobs resume <name> <key>`
+runs one on from that step, a parked one included, and asks on
+production. `bin/nff jobs drop <name> <key>` lists what its steps did,
+ends its record, which the run clears an hour later, and undoes
+nothing, and asks on every context.
+Both ask for the job's key typed back and are logged with who acted.
 
 ## The daily emails
 

@@ -574,6 +574,13 @@ const USAGE = `Usage:
   bin/nff restore --clear --scratch   empty the scratch stores
   bin/nff jobs run
   bin/nff jobs history [--n=20]       the last runs: errors, invariants
+  bin/nff jobs stuck                  every unfinished resumable job:
+                                      name, key, the step it stands at,
+                                      its age and why it waits
+  bin/nff jobs resume <name> <key>    runs one on from where it stands,
+                                      a parked one included
+  bin/nff jobs drop <name> <key>      deletes one's record; nothing it
+                                      did is undone
   bin/nff jobs square [--apply]       the site's Square orders a failed
                                       payment left open a day or more;
                                       a report unless --apply, which
@@ -813,6 +820,7 @@ const [
   { grantCommand },
   { giftcardsCommand },
   rekey,
+  { jobsCommand },
 ] = await Promise.all([
   import("../netlify/functions/lib/terms.mjs"),
   import("../netlify/functions/lib/admin.mjs"),
@@ -851,6 +859,7 @@ const [
   import("./credit-grant.mjs"),
   import("./giftcards.mjs"),
   import("../netlify/functions/lib/rekey.mjs"),
+  import("./jobs.mjs"),
 ]);
 
 // Who acts in a group's audit log when it is this CLI (#495).
@@ -1481,6 +1490,22 @@ const run = async () => {
         context, flags, ask: process.stdin.isTTY ? askLine : null,
       }),
     });
+  }
+  // Unfinished resumable jobs (bin/jobs.mjs). Resume asks on production
+  // and drop on every context, each for the job's key. Stuck only reads.
+  const verb = `${group} ${action}`;
+
+  switch (verb) {
+  case "jobs stuck":
+  case "jobs resume":
+  case "jobs drop":
+    return jobsCommand(action, rest, {
+      stores, out, confirm: (command) => confirmed(command, {
+        context, flags, ask: process.stdin.isTTY ? askLine : null,
+      }),
+    });
+  default:
+    break;
   }
   // Gift cards (#1029, bin/giftcards.mjs). Every write asks on
   // production; show, list and report only read.

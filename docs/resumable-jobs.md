@@ -1,0 +1,1629 @@
+# Resumable jobs
+
+Every multi-step operation gift cards touches runs on one base,
+`netlify/functions/lib/job-base.mjs`, its API. Beside it,
+`job-words.mjs` checks names, keys and options, `job-record.mjs`
+holds the record and the claim, `job-run.mjs` a run's steps,
+`job-end.mjs` how it ends, `job-recall.mjs` a run from the record
+alone, and `job-sweep.mjs` the jobs run's sweep, each under 300
+lines. `recordSafe` and `maskText` live in `mask.mjs`. A job names its
+key and lists its steps. The base claims each run, records each
+step in the jobs store, skips what the record says is done, and parks
+and alerts what cannot finish. Each job supplies only its own steps,
+and the claim, takeover, resume, failure and alert logic exists once.
+
+The holes it closes are the open boxes of #1044 (Credit ledger: refund
+retries and cut-short moves after the gift card kind). The feature
+itself is `docs/gift-cards.md`.
+
+## The contract
+
+### A job
+
+A job is a definition, made once at module load:
+
+```js
+// lib/job-base.mjs
+export const defineJob = ({
+  name,         // a word (see Words): the record key's second part
+  key,          // (input) -> a key word (see Words)
+  subject,      // (input) -> flat object of strings and numbers,
+                //   record-safe, fixed when the record is made:
+                //   what a rerun must equal. Default {}
+  terms,        // (input) -> flat object, record-safe, fixed when
+                //   the record is made: what the request asked
+                //   beyond its subject (an amount, an edit's key).
+                //   Default {}
+  matches,      // (record, input) -> boolean: whether an input of
+                //   the same subject carries on the record, read
+                //   against `record.terms` and, once written,
+                //   `state`. Default: the input's terms equal the
+                //   record's, so other terms are refused `other`
+  adopt,        // async (ctx) -> { out, started, done } | null: work
+                //   from before the base, taken on. Default none
+  start,        // async (ctx) -> { out, hand }: checks and plan
+  steps,        // Step[], or (state) -> Step[] for a plan or a branch
+  recall,       // async (stores, record) -> input | null. Default none
+  release,      // async (ctx): gives back what the job holds (a
+                //   frozen ledger, a hold) when it ends before any
+                //   money step started. Default none
+  rerun,        // the bin/nff command that runs it again by hand,
+                //   required unless `abandon` is given
+  abandon,      // { after: ms, run: async (ctx) }: the ending of a
+                //   job that is never finished by hand. Default none
+  parks = [],   // the reasons the job itself may park with
+  tries = 5,    // failures before the job parks
+  stuckAfter = 60 * 60_000,
+}) => Job;
+
+// A step.
+// {
+//   name,             // a word, unique within the job
+//   run,              // async (ctx) -> { out, hand } or undefined
+//   outside = false,  // one write the store cannot read back
+//                     // (Square, PayPal, Resend, an email)
+//   money = false,    // it moves money or value: once it has
+//                     // started, `release` never runs
+// }
+```
+
+`defineJob` throws when a name, a step name or a reason in `parks` is
+not a word or fails `recordSafe`, when two steps share a name, when
+neither `rerun` nor `abandon` is given, or when a reason in `parks`
+has no guide entry (The alert).
+
+A job's `parks` may not list a generic reason (The alert):
+`defineJob` throws. A job may still give its own `GUIDE` entry for
+one, such as `job.deletion.tries`, which then comes first.
+
+**A job without steps.** Checkout's steps live in its caller, so its
+definition has `steps: []`, which `defineJob` accepts only with
+`abandon` given and no `rerun`, `recall` or `release`. Such a job is a
+claim and nothing more: `runJob` rejects it with a `TypeError`, and it
+is used only through `claimJob`, `saveJob` and `endJob` (API). It
+counts tries only in `abandon.run`.
+
+`release` and `abandon.run` read only `stores`, `state` and the
+record, never `input`, so any run, the sweep's included, can finish
+one another run began. Each is repeat-safe, and its job's test cuts
+it at every write. Each acts only on what its own record holds: every
+hold a job takes (a ledger closed, a balance held) carries the
+record's `createdAt` as its tag, and the hook gives back only holds
+with that tag. A stale run's hook that outlives its record's end mark
+then cannot touch the next record's holds. Deletion's close and
+checkout's balance holds are the holds this release takes. Rename's
+and merge's freezes have no hook and are never given back.
+
+**Nothing restarted does more than was asked.** A record's `subject`
+and `terms` are written in the write that makes it, so a cut before
+the first save of state keeps the whole request. `recall` rebuilds
+the input from domain records and `record.terms`, and the sweep and
+`jobs resume` run only an input whose key, subject and terms equal
+the record's. A job whose request asks more than its subject names
+gives `terms`. Abandoning or telling a record with null state instead
+would drop the request on every money path the jobs finish (a hold's
+expiry, a customer's cancel), so terms are kept.
+
+**The context.** `ctx` is frozen. It holds `stores`, `input`, `state`,
+`record`, `now`, `clock`, `opts`, `by`, `env`, `mail`, `runner`,
+`again` and `resumed`:
+
+- `input` is what the caller has in hand (addresses, an order id, a
+  card number), in memory only, never written.
+- `state` is a deep-frozen copy of the record's state. It changes only
+  through `start`'s `out` and each step's `out`, merged into it when
+  the base writes them, after both pass `recordSafe`.
+- `now` is the business clock (lib/clock.mjs `now`), read when the
+  context is made, for the job's own decisions (a card's send day).
+- `clock` is the run's real-time clock, a function (Clocks).
+- `opts` is the run's own options (`clock`, `now`, `by`, `env`,
+  `mail`, `runner`), which a step passes whole when it runs another
+  job: `runJob(stores, RENAME, input, ctx.opts)`. The nested job keeps
+  the runner and both clocks, under its own claim.
+- `again` is true when this step was marked started on an earlier run
+  and not done.
+- `resumed` is true when the record existed before this run.
+
+**What a run hands back.** A step or `start` may return `hand`, an
+object for the caller that is never saved, logged or checked: an
+address, a session, a report, a code to show once. The run's result
+carries every `hand` of this run, merged in order. A step skipped as
+done hands nothing, so a caller reads a missing field as done on an
+earlier run and takes durable facts from `state`.
+
+**Resuming without the caller.** The record holds only the job's
+`key`, `subject` and `state`. A job that the jobs run may finish by
+itself supplies `recall`, which rebuilds the input from the records
+that legitimately hold it (a customer record, a ledger, an order).
+
+### Words
+
+Every name, step name and reason is a word, `[a-z0-9-]{1,40}`. Every
+key is `[A-Za-z0-9_-]{1,120}`: an `addressHash` (lib/address-key.mjs),
+an order id, a card number, a submission's UUID or a command's hash.
+The base checks them before any write, so a key never builds a path
+with a dot or a slash in it.
+
+### The record
+
+One record per job, kept until the sweep clears its end mark, in the
+`jobs` store under
+`job/<name>/<key>`. The jobs store holds the site's own bookkeeping
+(health marks, run records), so a job's record never changes what a
+criteria test counts as the customer's data.
+
+```json
+{
+  "v": 1,
+  "name": "refund",
+  "key": "NFF-2611-K3WM",
+  "subject": { "order": "NFF-2611-K3WM" },
+  "terms": { "cents": 500, "edit": null, "reason": "", "source": "farm" },
+  "state": { "base": "refund-NFF-2611-K3WM-mj4x0n1", "plan": [] },
+  "steps": {
+    "return-1": { "startedAt": "2026-12-15T15:00:01.000Z",
+      "doneAt": "2026-12-15T15:00:02.000Z" },
+    "record-1": { "startedAt": "2026-12-15T15:00:02.000Z" }
+  },
+  "claim": { "run": "6f1c...", "n": 4, "by": "cli",
+    "until": "2026-12-15T15:02:02.000Z", "ended": false },
+  "tries": 1,
+  "errors": [{ "step": "record-1", "at": "...", "error": "..." }],
+  "parked": null,
+  "toldAt": null,
+  "ending": null,
+  "end": null,
+  "clearing": null,
+  "createdAt": "2026-12-15T15:00:00.000Z",
+  "updatedAt": "2026-12-15T15:00:02.000Z"
+}
+```
+
+- `subject` and `terms` are written by the write that makes the
+  record and never change.
+- `state` is `null` until `start` or `adopt` has written it.
+- `steps` holds a step's `startedAt`, written before an `outside` or
+  `money` step runs, and `doneAt`.
+- `errors` keeps the last three, each through `maskText`, 500
+  characters at most.
+- `parked` is `{ at, step, reason }` once a person must act.
+- `toldAt` is when the farm was told the job is stuck, so it is told
+  once.
+- `ending` is `{ by, reason, detail, at }`, written before `release`
+  or `abandon.run` runs, `by` being `refuse`, `end` or `abandon`.
+  Once it is set, no step of the record ever runs again (How a run
+  ends).
+- `end` is the end mark, `{ status, reason, at }`, and `clearing` the
+  sweep's time for its delete (When a record goes).
+
+Every time in the record is real time, from the run's `clock`.
+`updatedAt` moves with the run's writes of state, steps, tries and
+marks, and never with a claim alone, so the sweep's own claim never
+makes a stuck job seem fresh.
+
+### Masking
+
+No full email address, gift card code or secret goes in a record, a
+log line or an alert. `recordSafe` guards the key, the subject, the
+state and every `out`, and throws on an address or a code. Error text
+and alert detail pass `maskText` instead, which masks each address as
+`maskEmail` does and replaces each code with `[code]`, so `errors` may
+hold a masked address and never a full one. Both live in lib/mask.mjs
+and share one rule for each:
+
+- **An address** is a local part and a domain around an `@`, a
+  fullwidth `＠` or a `%40` (any case), wherever it sits: inside a
+  URL, after `mailto:` or `key=`, or in prose. The local part is the
+  letters of any script, digits and `.`, `_`, `%`, `+`, `'` and `-`
+  just before the mark, and the domain the letters, digits, dots and
+  dashes just after it, whatever it looks like (`localhost`, accented
+  or non-Latin letters). Text around the address is not part of it.
+  `recordSafe` throws on any of the three marks in any string.
+  `maskText` masks the address alone, each part as `maskEmail` masks
+  it, and leaves the text around it as it was. An address written with
+  `%40` or a fullwidth `＠` is masked so that neither of its parts
+  survives, and its exact masked form is not fixed (2026-12-15).
+- **A code** is 16 characters of the code alphabet (lib/passes.mjs
+  `ALPHABET`, which has no I, L, O, 0 or 1), in any case, the way the
+  site reads one (`normalCode` in lib/giftcard-records.mjs). Two
+  forms are codes, each bounded by characters that are not letters or
+  digits, or by the ends of the text:
+  - **Shown:** four groups of four alphabet characters joined by
+    single spaces or dashes, wherever they sit, inside a hash
+    included.
+  - **Bare:** one token of 16 alphabet characters, tokens split on
+    `-`, `_` and every character that is not a letter or a digit, so
+    `card_` or `code:` before it still finds it. A maximal run of
+    base64url characters (`[A-Za-z0-9_-]`) exactly 43 long is an
+    `addressHash` and is exempt from this form alone.
+
+  A real hash holds the shown form about once in 50 million: of its
+  25 places for 19 characters, each needs three dashes (1 in 64 each),
+  16 alphabet characters (54 of 64 each, so 0.066 for all) and its
+  bounds (`-`, `_` or an end of the hash). Should one do so, the write
+  that holds it throws: for a key, the call rejects and
+  `function.crashed` tells the farm, and for state, the step fails,
+  the job parks at `tries`, and the farm is told.
+
+Three limits follow, each accepted:
+
+- **Gluing.** A job never builds a key or a state value by gluing a
+  code or an `addressHash` to other text with `-` or `_`. A bare code
+  so glued into a 43-character run would pass as a hash, and a hash
+  so glued loses its exemption: about one hash in 200 holds 16
+  alphabet characters between its dashes and underscores, so
+  `recordSafe` would throw on it. Keys and paths put a hash between
+  `/` or `:`, which keeps it a run of its own.
+- **Other spacings.** The site also takes a code spaced or dashed
+  irregularly (`ABCDEFGH JKMNPQRS`). The rule does not join such
+  pieces, since four ordinary words with no I, L or O would join into
+  a code, and error text would be masked as one.
+- **Prose.** Four four-letter words joined by spaces, such as "that
+  very rare swan", read as a shown code. `maskText` hides them, which
+  costs only words, and `defineJob` passes every name and reason
+  through `recordSafe`, so no job can be defined with one.
+
+Keying job records on a hex form of the hash would need no exemption,
+but every job's state names other records by their `addressHash`
+(`credit/<hash>`, the customer record), so each would convert back
+and forth. One exemption in lib/mask.mjs is smaller.
+
+A seed for codes may be saved: alone it yields no code, since every
+code also needs `GIFT_CARD_CODE_SECRET` (`codeFor`), as the closed
+ledger's `codeSeed` already does. A seed is 64 hex digits, one token
+too long to be a code, as are a UUID's groups and the card sale's
+24-digit key.
+
+### The claim
+
+A run claims the job before its first step and holds it until it
+ends. `claim.run` is a random id per run and `claim.n` counts that
+run's writes, so every value the base writes is unique. A write whose
+answer is lost reaches the base as a throw: the base reads its record
+back, and its own value there means the write was made. No other
+run's value can pass for it.
+
+1. Read the record with `getTagged`.
+2. None: write this run's fresh record by `create`. An `end` mark, or
+   a `clearing` mark older than `CLEARING_MS`: swap the fresh record
+   in on its etag, at once. Lost to another writer: read again, at
+   most three times, then `busy`.
+3. A `clearing` mark within `CLEARING_MS`: `busy`, `until` its time
+   plus `CLEARING_MS`.
+4. A subject other than the input's: `refused`, reason `other`,
+   nothing written. The subject is fixed when the record is made,
+   whether or not its state is written.
+5. Parked: `parked`, unless the run passes a park (below).
+6. With no `ending` and `matches(record, input)` false: `refused`,
+   reason `other`, nothing written.
+7. With `claim.until` after the clock and `claim.ended` false: `busy`
+   with `until`. Nothing is written and nothing waits.
+8. Otherwise: `swap` in this run's claim on the etag read. A claim not
+   let go is a takeover, logged `job.taken_over` with the step it
+   stood at. A record with `ending` set is finished as How a run ends
+   says, and no step runs.
+
+**Passing a park.** A run passes a park when its caller asks: `bin/nff
+jobs resume`, and the job's own `rerun` command given `--resume`,
+which every command named as a `rerun` takes. The rerun carries the
+input the farm has in hand, so it passes a park for a job with no
+`recall` too. The claiming write sets `parked` to null and `tries` to
+0 and keeps `errors`, so a park is cleared only when the job then
+runs. `tries` is reset only with a park: a `--resume` on a job not
+parked changes neither, so a job that keeps failing still parks. A
+customer's request never passes a park.
+
+**Holding it.** Every write by the run is a `swap` on the etag its
+last write left, read back with `getTagged` (the store's `swap`
+returns no etag) to check that `claim.run` and `claim.n` are its own.
+Each write sets `claim.until` to the clock, read at that write, plus
+the runner's lease:
+
+| Runner    | Lease  | Why                                              |
+|:----------|:-------|:-------------------------------------------------|
+| `request` | 12 s   | A function lives 10 s at most (lib/attempts.mjs) |
+| `jobs`    | 40 s   | The scheduled run's 30 s (lib/jobs.mjs, #516)    |
+| `cli`     | 2 min  | No limit, so renewed at every write              |
+
+Each lease is the runtime's limit plus 2 s for clocks that differ
+between instances.
+
+**Losing it.** A run whose write fails or reads back another's claim
+has lost the record. It changes nothing more: no step, no `release`,
+no alert, no mark. It returns `busy`. Whatever step it had just
+finished is left to the new owner, which repeats it. Every ending in
+the next sections begins with a write under the claim for this reason.
+
+**Clocks.** A run takes two: `clock`, real time, for leases, every
+time the record holds, the sweep's ages and its budget, read anew at
+each use, default `() => new Date()`, and `now`, the business clock
+for `ctx.now`, default lib/clock.mjs `now`. Both are functions. The
+staging toolbar's clock and the jobs run's "as of" move only `now`, so
+they move no claim and age no record, and a test moves all of it by
+injecting `clock`.
+
+### Steps
+
+For each step in order, the base:
+
+1. skips it when `steps[name].doneAt` is set
+2. writes `startedAt` first when it is `outside` or `money` and has
+   none
+3. runs it, with `again` true when `startedAt` was already there
+4. writes `doneAt`, the step's `out` merged into `state`
+
+What a step may do:
+
+- **One write outside the job's record.** A domain record (a ledger,
+  an order, a card) or one outside call. Repeated after a cut at any
+  point, it converges: the write is conditional or checked against
+  what is stored (a ledger's `refundId` lines, a card's `codeHash`, an
+  order's refund `key`), and an outside call carries an idempotency
+  key built from the record (`createdAt`, `state`), never from the
+  clock of the run.
+- **Several writes, only when a rerun from any cut converges.** The
+  step's comment names its cut points, and its job's test cuts each
+  one (Testing). `issueCard` and `reissueCode` are such steps today.
+- **Read `again` and choose.** An outside step that may have happened
+  and cannot be checked either repeats under the same idempotency key
+  or throws `Park`. Sending a code is the case: the same code goes
+  again, and when the code would differ, the job parks.
+
+What a step may not do: change `ctx.state` (it is frozen), read the
+clock to build a key, save an address or a code, call another job's
+steps directly (it runs that job through `runJob`, under that job's
+claim), or catch and swallow its own failure. One outcome is not a
+swallowed failure: an outside service the job's section says it
+finishes without (rename's Resend contact and Square customer). The
+step catches only that service's refusal or timeout, returns it in
+`out` (`state.missed`), logs it, and is done. Every other error it
+meets is thrown.
+
+### How a run ends
+
+Three classes end a job on purpose, each with a reason that is a
+word:
+
+- **`Refuse(reason, detail)`:** the job should not run. The result is
+  `refused`, nothing is alerted, and the caller words it. Once a
+  `money` step has started, a refusal parks instead, reason
+  `refused-late`: `release` does not run, and the record and the money
+  stay.
+- **`End(reason, detail)`:** the job stops by design with what it has
+  done, and the result is `ended`. `start` throws `End("already")`
+  when the work was done before the record went. After a `money` step
+  has started, `End` gives nothing back and is allowed only to a job
+  whose `start` plans from what the outside world already holds (the
+  order's recorded refunds, a ledger's lines, a card), never from the
+  request alone, since a retry after it makes a fresh record under new
+  keys. No job in this release ends after money. That rule is for a
+  job's author and the job's own tests: the base does not check it
+  (2026-12-15).
+- **`Park(reason, detail)`:** a person must act. The reason is one of
+  the job's `parks`. The record stays with `parked` and the farm gets
+  one alert.
+
+**The fence.** A `Refuse` or `End` before any `money` step has
+started, and an abandon, first write `ending` under the claim. Only
+then does `release` run (for `Refuse` and `End`, when the job has
+one) or `abandon.run`, and then the end mark is written. From the
+`ending` write on, no run ever runs a step of that record: a run that
+claims it, by takeover, a retry or the sweep, runs the same hook
+again and writes the end mark, with the result the ending names
+(`refused`, `ended`, or the sweep's `abandoned`). A hook that fails
+is a transient failure, step `release` or `abandon`: it counts a try,
+and at `tries` the job parks, reason `tries`, with `ending` kept, so
+a resumed run runs the hook again and never a step. A run that lost
+its claim mid-hook finishes the hook it began, which is repeat-safe,
+and writes nothing more.
+
+`detail` passes `recordSafe` and holds facts, never prose: an order id,
+card numbers, an amount. The caller turns `refused` and `ended` into
+words. A `Refuse`, `Park` or `End` whose detail fails `recordSafe`
+keeps its reason and drops the detail, with one log line saying a
+detail was dropped and none of its content.
+
+Every other error is transient. The run writes, under the claim,
+`tries` plus one and the error kept, and lets the claim go. The next
+run, the caller's retry or the jobs run, resumes at the same step. At
+`tries` failures the job parks, reason `tries`. A reason that is not a
+word, or a `Park` whose reason the job does not list, is a fault in the
+job and counts as a transient failure whose kept error names the
+fault, so it ends parked at `tries` with the generic guide. A reason
+that is not a word is a `TypeError` where the `Park`, `Refuse` or
+`End` is constructed, and thrown inside a step it is an ordinary
+failure, a try and a park at `tries` (2026-12-15).
+
+A parked or failed job is never rolled back. Money that moved stays
+where it went, and the alert says where. `release` is the one way
+back, and it runs only on a `Refuse` or `End` before any `money` step
+started, so nothing is undone by guesswork.
+
+**What returns and what throws.** `runJob` and `claimJob` reject only
+with a `TypeError` for a fault in the call, found before any write: a
+key, subject or reason that is not a word or not record-safe, an
+unknown runner, a job not made by `defineJob`. Everything else
+returns a result. A store that fails before a claim is held returns
+`failed`, step `claim`, `tries` null. A failure whose own recording
+write fails returns `failed` with `recorded: false`. `resumeStalled`
+never rejects: each record's fault goes in its report.
+
+### The alert
+
+Each alert is of kind `job.<name>.<reason>`. Its entry is the job's
+own in lib/alerts-guide.mjs `GUIDE`, else the generic one for its
+reason in lib/job-guide.mjs. Each has `means`, which is the cause in
+words, and an `action` of numbered steps whose every command is a
+real `bin/nff` one and whose last step always gets the farm out. The
+alert's detail is the job's name and key, the step, the job's
+`rerun`, and the park's `detail`, all through `maskText`. It carries
+no error text: the masked last error is in the record, and
+`bin/nff jobs stuck` prints it. docs/monitoring.md repeats every entry,
+which test/job-base-extra.test.mjs keeps in step.
+
+Every step that runs the job again is one of two, which together get
+any job out: `bin/nff jobs resume <name> <key>`, and where resume
+says it cannot rebuild the input, the rerun the alert names, given
+`--resume` and the addresses or ids it needs (Passing a park). A job
+with neither `recall` nor `rerun` has `abandon`, and `jobs resume`
+needs no input for a record with `ending` set. The generic reasons
+are:
+
+- **`stuck`:** stopped partway longer than `stuckAfter`, and nothing
+  on record lets the jobs finish it. Steps: 1. `bin/nff jobs stuck` to
+  see the job, its step and its last error. 2. Run the job again as
+  above. 3. If that cannot be done, `bin/nff jobs drop <name> <key>`,
+  which lists what its steps did and undoes none of it.
+- **`tries`:** failed on every try. Steps: 1. `jobs stuck` for the
+  error. 2. Fix the cause it names. 3. Run the job again as above.
+  4. If the job should not finish, `jobs drop <name> <key>`.
+- **`refused-late`:** stopped after its money moved, because it
+  found it should not go on or was due to be given up unfinished
+  (reason `abandoned`). Steps: 1. `jobs stuck`. 2. Check the money the
+  alert names and set it right by hand if it should not have moved.
+  3. If the job should still finish, as one given up after a failed
+  step may, run it again as above once the cause is gone. 4. If it
+  should not, `jobs drop <name> <key>`. These four are
+  lib/job-guide.mjs's.
+- **`recall-mismatch`:** the records the jobs rebuilt its input from
+  now name another job. Steps: 1. `jobs stuck`. 2. Run the rerun the
+  alert names with `--resume` and the right addresses or ids, since
+  resume would rebuild the same wrong input. 3. Else
+  `jobs drop <name> <key>`.
+- **`unknown-job`:** a record of a job this version of the site does
+  not define (renamed or rolled back). Steps: 1. `jobs stuck`.
+  2. Deploy a version that defines it, then run the job again as
+  above. 3. Else `jobs drop <name> <key>`.
+
+An alert goes through lib/health.mjs `alert` with
+`mute: "job.<name>.<reason>/<key>"`, so the hour's hold is per kind
+and key: two jobs parked in one hour are two alerts, and the email's
+footer says that further alerts for this job and key are held for an
+hour. Its email's idempotency key is a hash of that mute.
+
+### When a record goes
+
+A run never deletes. A done, ended, refused, abandoned or dropped job
+ends by its end mark alone: a `swap` under the claim (on the etag
+read, for a drop) that sets `end` and `claim.ended`. The store has no
+guarded delete, so a delete is safe only where no writer can come,
+and only the sweep deletes, in two steps:
+
+1. An end mark over an hour old is swapped, on its etag, for a
+   `clearing` mark holding the clock's time.
+2. The record is deleted.
+
+For `CLEARING_MS` after that time a claim answers `busy`, so the
+delete, however late it lands, removes only the mark. Blobs' client
+retries a delete 5 times, 5 s apart or longer under a rate limit
+(`MAX_RETRY`, `DEFAULT_RETRY_DELAY`, @netlify/blobs 11.1.12, whose 5 s
+lib/store.mjs's `watchedFetch` notes), which alone can run past 25 s.
+So the sweep deletes through a fetch, lib/store-deadline.mjs's, which
+lib/store.mjs gives each store's Blobs client, that caps each attempt
+at 10 s and sends none after the sweep's 10 s budget,
+which began before the mark was written. Every attempt is sent within
+10 s of the mark and answered or cut by 20 s. `CLEARING_MS`, in
+lib/job-words.mjs, is one minute: those 20 s, clocks 2 s apart, and
+a request Blobs received as its attempt was cut.
+
+A `clearing` mark older than `CLEARING_MS` is a lost delete: a claim
+swaps over it, and the sweep swaps in a fresh `clearing` time before
+trying the delete again. `busy` during clearing is rare and short:
+only a key whose last job ended over an hour ago, during the sweep's
+two calls, under a second, or up to a minute when the delete's
+answer is lost. A request answers it as it does any `busy` (checkout's
+503 and the page's retry), the CLI prints the time, and the jobs run
+meets the key on its next run.
+
+What each reader does with each mark:
+
+| Reader       | End mark                  | `clearing` mark           |
+|:-------------|:--------------------------|:--------------------------|
+| A claim      | swaps a fresh record in   | `busy`, then swaps over   |
+| `readJob`    | null                      | null                      |
+| `jobs stuck` | skips it                  | skips it                  |
+| resume, drop | "No unfinished ..."       | "No unfinished ..."       |
+| The sweep    | `clearing` after an hour  | deletes again when old    |
+
+Resume and drop print "No unfinished <name> job has the key <key>."
+and write nothing.
+
+Other records:
+
+- **Parked:** kept until a run passes the park or
+  `bin/nff jobs drop <name> <key>` ends it.
+- **Due for abandon after a `money` step started:** never abandoned.
+  It parks `refused-late` and is kept as any park is.
+- **Failed:** kept for the next run.
+- **With `ending`:** kept until the hook has run (The fence).
+
+A rerun after the end starts afresh, under a new `createdAt` and so
+new idempotency keys, which would repeat every outside call. Each
+job's `start` therefore checks the domain records and refuses, or
+ends `already`, when the work is done.
+
+### Taking on work from before the base
+
+`adopt` runs before `start` whenever the record's state is null: on a
+fresh record, and on one cut before `start` or `adopt` wrote state.
+The record's subject was fixed when it was made, so `adopt` takes on
+work for that subject alone. Given the input, it looks for the work
+an older mechanism left (a closed ledger, a `renamedFrom` mark, an
+`attempt/` record) and
+returns `{ out, started, done }`: the state, and the names of the
+steps to mark started and done. The base writes them in one write
+under the claim, `start` is skipped, and the steps run from there.
+`null` means nothing to take on, and `start` runs.
+
+`adopt` marks done only a step whose work the legacy record proves
+done, and marks started any `outside` step that may have happened. It
+never marks a `money` step done: the base refuses such an `adopt` as
+a fault in the job (a try, then the park at `tries`), since a money
+step wrongly done is money never moved and never alerted. Marking
+one started is the safe way, which keeps `release` from running. Only
+rename's `adopt` marks a step done, its `record` step, which the
+`renamedFrom` mark proves. Each `adopt` goes
+when its legacy records are gone (Records already written). Finding
+such work with no record to sweep is the job's own legacy finder in
+`runJobs`, which calls `runJob` for each, for one release.
+
+### The jobs run
+
+`resumeStalled(stores, jobs, { clock, now, by, env, mail })` is a step
+of `runJobs` (lib/jobs.mjs), every 15 minutes. It lists `job/` in the
+jobs store and, for each record:
+
+- an end mark over an hour old, or a `clearing` mark older than
+  `CLEARING_MS`: cleared (When a record goes)
+- a name no job in `jobs` has: reported as `unknown` and told once
+  (`unknown-job`)
+- a live claim: skipped
+- `abandon` given and `createdAt` older than `abandon.after`, parked
+  or not, its state written or not: claimed, `ending` written with
+  `by: "abandon"`, then abandoned. Once a `money` step has started it
+  is never abandoned: claimed, it parks `refused-late` (detail
+  `refused: "abandoned"`) and the farm is told once, with no
+  `abandon` run, nothing given back and the record kept. A record
+  parked `refused-late` is not due again. A job with `abandon` is
+  never told stuck. A claim lost to another run counts the record in
+  `left`, never in `resumed` or `abandoned`
+- parked: skipped
+- `ending` set: claimed (runner `jobs`), and its hook run (The fence)
+- `recall` given: claimed and run through `recallFor` (below)
+- otherwise, or when `recall` gives null: when `updatedAt` is older
+  than `stuckAfter` and nothing was told, one `stuck` alert
+
+Telling (`stuck`, `unknown-job`) takes no claim: the sweep swaps
+`toldAt` in on the etag it read and alerts only once that swap took,
+so a job a run has just claimed is not told. An alert that fails then
+is in the sweep's errors, which `jobs.errors` reports.
+
+**One recall rule.** `recallFor(stores, job, record)` is the only way
+an input is rebuilt, used by the sweep and by `jobs resume` alike,
+after the run has claimed. `recall` is given the record, `terms`
+included. An input whose key, subject or terms are not the record's
+parks the job, reason `recall-mismatch`, and nothing runs. A
+`recall` that throws counts as a try, step `recall`. A null is no
+input. An input that fits runs on under the same claim.
+
+It starts no record after 10 s by `clock`, so the run stays inside its
+30 s, and the next run takes the rest. Clearing comes last, and its
+deletes send nothing after that budget. Its report,
+`{ resumed, abandoned, told, unknown, errors, left }`, becomes
+`report.jobs` in `runJobs`, and each of its errors is added to
+`report.errors` as `{ id: "<name>/<key>", step: "jobs", error }`, so
+`summarize` counts them and `jobs.errors` alerts them. `runJobs`
+passes `clock` advancing from its `realNow`, never its `now`.
+
+### The farm's commands
+
+`bin/jobs.mjs` exports `jobsCommand(action, rest, { stores, flags,
+out, now, clock, by, env, mail, jobs, confirm })`, `jobs` the
+definitions, and joins `jobs run`, `jobs history`, `jobs customers`
+and `jobs square` in `bin/nff`:
+
+- **`jobs stuck`:** every record without a mark: name, key, the step it
+  stands at, its age, why it waits (parked and why, running until,
+  failed n tries, waiting), its last masked error, and each step
+  marked started and not done.
+- **`jobs resume <name> <key>`:** passes a park and runs the job
+  (runner `cli`). A record with `ending` needs no input: its hook
+  runs. Otherwise the input comes from `recallFor`, a mismatch
+  parking the job as the sweep would. With no `recall`, or one that
+  gives null, it changes nothing, prints the job's `rerun` with
+  `--resume`, and `jobs drop`, as the two ways on, and exits with an
+  error.
+- **`jobs drop <name> <key>`:** refuses a live record. It prints every
+  step with its marks, saying for each `money` or `outside` step
+  started that what it did stays where it went, and the state. It asks
+  for the job's key to be typed back, on every context, writes the
+  end mark (`dropped`) on the etag it read, refusing if the record
+  changed, and logs `job.dropped` with who acted, the steps and the
+  state. The sweep deletes it later.
+- **A rerun given `--resume`:** each command named as a `rerun`
+  passes `resume: true` to `runJob`, and so passes a park.
+
+### API
+
+```js
+// -> { status: "done", state, hand, resumed }
+//  | { status: "ended", reason, detail, state, hand, resumed }
+//  | { status: "refused", reason, detail, hand }
+//  | { status: "busy", until }
+//  | { status: "parked", reason, step }
+//  | { status: "failed", step, error, tries, recorded }
+export const runJob = (stores, job, input, {
+  clock, now, by, env, mail, runner = "request", resume = false,
+}) => Promise<Result>;
+
+// The claim alone, for a job with no steps (checkout). `adopt` runs
+// while state is null. -> { held, state } or the result above for
+// busy, refused, parked or failed.
+export const claimJob = (stores, job, input, opts) => Promise;
+// `out` merged into `state` under the claim, after `recordSafe`.
+// -> the held claim, or null when it was lost.
+export const saveJob = (held, out) => Promise;
+// The claim let go, the record kept (`keep`) or given its end mark.
+export const endJob = (held, { keep = false } = {}) => Promise;
+
+// null for no record and for either mark.
+export const readJob = (stores, name, key) => Promise<Record | null>;
+export const resumeStalled = (stores, jobs, opts) => Promise<Report>;
+// The input rebuilt for a claimed record: -> { input } (null for
+// none), { mismatch: true } to park, or { error } to count a try.
+export const recallFor = (stores, job, record) => Promise;
+// `jobs resume`: the record, as read, claimed past its park (runner
+// `cli`) and run on. -> a result, { status: "none" } with the park put
+// back when there is no input, or { status: "gone" } once it ended.
+export const resumeJob = (stores, job, record, opts) => Promise;
+// The end mark `dropped`, on the etag read; refuses a live record.
+export const dropJob = (stores, name, key, { by, clock }) => Promise;
+// The step a record stands at, and whether a run holds it, for
+// bin/nff jobs stuck.
+export const standsAt = (record, job = null) => string;
+export const live = (record, clock) => boolean;
+
+export class Refuse extends Error {}  // (reason, detail)
+export class End extends Error {}     // (reason, detail)
+export class Park extends Error {}    // (reason, detail)
+export const recordSafe = (value) => value;  // or throws
+```
+
+`saveJob` and `endJob` ship with the base in phase 1 (2026-12-15).
+
+### What each job uses
+
+Each job by key, runners, `recall`, `rerun`, and the other hooks:
+
+- **giftcard-send:** the card number, `jobs`, the number,
+  `jobs resume`, parks `secret-changed`
+- **rename:** the old address's hash, `request` and `cli`, both
+  customer records, `customers rename`, with `terms`, `adopt`, `hand`
+  and `End`
+- **merge:** the source's hash, `cli`, both customer records,
+  `customers merge`, with `hand` and `End`
+- **checkout:** the submission's key, `request` and `jobs`, no
+  `recall` and no `rerun`, `steps: []`, the claim alone with `adopt`
+  and `abandon`
+- **deletion:** the address's hash, `request`, `cli` and `jobs`, the
+  customer record then the ledger, `customers forget`, with `adopt`,
+  `release`, `hand`, `ctx.opts` for the moves it runs, and two parks
+- **giftcard-issue:** the command's hash, `cli`, no `recall`, the same
+  `giftcards issue` with `--resume`, with `hand` for the code
+- **refund:** the order id, `cli`, `request` and `jobs`, the order id,
+  `orders refund`, with `terms`, `matches`, `hand` and the park
+  `processor-refused`
+
+### Example: a card sent on its day
+
+```js
+// lib/giftcard-send.mjs
+export const SEND = defineJob({
+  name: "giftcard-send",
+  key: ({ number }) => number,
+  subject: ({ number }) => ({ card: number }),
+  recall: async (stores, record) => ({ number: record.key }),
+  rerun: "bin/nff jobs resume giftcard-send <key>",
+  parks: ["secret-changed"],
+  start: async ({ stores, input, now }) => {
+    const card = await getCard(stores, input.number);
+
+    if (!deliveryDue(card, now)) throw new Refuse("not-due");
+    if (!addressOf(card)) {
+      log.error({ event: "giftcard.send_failed", card: input.number,
+        error: "The card has no address to send it to." });
+      throw new Refuse("no-address");
+    }
+
+    return { out: { seed: randomBytes(32).toString("hex") } };
+  },
+  steps: [
+    { name: "code", run: setCode },
+    { name: "email", outside: true, run: emailCard },
+    { name: "sent", run: markSent },
+    { name: "scrub", run: scrubAfterSend },
+    { name: "close", run: closeOwed },
+  ],
+});
+
+// The card's code for this send, from the seed and the secret, the
+// same on every run. One the card holds already changes nothing.
+const setCode = async ({ stores, input, state, env, now }) => {
+  const code = codeFor(state.seed, input.number, { env });
+
+  await setCardCode(stores, input.number, code, { now });
+};
+
+// Sent under a key from the record, so a rerun is the same message.
+// A code that no longer matches the card means the secret changed:
+// before any send the code is set again, after one the job parks.
+const emailCard = async ({ stores, input, state, record, env, mail,
+  again, now }) => {
+  const code = codeFor(state.seed, input.number, { env });
+  let card = await getCard(stores, input.number);
+
+  if (card.codeHash !== hashCode(code)) {
+    if (again) {
+      throw new Park("secret-changed", { card: input.number });
+    }
+    card = await setCardCode(stores, input.number, code, { now });
+  }
+  await mailCard(card, code, {
+    key: `giftcard-${input.number}-giftCard-${record.createdAt}`,
+    env, mail,
+  });
+};
+
+// lib/jobs.mjs, for each due card
+await runJob(stores, SEND, { number }, { clock, now, env, mail,
+  runner: "jobs", by });
+```
+
+`setCardCode` is `reissueCode` with the code given (`mintCode` takes
+a fixed code already), and `mailCard` is today's `sendWith` without
+its record write, which `markSent` makes.
+
+## What the store gives, and what it cannot
+
+The store is lib/store.mjs over `@netlify/blobs` 11.1.12. It has
+`get`, `set`, `create` (Blobs' `onlyIfNew`), `getTagged`, `swap`
+(Blobs' `onlyIfMatch`), an unconditional `delete` and `list` by
+prefix. `stores()` asks for `consistency: "strong"` on every store,
+which the client sends to the uncached edge for each call, `list`
+included. There are no transactions across keys, no conditional
+delete and no expiry.
+
+The base guarantees, each on what it rests on:
+
+- **At most one run holds a live claim.** Rests on `create` and
+  `swap` being decided by the Blobs server, and on every written
+  value being unique, so a lost answer is read back correctly.
+- **A run that lost its claim changes nothing more.** Rests on every
+  ending starting with a write under the claim.
+- **A dead run is taken over with no wait.** Rests on Netlify ending a
+  function at its limit, so a run past its lease is dead, and on
+  instance clocks agreeing within 2 s. A run that only steps back
+  costs one read.
+- **A rerun never repeats a step marked done.** Rests on strong reads:
+  a run that claims after the done mark was written reads it.
+- **A rerun repeats at most the one step that was in flight.** Rests
+  on the step being repeat-safe, which each job proves, not on the
+  base.
+
+What it cannot do:
+
+- **Make a step's write and its done mark one write.** They are two,
+  so a cut between them repeats the step. Every step is written to be
+  repeated.
+- **Rule out overlap with a live run past its lease.** A CLI run that
+  stalls inside one step, or a step that hangs, can be taken over
+  while it still runs. Calls out are capped (`timedFetch`,
+  lib/http.mjs), the lease outlasts them, and a stale owner stops at
+  its next write. An overlap repeats a step and never skips one.
+- **Delete only its own record.** A delete is unconditional and Blobs
+  retries it, so it can land well after it was sent. A run never
+  deletes, and the sweep deletes only behind a `clearing` mark that
+  holds claims off longer than its delete can take (When a record
+  goes). That rests on the capped fetch, and on Blobs applying a
+  request it received within the attempt that sent it.
+- **Make an outside call exactly once.** That rests on Square's and
+  PayPal's idempotency keys and Resend's, which holds for a day. A
+  send resumed more than a day later can go twice, with the same
+  code.
+- **Find its own records by listing.** It never does: a claim is read
+  by key. Only the jobs run lists, and a record it misses is found
+  on its next run.
+- **Guard writes made outside a job.** A grant, a spend or a card
+  change from another path keeps its own compare-and-swap
+  (`swapLedger`, `swapCard`, `amendOrder`), and a move's freeze keeps
+  those writers off a ledger mid-move.
+
+## The jobs, one by one
+
+### Email change and the farm's rename
+
+`rename`, keyed on `addressHash(from)`, subject `{ from, to }` as
+hashes. `finishEmailChange` (the customer, runner `request`) and
+`customers rename --apply` (runner `cli`) both run it, so one claim
+covers both. Its `terms` are `{ notify }`, true for the customer's
+change, so a rename the farm began and the sweep finishes never
+emails the old address. `recall` reads the customer records at both
+hashes, which hold the addresses until the last step, with those
+terms. `rerun` is `bin/nff customers rename <old> <new> --apply`.
+
+`start` ends `already` when the old record is gone and the new one
+exists. It refuses with no record at the old address, with an account
+at the new one, or with a Venmo payment from the old one under way
+(`refuseVenmo`), as `renameCustomer` does. It hands back the report
+(the orders, the counts), which `renameCustomer` returns to the CLI.
+Then:
+
+1. `record`: the new customer record, the old one's with the new
+   address. A record there already equal to it is the rerun.
+2. `freeze`: the old ledger frozen toward the new address, by
+   compare-and-swap (`freeze` in lib/credit.mjs, exported).
+3. `copy`: the grants added to the new ledger, each marked
+   `mergedFrom` (`copyInto`).
+4. `drop-ledger`: the old ledger deleted, every form of its key. Not
+   guarded: this job's claim keeps a second run of the move out, and
+   the freeze keeps every other writer out.
+5. `orders`: every order re-addressed, `creditFrom` with it
+   (`readdressOrders`, each order changed once).
+6. `support`, 7. `auth`, 8. `limits`: help messages, sessions and
+   links, the email-change limit and the cart, as today.
+9. `resend`, 10. `square` (outside): the contact and the Square
+   customer. The rename finishes without either, as today: a refusal
+   or timeout from that service is the step's outcome (Steps),
+   returned in `state.missed`, logged `email.change_partial` and
+   handed back. Any other error fails the step.
+11. `notify` (outside, only when `terms.notify`): the old address
+    told, under `email-changed-<createdAt>`.
+12. `drop-record`: the old customer record deleted.
+
+The old record goes last so `recall` can rebuild the input at every
+step, and the jobs run can finish any rename by itself. The freeze no
+longer thaws on a failed copy: a failure resumes, it never undoes.
+`adopt` takes a new record marked `renamedFrom` with `refOf(old)` as
+the `record` step done, and `drop-record` then removes the mark.
+
+`requestEmailChange` reads `readJob("rename", addressHash(from))`. A
+new address held by such a record whose `subject.to` is the new
+address's hash is the account's own, and the link goes again.
+Following it resumes the job.
+
+Replaces the `renamedFrom` mark, `resuming` and `unmark` in
+`renameCustomer`, `thaw` in `mergeLedger`, the
+`email-changed-${now.getTime()}` key, and, for every freeze a job
+made, `tellStuckMoves` with its `health/credit.moving/<hash>` marks
+and the `credit.moving_stuck` alert. Closes the boxes on an email
+change cut short, a `renamedFrom` mark that outlives its rename, two
+reruns of one move at once, and stuck-move marks never cleared.
+
+### Merge
+
+`merge`, keyed on `addressHash(from)`, subject `{ from, into }` as
+hashes, from `customers merge --apply`, `rerun` that command. `start`
+keeps `mergeCustomer`'s checks, ends `already` when the source record
+is gone and the target holds grants marked with the source's
+`refOf`, and hands back the report. Steps: `perks`, `clear-perks`,
+`group`, `hosts`, `freeze`, `copy`, `drop-ledger`, `orders`,
+`support`, `auth`, `cart`, `resend`, `square`, `drop-record`, each
+today's code for that part, in today's order but with the source
+record last. Each is repeat-safe by the marks it has now (`mergedFrom`
+on perks and grants, `removalLogged`). A rename and a merge of one
+address cannot cross: the second meets the first's freeze and is
+refused.
+
+The ledger and the orders move in one job. The `orders` step
+re-addresses every order the source's moved grants were spent on
+(`spentOn`), `customer.email` and `creditFrom` both, so no refund
+meets a ledger that is gone. An order the source paid while the merge
+ran is written afterward naming the source. For now its refund finds
+the ledger at the customer's current address (the owner's ruling,
+until #1060, Key orders by a customer ID, not an email address,
+replaces email keys).
+
+That lookup is one function, `resolveLedger(stores, order)` in
+lib/credit.mjs, used by every refund and cancel:
+
+1. `creditFrom`'s ledger, when it holds a spend line for the order
+2. else `followLedger(creditFrom, order.submittedAt)`, when that
+   ledger holds one
+3. else the one ledger, found by `listLatest`, holding a spend line
+   for the order (a merge before #1042, Gift cards 1, set no
+   `mergedAt`)
+4. else null, and the refund of the balance part refuses with nothing
+   asked of any processor
+
+Orders an earlier merge stranded are repaired by
+`bin/nff migrate stranded-credit` (lib/migrate.mjs): a dry run by
+default, and with `--apply` each order whose `creditFrom` differs from
+`resolveLedger`'s answer is amended to it, with a masked
+`order.readdressed` line, before and after. One write per order,
+idempotent, so it needs no job.
+
+### Checkout
+
+`checkout`, keyed on the submission's idempotency key (a UUID the page
+makes), runner `request`. This job fits the base only in part, and is
+built on the claim alone: the customer is waiting, every attempt
+brings its own payment token and Square keys, and a later request is a
+new attempt, not a resume. So the steps stay in `orders.mjs` and
+lib/checkout.mjs, and checkout is a job without steps (A job): its
+definition is `name`, `key`, `subject`, `adopt`, `abandon` and
+`steps: []`, and the request uses `claimJob`, `saveJob` and `endJob`.
+The request holds the session and the account's address itself, so
+nothing needs handing back.
+
+- **Claim** where `awaitAttempt` stands now, before the order record
+  is read. `busy` answers 503 with `IN_FLIGHT` at once, and the page
+  retries.
+- **Holder** saved (`saveJob`) as `state.holder`, the account's
+  `addressHash`, before `spendBalances` runs, so a hold never exists
+  that the record does not name. Each hold carries the record's
+  `createdAt` as its tag, and `releaseHolds` and the abandon give back
+  only holds with that tag. A hold made before the base carries no
+  `createdAt` tag, so the phase that moves checkout onto the base
+  says how those older holds are given back: a checkout taking on an
+  `attempt/` record leaves them in place (staging only, since
+  production has none).
+- **Its own fence.** A job without steps gets no `ending` from the
+  base on the request's path, so the request fences itself: it spends
+  or gives back only while its last `saveJob` returned the held claim,
+  stops at the first that returns null, and gives back another
+  account's holds only after `saveJob` has cleared `holder`. The
+  abandon has the base's fence, since the sweep runs it.
+- **Another account's hold** (no session, or another's): the retry
+  reads `state.holder`, finds that ledger's address on
+  `credit/<holder>` (a ledger holds its own `email`), gives the holds
+  back (`releaseHolds`) and clears `holder` before it spends anything
+  of its own.
+- **End**: `endJob`, the record kept while the holder's ledger still
+  holds for an unrecorded order, and given its end mark otherwise.
+- **`abandon`** after `STRANDED_MS`, a day from `createdAt`: the sweep
+  claims, writes `ending`, and gives the holds back unless the order is
+  recorded, then the end mark. A request that claims a record with
+  `ending` finishes the abandon and answers as it does `busy`, so the
+  page's retry starts afresh. It has
+  no `rerun`, since nobody finishes a checkout by hand, and is never
+  told stuck.
+- **`adopt`**: a legacy `attempt/<key>` record (Records already
+  written).
+
+The jobs run's Venmo rescue (`rescueVenmo` in lib/checkout.mjs) takes
+the same claim with runner `jobs`.
+
+A crashed attempt frees 12 s after its last write, so the page's next
+retry finds the claim free and nobody waits a minute. Replaces
+lib/attempts.mjs (`lockAttempt`, `awaitAttempt`, `unlockAttempt`,
+`sweepAttempts`, `ATTEMPT_STALE_MS`) and its `attempt/<key>` records,
+which held a full address. Closes the boxes on an attempt that dies
+before its lock names the ledger, the lock naming it as soon as the
+spend lands, and the crashed attempt's slow lock.
+
+### Account deletion and its gift cards
+
+`deletion`, keyed on `addressHash(email)`, from the account page
+(runner `request`), `customers forget --apply` (`cli`) and the jobs.
+`recall` reads the address off the customer record, then off the
+closed ledger, which is the last record removed, as now. `rerun` is
+`bin/nff customers forget <email> --apply`. `parks` are `no-secret`
+and `secret-changed`, each with its own guide entry: the cause, and
+numbered steps to set the secret, or to find the card, void the old
+code and set the new one by hand. The run hands back the report (the
+cards, the amount) for the CLI and the account page.
+
+`start` refuses for an open order, a return or a Venmo payment
+(`WAIT`, today's words). With gift card money to reissue and neither
+`GIFT_CARD_CODE_SECRET` nor `MAINTENANCE_SECRET` set, it parks
+(`no-secret`): the farm is alerted, and the customer is told the farm
+will be in touch, with no "try again".
+
+1. `square-profiles` (outside): the Square customers the account's
+   orders name deleted, one already gone counting as done.
+2. `land`: each move into or out of the address finished through its
+   own `rename` or `merge` job, recalled from the frozen ledger and
+   run with `ctx.opts`, so it keeps the deletion's runner and clocks.
+   A move that is `busy` fails this step, which resumes.
+3. `owed`: grants owed to the account made (`finishOwedFor`).
+4. `close`: the ledger closed by compare-and-swap, its `closing` mark
+   tagged with the record's `createdAt`, so `release` reopens only a
+   close this record made. A close made before the base carries no
+   `createdAt` tag, so the phase that moves deletion onto the base
+   says how those older holds are given back: a deletion taking on a
+   closed ledger leaves it closed (staging only, since production has
+   none).
+5. `settle`: claims settled against it (`settleClosed`). An
+   unrecorded order's hold refuses (`order`), and `release` reopens
+   the ledger.
+6. `seed`: the ledger's `codeSeed`, made once.
+7. `numbers` (money): the cards' numbers held and put on the ledger
+   (`reissued`).
+8. `cards` (money): each card made or found by its key.
+9. `recheck`, run only while `email` has not started: an open order,
+   return or Venmo payment found now sets `state.outcome` to `drop`.
+   The drop's reason is logged `credit.closed_refused` with `wait`, as
+   now. A branch, not a refusal, since money has moved.
+10. `email` (outside): the codes, from the seed and the secret, in
+    one email (`sendBalance`). A code that no longer matches its card
+    parks the job (`secret-changed`) when the email may have gone
+    (`again`), and is set again when it cannot have.
+11. `orders`, `messages`, `auth`, `passes`, `group-logs`: the scrubs
+    of `forgetCustomer`, in its order.
+12. `card-scrub`: cards naming the address, with the buyer on pending
+    cards made `anonymous` at once and the message kept until the
+    card goes (`scrubFor`).
+13. `resend` (outside), `drop-record`, `closed-mark`, `drop-ledger`.
+
+With `outcome` `drop`, steps 11 to 13 give way to `kept-email`
+(outside, `sendKept`) and `reopen` (`dropClosing`). The steps are a
+function of `state`, so the branch is part of the record.
+
+One email goes in every ordering because the customer's retry and the
+jobs share one key: whichever claims first finishes or drops the
+deletion, and the other steps back. The secret cases follow from
+`again`: a code that may have been emailed is never replaced.
+
+Replaces `forgetCustomer`'s early returns and its ordering as the
+resume driver, `finishDeletions`, `finishOne`, `REFUSALS`, the entry
+of `dropDeletion` (its body becomes the drop steps), the reopen in
+`closed`, and `reissueCode`'s silent swap of a mismatched code in
+`cardsFor`. Closes the boxes on the code secret changed between a
+stopped deletion and its retry, a deletion with no code secret, one
+email when the jobs drop a deletion as the customer asks again, and,
+with the send job, pending cards when their buyer deletes the
+account.
+
+### Cards sent on their day, and the scrub
+
+`giftcard-send`, keyed on the card number, runner `jobs`, written out
+in full above. Replaces `deliverDue`'s loop body and its
+`reissueCode` per run, and `scrubSent` as a separate call. Its own
+guide entry for `secret-changed` gives the steps to find the card,
+void the old code and send a new one by hand.
+
+It closes the box on a crash between a send and its scrub, and the
+message box (the message is cleared by `scrub` once the card has gone,
+for a buyer whose account is deleted). It also closes a hole #1044
+does not list: today a crash after the email and before the sent mark
+sends a second email on the next run with a new code, under a new key
+(`card.codes` is in it), and the first email's code dies. On the
+base, the rerun sends the same code under the same key.
+
+### The card sale
+
+`giftcard-issue`, keyed on the command's key (`farm-<saleKey>`, a
+hash of the flags), runner `cli`, from `bin/nff giftcards issue`,
+`rerun` the same command with the same flags. Steps: `number`
+(`holdNumber`), `sale` (create `giftcard-sale/<order id>` naming the
+job's key), `square` (`recordSale`, when no Square order was given),
+`card` (`issueCard` by key), `deliver` (outside), `finish` (the sale
+record keeps the number, for good). `deliver` hands back the code for
+`--no-send` to show once, never saved. The sale record stays the
+one-card-per-sale fact. The job's claim replaces its `key`, the
+`CLAIM_MS` lapse (`saleHolder`, `lapsed`) and the re-read before the
+card is written (`saleTaken`). Its box is already ticked, so this job
+closes nothing new and is the last phase.
+
+### Refunds
+
+`refund`, keyed on the order id, subject `{ order }`, so one refund of
+an order runs at a time. Every refund path but the webhook reaches it
+through `refundOrder`: the farm's refund and cancel, the customer's
+cancel (lib/account.mjs), a lowered order (lib/edit.mjs, with the
+edit's key), the jobs' hold expiry (lib/jobs.mjs), and an order after
+a missed delivery, whose kept fee `refundOrder` leaves out. Its
+`terms` are the request's own: `cents` (null for all that is left),
+`edit` (a lowered order's edit key, else null), `reason` and
+`source`, written when the record is made. A reason that fails
+`recordSafe` is refused before any write, and the CLI asks for one
+without an address or a code. `recall` is the order id with those
+terms, so the jobs run finishes a refund cut short, even before its
+plan was saved, for the amount and under the edit key it was asked
+for, never for all that is left. `rerun` is
+`bin/nff orders refund <id>`. The run hands back the order as saved.
+
+`start` makes today's checks (an order refunded in full refuses, as
+now) and the plan from the terms, saved in `state`: the key base
+(`refund-<id>-<createdAt>`, or the edit's key) and one item per
+payment it refunds, newest first, each with `i`, `via`, `take` and
+its key `<base>-<i>`.
+
+`matches` says how a new refund meets an unfinished one, by its
+terms: an input with no amount, or the record's own `cents`, and the
+same edit key, is true, and the run finishes the request under its
+keys with `resumed` set, which the CLI reports as the earlier refund
+finished. Any other amount or edit key is false: `refused`, reason
+`other`, nothing written, and the CLI says a refund of the record's
+amount is unfinished and that `bin/nff orders refund <id>` with no
+amount finishes it.
+
+For each item, two steps:
+
+1. `return-<i>` (money): back where it came from. Store credit and
+   gift card money go to `resolveLedger`'s ledger by `restoreCredit`
+   with `refundId` the item's key (a repeat finds its lines), Square
+   and PayPal by their idempotency keys, a hand payment by nothing.
+2. `record-<i>`: the refund recorded. `recordRefund` stores the item's
+   `key` on the entry and treats an entry with the same key as the
+   same refund, as it does a processor's refund id now.
+
+A failed `record-<i>` still raises `refund.unrecorded`, and the job
+resumes. The guide's text changes for every kind of money: nothing
+more goes back, the jobs record it within 15 minutes, and
+`bin/nff orders refund <id>` run again finishes the same refund and
+returns nothing twice. A processor that refuses (a closed card) parks
+the job on every runner (`processor-refused`, the item in `detail`),
+with its own guide entry: return the rest by hand, then
+`jobs drop`, or once the processor takes it, the rerun with
+`--resume`. The CLI prints the park at once, and the items already
+returned stay recorded. It parks rather than ends because the plan
+comes from the request's amount: a retry after an end would make a
+fresh plan under new keys and pay again.
+
+`closeRefunded` and `applyRefundEvent` ask `readJob("refund", id)`
+for a live claim where they read the `refunding/<id>` marker now.
+
+The webhook path fits badly and stays off the base. Square drives it:
+a refund made in the dashboard arrives as `refund.*`, `recordRefund`
+throwing makes the function fail, Square delivers again, and the
+entry is deduplicated by `squareRefundId`. That redelivery is its
+resume. A webhook carries only Square's side (a card, or a Venmo
+payment's Square copy), so in each payment mix its retry covers the
+card part.
+
+Replaces `refunding/<id>`, `REFUNDING_MS`, `refunding()`, the
+`marker` and its `finally`, and the per-run `stamp` in keys. Closes
+the boxes on a refund retried after `refund.unrecorded`, every refund
+path with every payment mix, the guide's text, an order whose
+`creditFrom` ledger is gone (with the merge), and an order paid while
+its customer's email change lands.
+
+## Records already written
+
+Staging holds records in today's shapes. Production has no ledger yet
+(gift cards are unreleased there), so it needs one read: the dry run
+of `bin/nff migrate stranded-credit --production`, which reports
+every order whose `creditFrom` ledger holds none of its spends. The
+release waits on it reporting none, or on its `--apply`.
+
+On staging, each shape is read as follows, and each reader is removed
+one release later (Open choices):
+
+- **`attempt/<key>`** (orders store, `{ token, at, busy, from }`):
+  checkout's `adopt`. Busy and under 12 s old, the claim answers
+  `busy` until then. Otherwise `adopt` returns `holder`, the hash of
+  `from`, and deletes the old record. `sweepAttempts` stays for the
+  leftovers.
+- **A frozen ledger with no job record** (`movingTo`, `movingSince`):
+  the farm's rerun of `customers rename` or `merge` starts the job,
+  and `freeze` finds the ledger frozen toward the same address and
+  goes on. `tellStuckMoves` stays for these alone, and deletes its
+  `health/credit.moving/<hash>` mark once the ledger is no longer
+  frozen.
+- **`renamedFrom` on a customer record:** `rename`'s `adopt`.
+- **A closed ledger with no deletion record** (`closing`, `codeSeed`,
+  `reissued`): the deletion's legacy finder in `runJobs` runs the job
+  for each one over `CLOSED_MS` old, with the address off the ledger.
+  `adopt` returns no steps done and `email` started when any of its
+  cards exists, since that email may have gone. Every step finds its
+  work done by its own check, and a changed secret parks the job.
+- **`credit-closed/` and `credit-moved/` marks:** unchanged, dropped
+  by `dropClosedMarks`.
+- **`refunding/<id>`:** ignored, and deleted by the jobs once older
+  than `REFUNDING_MS`.
+- **A balance put back and never recorded** (lines on the ledger with
+  a `refundId` no refund entry carries): the refund's `start` adds a
+  record-only item for each, with that `refundId` as its key, before
+  planning what is left.
+- **A `creditFrom` that names a moved or deleted ledger:**
+  `resolveLedger` at every refund, and the migration for the record.
+- **`giftcard-sale/<order id>` with a `key`:** read under today's
+  `CLAIM_MS` lapse when no job record holds it.
+- **A card sent to a deleted address and not scrubbed**
+  (`scrubOnSend`, no delivery owed, no job): one `scrubWhere` sweep
+  per jobs run.
+
+## Testing
+
+The base is tested once, in `test/job-base.test.mjs`,
+`test/job-base-2.test.mjs`, `test/job-base-3.test.mjs` and
+`test/job-base-4.test.mjs`, on the toy
+jobs of `test/job-toy.mjs`, with `testStores()`, an injected `clock`
+and `now`, and
+`test/job-kit.mjs`: `faultyStore(store, when)` throws, or loses the
+answer after storing the value, at any write `when(method, key, n)`
+picks, and `everyCut(job, setup, check)` runs a job once per write,
+cut there, then again. `test/job-base-extra.test.mjs` keeps the guide
+and docs/monitoring.md in step, and `test/job-base-guards.test.mjs`
+holds the guards no property reaches. A run's end state is its domain
+records and its record: an end mark compared by `end.status` alone,
+or no record once the sweep has cleared it. One test per property:
+
+1. A first run creates the record with its claim.
+2. A second run while the claim is live returns `busy`, writes
+   nothing and waits no real time.
+3. A run after `until` takes over, and the dead run, at its next
+   write, stops and changes nothing more: no step, no `release`, no
+   alert, no mark.
+4. A long run's lease is renewed from the clock at every write.
+5. A rerun runs only what is not done, and an `outside` or `money`
+   step started and not done runs with `again`.
+6. A write whose answer is lost counts as made, once.
+7. A transient failure lets the claim go and counts a try. At `tries`
+   the job parks. `runJob` returns, never rejects, for a store that
+   fails, and rejects with a `TypeError` for a bad key.
+8. `Refuse` writes `ending`, runs `release`, and writes the end mark.
+   After a `money` step has started, it parks `refused-late` and
+   `release` does not run.
+9. `End` before a `money` step has started does as `Refuse` does,
+   result `ended`. After one, it writes the end mark and gives
+   nothing back.
+10. A park raises one `job.<name>.<reason>` alert with the guide's
+    numbered steps and the job's `rerun`, and no error text. Two keys
+    parked in one hour are two alerts.
+11. No record, log line or alert holds an address or a code in any of
+    the forms Masking lists, and `recordSafe` throws on each, while an
+    `addressHash` (those with alphabet runs between dashes included),
+    a UUID, a hex seed and an order id pass.
+12. A step that changes `ctx.state` throws, and changes nothing.
+13. `hand` reaches the result and never the record.
+14. Another subject refuses with reason `other`, nothing written,
+    whether or not the record's state is written, and `matches` false
+    does the same once it is.
+15. `adopt` runs while state is null, writes its marks and state in
+    one write, and `start` does not run.
+16. An end mark reads as gone, and a claim swaps a fresh record over
+    it at once. The sweep clears an hour-old mark through `clearing`,
+    a claim within `CLEARING_MS` of that is `busy`, a delete that
+    lands late removes only the mark, and a `clearing` mark older
+    than `CLEARING_MS` is swapped over.
+17. `resumeStalled` resumes by `recall`, parks a mismatched recall,
+    counts a throwing one, tells an unknown job once, claims and
+    writes `ending` before an abandon and never tells it stuck, tells
+    a job with no input once, skips a live one and keeps to its
+    budget by `clock`.
+18. The sweep's errors reach `runJobs`'s `report.errors`.
+19. `jobs resume` parks a mismatched recall as the sweep does, and
+    with no input changes nothing and names the rerun with
+    `--resume`. A rerun given `--resume` passes a park with its own
+    input, and clearing a park sets `tries` to 0. On a job not
+    parked, `--resume` leaves `tries` as it was. `jobs drop` refuses
+    a live job, lists its started steps and writes the end mark.
+20. A name, key or reason that is not a word is refused before any
+    write.
+21. Cut at every write in turn and run again, a toy job ends as an
+    unbroken run ends.
+22. Once `ending` is written, no run runs a step of the record: a
+    takeover mid-`release` or mid-abandon runs the hook again and
+    writes the end mark, and a hook that fails at every try parks
+    with `ending` kept.
+23. A job without steps is refused by `runJob` with a `TypeError` and
+    runs through `claimJob`, `saveJob` and `endJob`.
+24. A job run from a step with `ctx.opts` runs on the outer run's
+    `clock` and `now`.
+25. A toy money job with `terms` `{ cents }`, asked for 5 and cut
+    after the write that made its record and before its first state
+    write, is finished by the sweep and by `jobs resume` for 5 alone:
+    `recall` is given the record's terms, an input whose terms differ
+    parks `recall-mismatch` with nothing run, and a retry asking 5
+    meets the record and finishes it.
+26. A job with `abandon` whose record is parked at `tries` with null
+    state is abandoned by the sweep once `abandon.after` has passed:
+    claimed, `ending` written, `abandon.run` run, the end mark
+    written. A claim lost to another run counts the record in `left`.
+27. An `adopt` that marks a `money` step done is refused as a fault:
+    no step is marked, the try is counted, and at `tries` the job
+    parks.
+28. `release` and `abandon.run` given a record act only on holds
+    tagged with its `createdAt`: a stale run's hook, finishing after
+    a newer record took the key, leaves the newer record's holds in
+    place. Tested on a toy hold.
+29. A record whose money step has started is never abandoned. When
+    such a record is due for abandon, parked or not, the sweep does
+    not call `abandon`, gives no hold back and does not end the
+    record. It parks the record `refused-late` and the farm is told
+    once, as for any park. A record no money step has started on is
+    abandoned when due, as property 26 has it.
+30. Terms are held to the record's rules: a job whose `terms` returns
+    an address, a code or a nested value is refused when the record
+    is created, with nothing written, as the same value in state
+    would be.
+
+Each job then tests only its own steps: that `start` refuses or ends
+what it should, that `recall` and `adopt` rebuild what they should,
+and that each step repeated after a cut converges, through
+`everyCut`, so a job's test is its setup and its `check`. That leaves:
+
+- **rename and merge:** the end state at both addresses after every
+  cut, and the re-ask of an email change.
+- **checkout:** the holder saved before the spend, and another
+  account's hold given back.
+- **deletion:** one email and the same codes after every cut, the
+  drop branch, and both secret cases.
+- **giftcard-send:** one email, the same code, the scrub after every
+  cut.
+- **giftcard-issue:** one card per sale after every cut.
+- **refund:** each path with each payment mix, cut at `record-<i>`
+  and retried, recorded once and returned once, a second amount
+  refused, a retry after a processor's refusal returning nothing
+  twice, and a refund of part, and an edit's, cut before its plan was
+  saved and finished by the jobs for that part under that key.
+- **rename:** a farm rename cut before its first save and finished by
+  the jobs emails no one.
+
+The 23 criteria tests staged in `lanes/ledger-followups` for #1044,
+by phase. Files: refunds (R), moves (M), attempts (A), deletion (D),
+and the single files named. Rewording goes to a tests' author, never
+the implementer.
+
+- **Phase 2, giftcard-send:** D19 and D21c stay. In
+  test/alerts-guide.test.mjs, "has no entry for a kind nothing
+  raises" rejects the `GUIDE` entry `defineJob` requires for each of
+  a job's `parks`, which no literal `alert(` call raises. The tests'
+  author changes that expectation with phase 2's tests, so it counts
+  the kinds each job's `parks` can raise.
+- **Phase 3, rename:** M3 stays, and M6 while the legacy reader
+  stays. M4 is reworded: a rename cut at any write leaves no mark and
+  no record once run again, the re-signup refusal kept. M5 is
+  replaced by the claim: the second rerun steps back and changes
+  nothing, and every grant ends at the new address once.
+- **Phase 4, merge:** R2 is replaced (the orders move with the ledger,
+  strays repaired), and R7 stays (`resolveLedger`).
+- **Phase 5, checkout:** A8 stays, and A10 through the legacy
+  `attempt/` reader. A9 is reworded (`state.holder` is
+  `addressHash(PAT)`), and A11 reworded to name no kind of balance.
+- **Phase 6, deletion:** D14 to D18, D20 and D21a stay. D21b is
+  checked: a missing secret now parks the job.
+- **Phase 7, refund:** R1 widens to one test per refund path and
+  payment mix, a second amount refused, and a retry after a
+  processor's refusal partway returning nothing twice. A new test
+  joins them: a refund of $5, and a lowered order's refund, cut
+  before the plan was saved, are finished by the jobs run for $5 and
+  under the edit's key, and the caller's retry is not refused. R12
+  stays.
+- **Any phase:** 13, 22 and 23 (the fake, no expiry, the ledger) stay,
+  off the base.
+
+## Build order
+
+Each phase lands alone with the suite green and removes the
+hand-rolled code it replaces, so no job runs two mechanisms.
+
+1. **The base:** lib/job-base.mjs and its six files, `maskText` and
+   `recordSafe`, the test kit, the `resumeStalled` step,
+   `bin/nff jobs stuck|resume|drop`, and the base tests. No job yet.
+   Revised on 2026-12-15 by this contract (Changes).
+2. **giftcard-send.** No money, every kind of step (a seed, an
+   outside step, a park), and the jobs run as its only caller: the
+   base meets real records with the least at stake.
+3. **rename,** with the email change's re-ask and its `adopt`.
+4. **merge,** with `resolveLedger` and `migrate stranded-credit`.
+   Refunds and deletions both build on it.
+5. **checkout,** with its `adopt`, on the base's `saveJob` and
+   `endJob`. Independent of 3 and 4, so it may land beside them.
+6. **deletion,** which runs move jobs in `land` and so comes after
+   3 and 4.
+7. **refund,** the riskiest money path, last: it returns money on
+   every path, has the most combinations to test, and uses
+   `resolveLedger`. By then the base has run four jobs on staging.
+8. **giftcard-issue,** optional for this release.
+
+## Jobs outside this release
+
+From a sweep of `netlify/functions/` on 2026-12-15, line numbers
+approximate, for one issue. Each is a multi-step job that should move
+onto the base.
+
+Money:
+
+- **Order edits** (lib/edit.mjs `applyEdit`, about 470): two edits at
+  once both charge, and a crash after the payment leaves stock, Square
+  and the email undone.
+- **A round's reward** (lib/rounds.mjs `settleReward`, about 256): its
+  `settled.pending` claim never expires, so a crash leaves the reward
+  ungranted or unrecorded for good.
+- **A refund made elsewhere, then the close** (square-webhook.mjs and
+  paypal-webhook.mjs into `closeRefunded`): a crash between the record
+  and the close leaves a refunded order open, and redelivery is
+  `repeat`, which skips the close.
+- **The customer's cancel fallback** (lib/account.mjs `cancelOrder`,
+  about 288): no guard, so two at once restock twice and a crash
+  leaves the farm untold that a refund is owed.
+
+Customer-visible:
+
+- **A cancel after its refund** (lib/admin.mjs `cancelOrder` and
+  `closeRefunded`, after `moveStatus`): a crash leaves stock, the
+  Square fulfillment and the customer's email undone, and no job
+  looks again.
+- **A farm order** (lib/farm-orders.mjs `createFarmOrder`, about 371):
+  a retry after the save skips stock, the customer and the group join.
+- **An order's indexes** (lib/records.mjs `indexOrder` and
+  `deleteOrder`): a cut leaves an open order off `open/` or an
+  account's list.
+- **A missed delivery's move** (lib/admin.mjs `markAttempted` into
+  `moveDelivery`): a crash after the mark never moves the delivery or
+  updates Square.
+- **A round's change to an order** (lib/account.mjs `applyChange`):
+  a crash leaves Square stale, and a retry emails twice.
+- **A round's rollover** (lib/rounds.mjs `closeRound`, about 175): a
+  crash mid-loop strands the remaining orders.
+- **An amend** (lib/amend.mjs `applyAmend`, about 424): Square changed
+  and the record not, with no out-of-sync flag.
+- **An invite** (lib/invites.mjs `finishInvite`, about 285): the
+  invite spent and no perk granted.
+- **A sign-in** (auth.mjs verify, about 158): the token deleted before
+  the session, cart, invite or join, which a crash loses.
+- **A Farm News sign-up** (lib/news.mjs `confirmSubscribe`, about
+  365): a crash after the token's delete loses it, one after the
+  opt-in loses the welcome.
+- **A member code** (lib/member-id.mjs `ensureMemberId`, about 74):
+  a crash after the swap never queues it for Square.
+- **A drift notice** (lib/drift.mjs `checkOrder`, about 248): the
+  signature claimed and the farm never told.
+- **An alert** (lib/health.mjs `raise`, about 151): the hour's mute is
+  written before the send, so a crash mutes it unsent.
+- **A send and its ledger** (lib/mail.mjs `sendMail`, breaker `trip`):
+  a crash after Resend accepts trips the breaker and stops all mail.
+- **The jobs run itself** (lib/jobs.mjs `runJobs`): the scheduled run,
+  the staging toolbar's and the CLI's can overlap and do daily work
+  twice. One claim per run would end it.
+
+Tidy-up:
+
+- **Audience sync** (lib/news.mjs `syncAudience`, about 861): a
+  `forgotten/` marker outlives its delete.
+- **An invite's link** (lib/invites.mjs `addInvite`, about 122): an
+  invite with no link.
+- **The breaker's flush** (lib/breaker.mjs `flush`, about 520): a
+  crash resends.
+- **Closing in Square** (`fulfillOrder`, the jobs' close): the Square
+  order left open and unflagged.
+- **Membership logs** (`joinGroup`, `setCustomer`, `removeMember`):
+  the change saved and its log line lost.
+
+Five more need a compare-and-swap, not a job: stock `adjust` and
+`setCount` (lib/stock.mjs, about 185), the plain-set customer
+writers, `requestReturn`, maintenance `setState` and `rotate`, and the
+health counters.
+
+## Open choices
+
+For the owner:
+
+- **A. Work cut short finishes itself.** An email change, rename,
+  merge, deletion or refund cut short is finished by the site within
+  15 minutes, and the farm hears only when it cannot finish. (a) Yes,
+  (b) no, it waits for the farm. Recommended: (a).
+- **B. Two customer lines, drafts.** For a deletion the farm must
+  finish (no code secret): "We couldn't delete your account just now.
+  The farm has been told and will be in touch." For a second click
+  while a deletion runs: "Your account is already being deleted."
+  Approve: yes or no.
+- **C. A second refund while the first is unfinished.** Refused,
+  naming the command that finishes the first: the build proceeds on
+  this, and the owner's answer is still to come. Confirm: yes or no.
+
+For the coordinator:
+
+- **D. Checkout steps back at once.** A busy claim answers 503 at once
+  and the page retries, rather than the request polling within its
+  budget. Recommended: yes.
+- **E. The card sale this release.** Phase 8 closes nothing new.
+  (a) Build it now, (b) list it for later. Recommended: (b) if the
+  release is waiting, else (a).
+- **F. Legacy readers.** Remove each one release after this one, once
+  staging's jobs report none of its records. Recommended: yes.
+- **G. Typing the key back for `jobs drop` on every context.** The
+  confirmation asks for the job's key on staging and development too,
+  since a drop leaves money where it went. Recommended: yes.
+
+## Changes
+
+- 2026-12-15, phase 1: the base split into `job-record.mjs`,
+  `job-run.mjs` and `job-sweep.mjs`, each under 300 lines.
+  `recordSafe` guards the key, subject, state and `out`, and
+  `maskText` the error text and alert detail. Generic guide entries
+  live in lib/job-guide.mjs. `standsAt` and `live` exported for
+  `jobs stuck`.
+- 2026-12-15, the coordinator's rulings on the base's tests, now in
+  the body: the `jobsCommand` seam and an injectable clock for the
+  sweep's budget, a lost answer as a throw settled by reading back,
+  `refused-late` and `tries` parks, `release` on a refusal from
+  `start`, and guide entries by job, then by reason.
+- 2026-12-15, after the reviews of pull request #1064 (Add a shared
+  base for resumable jobs): `matches`, `adopt`, `hand`, `End`, `rerun`
+  and `parks` added. Every ending writes under the claim first, and a
+  record ends by a terminal mark before its delete. `clock` and `now`
+  are functions, read at each use, and the sweep's ages run on
+  `clock`. A money step is marked started before it runs. `ctx.state`
+  is frozen. Words checked before any write. The code rule, by the
+  coordinator's later ruling, skips 43-character base64url runs as
+  hashes and catches any case, a shown code and a code after a
+  separator, which replaces the case-sensitive, standing-alone check
+  of ruling 4. The address rule
+  catches `%40`, a fullwidth `＠` and any domain. A recall that
+  mismatches parks, one that throws counts a try, and an unknown job
+  is told once. `jobs drop` lists what stays and asks for the key, and
+  `jobs resume` clears a park only by running. The sweep's report
+  reaches `runJobs`'s summary. Alerts carry the guide's cause and no
+  error text. A job with `abandon` is never told stuck. The refund
+  maps a second amount to `other` and a processor's refusal from the
+  CLI to `End`.
+- 2026-12-15, the second round on pull request #1064 (Add a shared
+  base for resumable jobs): the base's words, its three classes and a
+  run's options moved to `job-words.mjs`, a fourth file, so each file
+  stays under 300 lines, and `recordSafe` to lib/mask.mjs beside
+  `maskText`. A `Refuse` drops a detail that fails `recordSafe` as
+  `Park` and `End` do, since a late refusal parks with it. The sweep
+  renews an ended record's mark before its delete, so no claim
+  replaces the record in between, and a claim alone keeps `updatedAt`,
+  so the sweep's own look never makes a stuck job seem fresh.
+- 2026-12-15, the second reviews of pull request #1064 (Add a shared
+  base for resumable jobs), security's and QA's:
+  - A run never deletes. A record ends by its end mark, which the
+    next claim swaps over at once, and only the sweep deletes, behind
+    a `clearing` mark that holds claims off for `CLEARING_MS`, one
+    minute, its deletes capped in time. This replaces the 10 s wait
+    and the sweep's renewed mark. `jobs drop` writes the mark.
+  - The fence: `ending` is written before `release` or an abandon
+    runs, and no step runs after it.
+  - `End` before money runs `release`. `End` after money is only for
+    a job that plans from the outside world, so the refund now parks
+    `processor-refused` on every runner.
+  - A shown code is a code inside a hash too.
+  - One recall rule, `recallFor`, for the sweep and `jobs resume`.
+  - The subject is fixed when the record is made.
+  - A rerun given `--resume` passes a park, which sets `tries` to 0,
+    and every guide step that runs a job again names it.
+  - `ctx` gains `clock` and `opts`, for a job run from a step.
+  - A job without steps is checkout's form. `adopt` runs while state
+    is null. A job's `parks` lists no generic reason. A step may
+    return an outside service's refusal as its outcome only where its
+    job's section allows it. The address rule masks the address alone.
+- 2026-12-15, the coordinator's rulings on the second reviews, in the
+  body: `saveJob` and `endJob` ship with the base in phase 1. An
+  `End` after money planning from outside records is a rule for a
+  job's author and its own tests, which the base does not check. An
+  address written with `%40` or a fullwidth `＠` is masked so that
+  neither part survives, its exact form not fixed. The base's run
+  split again, into `job-end.mjs` (how a run ends) and
+  `job-recall.mjs` (a run from the record alone, with `resumeJob` for
+  `jobs resume`), and the capped delete is lib/store-deadline.mjs's.
+- 2026-12-15, the third reviews of pull request #1064 (Add a shared
+  base for resumable jobs): `terms`, the request's own asks beyond its
+  subject, are written when the record is made, and nothing restarted
+  from `recall` does more than they say. The refund keeps its amount,
+  edit key, reason and source there, and the rename whether to notify.
+  `release` and `abandon` act only on holds tagged with their
+  record's `createdAt`. Checkout fences its own request path.
+  `adopt` may not mark a money step done. A due abandon runs on a
+  parked record. A lost claim counts in `left`, and `--resume` resets
+  `tries` only with a park.
+- 2026-12-15, the fourth reviews of pull request #1064 (Add a shared
+  base for resumable jobs): a record past its money is never
+  abandoned. Due for abandon, it parks `refused-late` and the farm is
+  told once, and the guide entry says what to do. Terms are held to
+  the record's rules. Holds made before the base carry no tag, and
+  the checkout and deletion phases say how they are given back.

@@ -22,6 +22,7 @@ import { getStore } from "@netlify/blobs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { ORDER_ID } from "./order-id.mjs";
+import { capped, deleteWithin } from "./store-deadline.mjs";
 
 // `recordings` holds the PayPal recorder's window and records (#708,
 // lib/recorder.mjs): private, never backed up, and pruned after 7 days.
@@ -136,7 +137,8 @@ export const wrap = (blobs) => ({
   },
   swap: async (key, value, etag) =>
     (await conditional(blobs, key, value, { onlyIfMatch: etag })).made,
-  delete: (key) => blobs.delete(key),
+  // `within` ms: the delete sends nothing after it (lib/store-deadline).
+  delete: (key, { within } = {}) => deleteWithin(blobs, key, within),
   // -> [{ key }] with the prefix kept, sorted by key.
   list: async (prefix) => {
     const { blobs: found } = await blobs.list({ prefix });
@@ -272,14 +274,14 @@ export const stores = (env = process.env, options = {}) => {
       const options = onNetlify(env)
         ? {
           name: storeName(name, env), consistency: "strong",
-          fetch: watchedFetch(name),
+          fetch: capped(watchedFetch(name)),
         }
         : {
           name: storeName(name, env),
           consistency: "strong",
           siteID: env.NETLIFY_SITE_ID,
           token: env.NETLIFY_AUTH_TOKEN,
-          fetch: watchedFetch(name),
+          fetch: capped(watchedFetch(name)),
         };
 
       out[name] = wrap(getStore(options));

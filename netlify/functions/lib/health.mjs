@@ -131,6 +131,8 @@ export const noteMail = async (stores, ok, now = new Date(), detail = {}) => {
 // ...); `detail` is what a person needs to act. Deduplicated per kind
 // for an hour, so a storm is one email, unless `dedupe` is false.
 // `mute` narrows that clock: function.crashed keeps one per function.
+// `ref` joins the email's idempotency key, so two alike both go, and
+// `heldFor` names what `mute` holds for the email's footer.
 //
 // The alert check pushes to a phone only when it changes state, so
 // each /fail is followed by a success ping: every alert is a "down"
@@ -145,6 +147,8 @@ export const raise = async (stores, kind, detail = {}, {
   fetchImpl = globalThis.fetch,
   dedupe = true,
   mute = kind,
+  ref = null,
+  heldFor = null,
 } = {}) => {
   log.error({ event: "alert", kind, ...detail });
 
@@ -170,9 +174,9 @@ export const raise = async (stores, kind, detail = {}, {
     try {
       await mail({
         to,
-        idempotencyKey: `alert-${kind}-${now.getTime()}`,
+        idempotencyKey: `alert-${kind}-${ref ? `${ref}-` : ""}${now.getTime()}`,
         ...farmAlert(kind, detail, {
-          at: now, links: mailLinks(env), held: dedupe,
+          at: now, links: mailLinks(env), held: dedupe && (heldFor || true),
         }),
       }, { env });
       sent = true;

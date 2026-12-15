@@ -3,7 +3,8 @@
 // customer, a pass or the stock, sends to customers, or switches the
 // site or its schedule, asks for the thing it acts on, typed out,
 // unless --yes says a script has already decided. Staging and a local
-// run never ask. `sessions end-all` and `env push` ask for themselves.
+// run ask only for a rule marked `always`. `sessions end-all` and
+// `env push` ask for themselves.
 
 // What each command acts on, by "group action". `target` names the
 // word to type; `apply` is true for a command that only reports until
@@ -11,7 +12,8 @@
 // without which the command only reads; `when` is a test of the
 // words after the action, for a command only some of whose forms act.
 // `does` may be a function of those words, for a prompt that names
-// more than the one typed.
+// more than the one typed. `typed` is which of those words to type,
+// the first by default, and `always` asks on every context.
 //
 // Left unguarded on purpose: `passes issue`, which only adds a pass
 // that `passes revoke` takes back. `square deletions status` changes
@@ -108,6 +110,11 @@ const DESTRUCTIVE = {
     whole: true },
   "jobs run": { does: "run every job, which emails customers, running",
     whole: true },
+  // A resumable job (bin/jobs.mjs), by its key typed back. A drop
+  // leaves money where it went, so it asks on every context.
+  "jobs resume": { does: ([name]) => `run on the ${name} job`, typed: 1 },
+  "jobs drop": { does: ([name]) => `drop the ${name} job`, typed: 1,
+    always: true },
   "audience import": {
     does: "put the old list on farm news, emailing the welcomes unless "
       + "--skip, running",
@@ -147,6 +154,17 @@ const DESTRUCTIVE = {
 // command in bin/nff to it or to a list of those that change nothing.
 export const GUARDED = Object.keys(DESTRUCTIVE);
 
+// The word a rule asks to be typed, and whether it asks on every
+// context.
+const askedFor = (rule, { group, action, rest }) => ({
+  phrase: rule.whole ? `${group} ${action}` : rest[rule.typed ?? 0],
+  ...rule.always ? { always: true } : {},
+});
+
+// The context as a prompt names it.
+const placeOf = (context) => (context || "development")
+  .replace(/^./, (c) => c.toUpperCase());
+
 // -> { does, phrase } for a command that needs a typed answer, or null.
 // `phrase` is the order id, email address or SKU the command names, or
 // the command itself for a sweep that names nothing.
@@ -158,35 +176,33 @@ export const confirmation = ({ group, action, rest = [], flags = {} }) => {
     || (rule.when && !rule.when(rest))
     || (rule.unless && flags[rule.unless])) return null;
 
-  const phrase = rule.whole ? `${group} ${action}` : rest[0];
+  const { phrase, ...everywhere } = askedFor(rule, { group, action, rest });
 
   return phrase ? {
     does: typeof rule.does === "function" ? rule.does(rest) : rule.does,
-    phrase,
+    phrase, ...everywhere,
   } : null;
 };
 
-// Asks, when production's command needs it. -> true to go ahead.
+// Asks, when the command needs it on this context. -> true to go ahead.
 // `ask(question)` resolves with the typed line, and is null when
 // there is no terminal to type at.
 export const confirmed = async (command, {
   context, flags = {}, ask, say = console.error,
 }) => {
-  if (context !== "production" || flags.yes) return true;
+  const needed = flags.yes ? null : confirmation({ ...command, flags });
 
-  const needed = confirmation({ ...command, flags });
-
-  if (!needed) return true;
+  if (!needed || (context !== "production" && !needed.always)) return true;
   if (!ask) {
-    say(`Production: this would ${needed.does} ${needed.phrase}. There is `
-      + "no terminal to confirm at; pass --yes to go ahead.");
+    say(`${placeOf(context)}: this would ${needed.does} ${needed.phrase}. `
+      + "There is no terminal to confirm at; pass --yes to go ahead.");
 
     return false;
   }
 
   const answer = await ask(
-    `Production: ${needed.does} ${needed.phrase}? Type "${needed.phrase}" `
-    + "to go ahead: "
+    `${placeOf(context)}: ${needed.does} ${needed.phrase}? `
+    + `Type "${needed.phrase}" to go ahead: `
   );
 
   if (answer.trim() === needed.phrase) return true;

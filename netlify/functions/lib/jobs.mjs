@@ -71,6 +71,9 @@
 //               sell (archived or `inStock: false`) that Square counts
 //               above 0 is an invariant, told once per SKU and count
 //               (#499)
+//   resumable   a job on lib/job-base.mjs cut short and not running is
+//               finished, abandoned when due, or told once as stuck
+//               (docs/resumable-jobs.md)
 //   health      each run ends with invariant checks, a ledger line,
 //               alerts for what went wrong, and a heartbeat ping
 //   members     then, last, a member code minted on the site is set on
@@ -116,6 +119,7 @@ import { finishClaims, scrubCards } from "./giftcards.mjs";
 import { sendDueCards } from "./giftcard-cart.mjs";
 import { forgetSent } from "./giftcard-limit.mjs";
 import { alertHeld } from "./giftcard-held.mjs";
+import { resumeStalled } from "./job-base.mjs";
 import { maskEmail } from "./mask.mjs";
 import { DRAIN_MS, drainSquareQueue } from "./member-id.mjs";
 import { workRounds } from "./rounds.mjs";
@@ -148,6 +152,11 @@ export const DELIVERY_REMINDER_HOUR = 18;
 export const PICKUPS_REPORT_HOUR = 8;
 export const PICKUPS_REPORT_DAYS = 2;
 export const TOMORROW_REPORT_HOUR = 18;
+
+// The jobs on lib/job-base.mjs, which the run resumes and bin/nff jobs
+// acts on. None has moved onto the base yet (docs/resumable-jobs.md,
+// "Build order").
+export const JOBS = [];
 
 const tz = terms.timeZone;
 
@@ -529,6 +538,14 @@ export const runJobs = async (stores, {
     () => finishDeletions(stores, {
       env, mail, now, by, fetchImpl, square,
     }))) || [];
+  // A resumable job cut short and not running, finished or told once,
+  // on a clock that runs from `realNow`. A record's fault is the run's.
+  report.jobs = await step("resumeStalled", () => resumeStalled(stores,
+    JOBS, { clock: () => new Date(realNow.getTime() + Date.now() - started),
+      now: () => now, by, env, mail }));
+  for (const e of report.jobs?.errors || []) {
+    fail(`${e.name}/${e.key}`, "jobs", e.error);
+  }
 
   const hidden = (await step("stockHidden", () =>
     stockHiddenDaily(stores, { env, now, catalogIndex, inventory })))

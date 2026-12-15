@@ -36,6 +36,9 @@ const VARIABLE_KINDS = {
   "netlify/functions/health.mjs": ["kind"],
   // The alert() wrapper, handing its own kind to raise().
   "netlify/functions/lib/health.mjs": ["kind"],
+  // A resumable job's alert, `job.<name>.<reason>`, built from the job's
+  // name and its park reason. lib/job-guide.mjs guideFor resolves it.
+  "netlify/functions/lib/job-record.mjs": ["kind"],
 };
 
 const scan = () => {
