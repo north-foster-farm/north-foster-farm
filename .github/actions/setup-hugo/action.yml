@@ -10,9 +10,9 @@ runs:
     - name: Install Hugo and Dart Sass
       shell: bash
       env:
-        HUGO_VERSION: 0.170.0
+        HUGO_VERSION: 0.171.2
         HUGO_SHA256: >-
-          0930754ec22ad2dd1a252f8c31a5e57faccc9d15f1c3d381ddafcb96eeb8aef0
+          00e1b0726d687284446337c5308d53a83e64758825a43248086a121124cf13a1
         SASS_VERSION: 1.108.2
         SASS_SHA256: >-
           32d2eb5b83cbc180fce9657ff3c57401a9006c59eccfe0bfdde0aa755a66d42f

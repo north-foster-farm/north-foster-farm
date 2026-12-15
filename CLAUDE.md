@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-North Foster Farm website - a static site built with Hugo (v0.170.0) and hosted on Netlify. The site uses Bootstrap 5.3.9, custom SCSS styling, and vanilla JavaScript with ES modules.
+North Foster Farm website - a static site built with Hugo (v0.171.2) and hosted on Netlify. The site uses Bootstrap 5.3.9, custom SCSS styling, and vanilla JavaScript with ES modules.
 
 ## Working rules for agents (James, 2026-10-25)
 
@@ -305,7 +305,7 @@ Deployment configured in `netlify.toml`:
   CI's `build` job repeats the Hugo build, `check:grid`, `check:schema`,
   `check:fresh` and `check:news` on every push, so a template error
   shows on the commit.
-- Hugo version: 0.170.0, held exactly in `netlify.toml` and the CI
+- Hugo version: 0.171.2, held exactly in `netlify.toml` and the CI
   action, because Netlify installs only a named version and CI
   checks the tarball's SHA-256; raise both to each new release
   once it clears the 7-day cooldown. Node 24.22.3 from `.nvmrc` (see

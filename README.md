@@ -12,7 +12,7 @@ and hosted on [Netlify][netlify].
 
 ## Prerequisites
 
-- **Hugo 0.170.0.** From 0.170 there is one edition, and it compiles
+- **Hugo 0.171.2.** From 0.170 there is one edition, and it compiles
   SCSS through Dart Sass; before it, only the extended edition could.
   Named in `netlify.toml` and the CI action, floored at 0.164.0 in
   `config/_default/hugo.toml`.
