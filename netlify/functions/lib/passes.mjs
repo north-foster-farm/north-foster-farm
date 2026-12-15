@@ -21,11 +21,14 @@
 
 import { randomInt } from "node:crypto";
 
+import { swapRecord } from "./swap.mjs";
+
 export const PASS_DAYS = 14;
 export const HOLD_MS = 30 * 60_000;
 
-// No 0/O, 1/I/L: the farm reads these out over the phone.
-const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+// No 0/O, 1/I/L: the farm reads these out over the phone. A gift card's
+// code is drawn from it too (lib/giftcard-records.mjs).
+export const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 export const passKey = (code) => `pass/${code}`;
 
@@ -137,27 +140,12 @@ export const passProblem = (pass, {
   return heldElsewhere ? "held" : null;
 };
 
-// How many times a change to a pass reads it again after losing a
-// swap to another writer before giving up.
-const SWAPS = 5;
-
 // Reads the pass, lets `change` decide from what is stored now, and
 // writes the result only if no one wrote in between (#301): two
 // function instances can no longer both take one pass. `change` -> the
 // new record, or null to write nothing. -> what was written, or null.
-const swapPass = async (stores, code, change) => {
-  const key = passKey(code);
-
-  for (let i = 0; i < SWAPS; i++) {
-    const found = await stores.orders.getTagged(key);
-    const next = found ? change(found.value) : null;
-
-    if (!next) return null;
-    if (await stores.orders.swap(key, next, found.etag)) return next;
-  }
-
-  throw new Error(`Pass ${code} kept changing; try again.`);
-};
+const swapPass = (stores, code, change) => swapRecord(stores.orders,
+  passKey(code), change, `Pass ${code}`);
 
 // `holder` is the submission's key (orders.mjs). Checked again against
 // the pass as stored, then swapped in: -> the held pass, or null when

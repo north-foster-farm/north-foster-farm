@@ -38,11 +38,11 @@ import {
 import { now as clock, real } from "./lib/clock.mjs";
 import { IN_FLIGHT, awaitAttempt, unlockAttempt } from "./lib/attempts.mjs";
 import {
-  MOVING, NO_SESSION, PLENTY, answerPayment, available, balanceMoved,
+  CLOSING, MOVING, NO_SESSION, PLENTY, answerPayment, available, balanceMoved,
   changedMessage, endVenmoCheckout, giveBackBalances, holdsAny, readUse,
   releaseHolds, spendBalances, wantsBalance,
 } from "./lib/balance-spend.mjs";
-import { LedgerMoving } from "./lib/credit.mjs";
+import { LedgerClosing, LedgerMoving } from "./lib/credit.mjs";
 import { json, ORDER_BUDGET_MS, readJson } from "./lib/http.mjs";
 import { alert, count } from "./lib/health.mjs";
 import { log } from "./lib/log.mjs";
@@ -336,6 +336,8 @@ const place = async (req, {
   // A ledger frozen for its move to a new address spends nothing until
   // it lands: said so, with nothing charged (the copy deck, E).
   if (balances.moving) return json(422, { errors: { payment: MOVING } });
+  // One closed with its account's deletion spends nothing (#1029).
+  if (balances.closing) return json(422, { errors: { payment: CLOSING } });
   // A pass (#182) lifts the delivery minimum for this one order, and
   // the fee if it was issued so. It is checked against the order's
   // email, held for this submission (its key: the id is reserved
@@ -583,6 +585,9 @@ const place = async (req, {
       await spendBalances(stores, order, { id, now });
       spent = true;
     } catch (error) {
+      if (error instanceof LedgerClosing) {
+        return json(422, { errors: { payment: CLOSING } });
+      }
       if (error instanceof LedgerMoving) {
         return json(422, { errors: { payment: MOVING } });
       }

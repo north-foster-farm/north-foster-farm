@@ -91,7 +91,7 @@ import { announceNew, rescueCheckout, syncSquare } from "./checkout.mjs";
 import { reconcile } from "./drift.mjs";
 import { finishEditVenmo } from "./edit.mjs";
 import {
-  deleteOldMessages, scrubOldOrders, scrubPasses,
+  deleteOldMessages, finishDeletions, scrubOldOrders, scrubPasses,
 } from "./forget.mjs";
 import {
   alert, escalate, mark, ping, readCount, readMark,
@@ -112,6 +112,8 @@ import { addressHash } from "./address-key.mjs";
 import { STRANDED_MS, stuckMoves, sweepStrandedCredit } from "./credit.mjs";
 import { sweepAttempts } from "./attempts.mjs";
 import { tellUntoldGrants } from "./credit-notice.mjs";
+import { finishClaims, scrubCards } from "./giftcards.mjs";
+import { deliverDue } from "./giftcard-send.mjs";
 import { maskEmail } from "./mask.mjs";
 import { DRAIN_MS, drainSquareQueue } from "./member-id.mjs";
 import { workRounds } from "./rounds.mjs";
@@ -501,6 +503,18 @@ export const runJobs = async (stores, {
   // (lib/credit.mjs mergeLedger): the farm runs the move again.
   report.creditStuck = (await step("creditStuck", () => tellStuckMoves(
     stores, { now, by, env, mail, fetchImpl }))) || [];
+  // Gift cards (#1029): a claim whose grant did not land is finished,
+  // and an emailed card whose send day has come goes out with its code.
+  report.giftcardClaims = (await step("giftcardClaims",
+    () => finishClaims(stores, { now }))) || [];
+  report.giftcardsSent = (await step("giftcardSends",
+    () => deliverDue(stores, { env, mail, now }))) || [];
+  // A deletion that stopped after its new cards were made, finished
+  // whole, or undone when something now refuses it (lib/forget.mjs).
+  report.giftcardDeletions = (await step("giftcardDeletions",
+    () => finishDeletions(stores, {
+      env, mail, now, by, fetchImpl, square,
+    }))) || [];
 
   const hidden = (await step("stockHidden", () =>
     stockHiddenDaily(stores, { env, now, catalogIndex, inventory })))
@@ -650,10 +664,12 @@ const scrubDaily = async (stores, now) => {
   const ids = await scrubOldOrders(stores, now);
   const messages = await deleteOldMessages(stores, now);
   const passes = await scrubPasses(stores, now);
+  const cards = await scrubCards(stores, { now });
 
   await stores.jobs.set(key, {
     at: now.toISOString(), scrubbed: ids.length, messages: messages.length,
     passes: passes.length,
+    cards: cards.length,
   });
 
   return ids;

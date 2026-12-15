@@ -11,6 +11,7 @@
 // approves or rewrites in the library on staging is lib/review.mjs's
 // until it is ported here.
 
+import { giftCardEntries } from "./giftcard-library.mjs";
 import { launchEmail } from "./launch.mjs";
 import { postMailFromBuild } from "./post-mail.mjs";
 import { PACKING_KINDS, packingKind } from "./describe.mjs";
@@ -892,6 +893,9 @@ export const library = [
     audience: F, tags: ["alert", "drop site", "pdf"],
     build: afterPrintMail("cancelled"),
   },
+
+  // Gift cards (#1029, lib/giftcard-library.mjs)
+  ...giftCardEntries,
 
   // Farm news
   {

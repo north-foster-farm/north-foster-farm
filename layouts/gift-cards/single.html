@@ -1,0 +1,48 @@
+{{ define "main" }}
+  {{/* #1029: a card's link opens here with its code after the #, which
+       never reaches a server. scripts/gift-cards/main.js reads it,
+       keeps it in this tab, and drops it from the address bar. The
+       wording is the copy deck's draft for James (D). */}}
+  <section class="{{ .Type }}">
+    <div class="page container py-5">
+      <div class="account-wide mb-5">
+        {{ partial "page-heading.html" . }}
+
+        <div class="gift-card-shown mb-4" data-gift-card hidden>
+          <p class="mb-1">Gift card No. <span data-gift-card-number></span></p>
+          <p class="h4 mb-0">Balance: <span data-gift-card-balance></span></p>
+        </div>
+
+        <div data-gift-signed-in hidden>
+          {{ partial "gift-card-add.html" (dict "id" "redeem") }}
+          <p class="mt-3" data-gift-order hidden><a class="btn btn-outline-primary" href="/order/">Start an order</a></p>
+        </div>
+
+        {{/* Signed out: the sign-in page's form (partials/login-form
+             .html and scripts/login/main.js), its link bringing the
+             visitor back here. */}}
+        <div data-gift-signed-out hidden>
+          {{ $button := partial "busy-button.html" (dict "label" "Send a sign-in link" "busy" "Sending" "class" "btn-primary" "id" "login-submit" "fit" true "disabled" true) }}
+          {{ partial "login-form.html" (dict "intro" "Sign in to add this gift card to your account. We'll email you a link, and you'll come back here." "button" $button "next" "/gift-cards/redeem/") }}
+          <div id="login-sent" role="status" aria-live="polite" hidden>
+            <p>Check your email. The link signs you in and brings you back here to add the card.</p>
+            <p class="mb-0 text-body-secondary">Nothing after a few minutes? Check your spam folder or <button type="button" class="btn btn-link p-0 align-baseline" id="login-again">try again</button>.</p>
+          </div>
+        </div>
+
+        <div class="gift-card-check mt-5" data-gift-check>
+          <h2 class="h5">Check a balance</h2>
+          <form class="farm-list-form" data-gift-check-form novalidate>
+            <label class="form-label" for="check-gift-code">Gift card code</label>
+            <div class="input-group">
+              <input class="form-control" type="text" id="check-gift-code" name="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="check-gift-error" data-gift-check-code>
+              {{ partial "busy-button.html" (dict "label" "Check balance" "busy" "Submitting" "class" "btn-outline-primary" "fit" true "disabled" true "attrs" (dict "data-gift-check-submit" "")) }}
+            </div>
+            <div class="invalid-feedback d-block" id="check-gift-error" data-gift-check-error></div>
+          </form>
+          <p class="mt-2" role="status" aria-live="polite" data-gift-check-result hidden></p>
+        </div>
+      </div>
+    </div>
+  </section>
+{{ end }}

@@ -43,6 +43,16 @@ const DESTRUCTIVE = {
   // A link that grants a perk to whoever follows it (#718).
   "invite add": { does: "make an invite link for the perk" },
   "invite revoke": { does: "revoke the invite" },
+  // Gift cards (#1029): money a customer paid for, and its code.
+  "giftcards issue": { does: "issue and send a gift card, running",
+    whole: true },
+  "giftcards redeem": { does: "take value off the gift card" },
+  "giftcards claim": { does: "add to an account the gift card" },
+  "giftcards void": { does: "void the gift card" },
+  "giftcards resend": { does: "replace and email the code of the gift card" },
+  "giftcards print": { does: "make blank gift cards, running",
+    whole: true },
+  "giftcards activate": { does: "activate the gift card" },
   // Replacing the code kills the link the host handed out (#471).
   "groups code": { does: "replace the code of the group" },
   "groups set": { does: "change the host of the group" },

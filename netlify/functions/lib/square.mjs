@@ -298,6 +298,8 @@ export const setCustomerReference = async (customer, referenceId, {
 
 // The customer and the order with its fulfillment, before any money.
 // `customerMade` says the profile was made for this order, not found.
+// An order with no `customer` (a gift card sold by hand to nobody
+// named, #1029) goes with none.
 // -> { squareOrderId, customerId, customerMade }
 // throws SquareError { retryable, detail }
 export const createOrder = async (order, key, {
@@ -308,9 +310,9 @@ export const createOrder = async (order, key, {
   if (isFake(env)) return fake.createOrder(order, key, { env });
 
   const cfg = { ...settings(env), deadline };
-  const customer = await findOrCreateCustomer(
+  const customer = order.customer ? await findOrCreateCustomer(
     cfg, order.customer, key, fetchImpl, order.id
-  );
+  ) : { id: null, made: false };
   const created = await call(cfg, "/v2/orders", {
     idempotency_key: `${key}-order`,
     order: buildOrder(order, customer.id, cfg),
@@ -390,8 +392,8 @@ export const createPayment = async ({
     amount_money: money(amount),
     order_id: squareOrderId,
     location_id: cfg.locationId,
-    customer_id: customerId,
-    buyer_email_address: order.customer.email,
+    customer_id: customerId || undefined,
+    buyer_email_address: order.customer ? order.customer.email : undefined,
     reference_id: order.id,
     note: `${company.name} order ${order.id}`,
   };

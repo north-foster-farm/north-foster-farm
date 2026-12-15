@@ -52,7 +52,8 @@ yet written; it is after-launch work).
      the old one is kept only to decrypt existing backups (Backups).
    - **Secrets we generate ourselves are swapped at once,** with no
      overlap and no code to accept two values: `STAGING_TOKEN`,
-     `E2E_STAGING_TOKEN` and `MAINTENANCE_SECRET`. For a staging
+     `E2E_STAGING_TOKEN`, `MAINTENANCE_SECRET` and
+     `GIFT_CARD_CODE_SECRET`. For a staging
      token, set the new value on Netlify's staging context, the
      GitHub secret, its env file and the password manager in one
      sitting. For `MAINTENANCE_SECRET` the only cost is that James's
@@ -113,9 +114,10 @@ yet written; it is after-launch work).
   `revoked` line for that name and environment on or after it), with
   the day to revoke it by, the 31st day or Jan 31 if sooner, and
   "overdue" once past. Secrets swapped at once (`STAGING_TOKEN`,
-  `E2E_STAGING_TOKEN`, `MAINTENANCE_SECRET`) and the age key are never
-  listed. The weekly reminders go on through January while anything is
-  still due or pending, and stop when the log shows it all done. A
+  `E2E_STAGING_TOKEN`, `MAINTENANCE_SECRET`, `GIFT_CARD_CODE_SECRET`)
+  and the age key are never listed. The weekly reminders go on through
+  January while anything is still due or pending, and stop when the log
+  shows it all done. A
   secret missing from the log is invisible to it, which is why the log
   is seeded with every secret.
 - **Quiet hours.** The Square token rotates under maintenance mode,
@@ -155,6 +157,7 @@ of every row.
 | `GATE_RESEND_KEY` | secret | staging | `.env.staging` | Resend |
 | `E2E_STAGING_TOKEN` | secret | staging; GitHub secret | `.env.e2e-staging` | us |
 | `MAINTENANCE_SECRET` | secret | each environment | env file | us |
+| `GIFT_CARD_CODE_SECRET` | secret, optional (`MAINTENANCE_SECRET` stands in) | each environment | env file | us |
 | `FARM_NOTIFICATIONS_EMAIL` | address (sales@northfosterfarm.com), configuration | each environment | env file | us |
 | `DEV_NOTIFICATIONS_EMAIL` | address (dev@northfosterfarm.com), configuration | each environment | env file | us |
 | `ESCALATED_NOTIFICATIONS_EMAIL` | address (office@northfosterfarm.com), configuration | each environment | env file | us |
@@ -924,6 +927,21 @@ recreate, then update the env file and the password manager, and run
 `bin/nff env push`. 2026-12-15: this named production alone, and the
 samples marked the hook local only, so `env check` offered to unset the
 value the coordinator set on Netlify that day on James's word.
+
+**`GIFT_CARD_CODE_SECRET`** draws the codes of the new gift cards a
+deleted account's balance goes on (`lib/giftcard-records.mjs`
+`codeFor`), with a seed the closed ledger holds while the deletion is
+under way, so every retry sends the same codes and nothing stored
+yields one alone. Until it is set, `MAINTENANCE_SECRET` stands in,
+under a fixed label. With neither, a deletion that must make cards is
+refused and nothing changes. Make one with `openssl rand -hex 32`, a
+different one per context, and put it in the env file, the password
+manager and `bin/nff env push`. Changing it, or `MAINTENANCE_SECRET`
+while it stands in, changes the codes of a deletion stopped part way,
+whose first email may have gone out: change it only when no ledger is
+closing. The jobs finish or drop a stopped deletion an hour on, so
+none waits long. Nothing else reads it, and a code already made keeps
+working.
 
 **`MAINTENANCE_SECRET`** signs the phone links that flip maintenance
 mode (`docs/maintenance.md`). Whoever holds a link can flip it.

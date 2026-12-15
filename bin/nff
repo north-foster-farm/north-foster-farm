@@ -304,6 +304,49 @@ const USAGE = `Usage:
   bin/nff invite list                 every invite: open, used, expired
                                       or revoked
   bin/nff invite revoke <id>          ends an invite, logged
+  bin/nff giftcards issue --amount N --to <email> [--to-name ".."]
+                     [--buyer <email>] [--buyer-name ".."]
+                     [--message ".."] [--on YYYY-MM-DD]
+                     [--number YYYY-NNN] [--sold YYYY-MM-DD]
+                     [--paid cash|venmo|check|card]
+                     [--square-order <id>] [--no-send] [--dry-run]
+                                      a gift card (#1029) of N whole
+                                      dollars, emailed now or from 8:00
+                                      AM on --on. --number and --sold
+                                      enter a card sold on paper;
+                                      --no-send prints its code here
+                                      instead. --paid cash, venmo or
+                                      check writes the sale to Square;
+                                      --square-order attaches one
+                                      rung up there already, and --paid
+                                      card needs it. Logged
+  bin/nff giftcards show <number>     one card: value, balance, state
+  bin/nff giftcards list              every card, one line each
+  bin/nff giftcards redeem <number> --amount N [--note ".."]
+                                      takes N whole dollars off a card
+                                      at the stall, logged
+  bin/nff giftcards claim <number> --to <email>
+                                      adds the card's balance to that
+                                      account, logged
+  bin/nff giftcards void <number> [--reason ".."] [--refunded]
+                                      stops a card, logged
+  bin/nff giftcards resend <number> [--to <email>]
+                                      a lost card's new code, emailed;
+                                      the old code stops working
+  bin/nff giftcards report [--year YYYY]
+                                      the register and what is
+                                      outstanding
+  bin/nff giftcards print --count N --out <file.pdf> [--dry-run]
+                                      N blank cards for a market, on
+                                      one PDF sheet only you can read,
+                                      never over a file, logged
+  bin/nff giftcards activate <number> --amount N
+                     --paid cash|venmo|check|card [--buyer <email>]
+                     [--buyer-name ".."] [--square-order <id>]
+                     [--dry-run]
+                                      gives a blank card its value
+                                      when it sells, the sale in
+                                      Square as issue writes it, logged
   bin/nff groups list                 the buying groups (#471) and
                                       whether each has a code
   bin/nff groups show <key>           the group, its code, the link
@@ -764,6 +807,7 @@ const [
   { recordInto, windowOpen },
   { inviteCommand },
   { grantCommand },
+  { giftcardsCommand },
   rekey,
 ] = await Promise.all([
   import("../netlify/functions/lib/terms.mjs"),
@@ -801,6 +845,7 @@ const [
   import("../netlify/functions/lib/recorder.mjs"),
   import("./invite.mjs"),
   import("./credit-grant.mjs"),
+  import("./giftcards.mjs"),
   import("../netlify/functions/lib/rekey.mjs"),
 ]);
 
@@ -850,7 +895,8 @@ const VALUED = ["reason", "amount", "note", "at", "until", "n", "since",
   "zip", "cooler", "gate", "delivery-notes", "notes", "key", "site",
   "market", "captured-by", "evidence", "first", "last", "line", "code",
   "occurrence", "paid", "ref", "preview", "set", "start", "end", "base",
-  "minutes", "square"];
+  "minutes", "square", "buyer", "buyer-name", "to-name", "message", "on",
+  "number", "sold", "year", "square-order"];
 // Flags given more than once keep every value, in order: `--line`.
 const REPEATED = ["line"];
 const args = process.argv.slice(2);
@@ -1419,6 +1465,16 @@ const run = async () => {
   // on production, as granting a perk does; listing only reads.
   if (group === "invite") {
     return inviteCommand(action, rest, {
+      stores, flags, out,
+      confirm: (command) => confirmed(command, {
+        context, flags, ask: process.stdin.isTTY ? askLine : null,
+      }),
+    });
+  }
+  // Gift cards (#1029, bin/giftcards.mjs). Every write asks on
+  // production; show, list and report only read.
+  if (group === "giftcards") {
+    return giftcardsCommand(action, rest, {
       stores, flags, out,
       confirm: (command) => confirmed(command, {
         context, flags, ask: process.stdin.isTTY ? askLine : null,

@@ -859,7 +859,8 @@
         "e2e/skeletons.spec.mjs",
         "e2e/sku-alias.spec.mjs",
         "e2e/window-label.spec.mjs",
-        "e2e/wording.spec.mjs"
+        "e2e/wording.spec.mjs",
+        "e2e/giftcards-cards.spec.mjs"
       ],
       "pages": [
         "/account/"
@@ -971,7 +972,8 @@
         "e2e/scheduled-pickup.spec.mjs",
         "e2e/top-bar-places.spec.mjs",
         "e2e/top-bar.spec.mjs",
-        "e2e/wording.spec.mjs"
+        "e2e/wording.spec.mjs",
+        "e2e/giftcards-cards.spec.mjs"
       ],
       "pages": [
         "/login/"
@@ -2479,6 +2481,58 @@
       ],
       "specs": [
         "e2e/wording.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "content/gift-cards-redeem.md",
+        "layouts/gift-cards/**",
+        "layouts/partials/gift-card-add.html",
+        "assets/scripts/gift-cards/**"
+      ],
+      "specs": [
+        "e2e/giftcards-cards.spec.mjs"
+      ],
+      "pages": [
+        "/gift-cards/redeem/",
+        "/account/"
+      ]
+    },
+    {
+      "paths": [
+        "layouts/partials/login-form.html"
+      ],
+      "specs": [
+        "e2e/account.spec.mjs",
+        "e2e/account-orders-pinned.spec.mjs",
+        "e2e/busy-buttons.spec.mjs",
+        "e2e/contact-send.spec.mjs",
+        "e2e/edit-order-date.spec.mjs",
+        "e2e/edit-order.spec.mjs",
+        "e2e/email-change.spec.mjs",
+        "e2e/header-chick.spec.mjs",
+        "e2e/keyboard.spec.mjs",
+        "e2e/login-layout.spec.mjs",
+        "e2e/login-warning.spec.mjs",
+        "e2e/maintenance-bar.spec.mjs",
+        "e2e/overflow.spec.mjs",
+        "e2e/scheduled-pickup.spec.mjs",
+        "e2e/top-bar-places.spec.mjs",
+        "e2e/top-bar.spec.mjs",
+        "e2e/wording.spec.mjs",
+        "e2e/giftcards-cards.spec.mjs"
+      ],
+      "pages": [
+        "/login/",
+        "/gift-cards/redeem/"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-cards.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-cards.spec.mjs"
       ]
     }
   ]

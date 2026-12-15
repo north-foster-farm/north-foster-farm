@@ -17,6 +17,7 @@ import { MAX_OFFSET } from "./clock.mjs";
 import {
   GIFT_CARD, balanceOf, deleteLedger, grantCredit, grantGiftCard,
 } from "./credit.mjs";
+import { giftCardOps } from "./giftcard-e2e.mjs";
 import { getGroupRecord, joinGroup, setGroupCode } from "./groups.mjs";
 import { runJobs } from "./jobs.mjs";
 import { links, readState, setState } from "./maintenance.mjs";
@@ -241,6 +242,8 @@ export const OPS = {
 
     return { removed: true };
   },
+  // A gift card and its removal (#1029, lib/giftcard-e2e.mjs).
+  ...giftCardOps,
   // A perk on a test customer's record (#514, #521), as `bin/nff perks
   // add` sets one, logged the same way (lib/perks.mjs, #497) with the
   // suite as who acted. The family perk is James's alone and stays out

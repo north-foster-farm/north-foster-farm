@@ -31,6 +31,7 @@ import {
 } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { GUIDE, RUNBOOK_ALERTS } from "./alerts-guide.mjs";
 import { company } from "./company.mjs";
+import { kit } from "./mail-kit.mjs";
 import {
   between, methodName, orderTypeName, packingGroup, packingKind,
   pickupWindow, placeOf, shortDay, streetAddress,
@@ -2531,3 +2532,10 @@ export const summaryLine = (order) =>
   `${placeOf(order).name} ` +
   `${order.fulfilment.date} ` +
   `${order.customer.email}`;
+
+// The blocks every email here is made of, for the emails kept in a
+// module of their own (lib/mail-kit.mjs, #1029).
+Object.assign(kit, {
+  p, heading, button, list, mono, row, render, firstName, contactUrl,
+  customerFooter,
+});

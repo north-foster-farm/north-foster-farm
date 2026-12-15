@@ -47,8 +47,17 @@ The ledger keeps its functions and their meaning. `balanceOf`,
 `creditBalance`, `heldBy`, `spendCredit` and `restoreCredit` take a
 `kind` of `"credit"` (the default) or `"giftcard"` and touch only
 entries of that kind. `grantGiftCard(stores, email, { amount, card,
-now })` adds the gift card entry `giftcard/<card number>`, once per
-card.
+now, reissued })` adds the gift card entry `giftcard/<card number>`,
+once per card, in whole dollars, or with cents for a card reissued at
+a deletion (`reissued`). It refuses a grant past the account's cap
+(`OverCap`) on the very ledger it writes, inside the
+compare-and-swap, so two grants at once cannot pass the cap together.
+
+A ledger has two frozen states. One moving to another address
+(`movingTo`) refuses every change but the move's own. One closed for
+its account's deletion (`closing`, set by `closeLedger`) refuses
+every change but the deletion's, and a move of it either way
+(`LedgerClosing`). Both read as holding nothing.
 
 ## Cards
 
@@ -59,9 +68,17 @@ already covers whole.
 | --- | --- |
 | `giftcard/<number>` | The card: its sale, its value, where the value went |
 | `giftcard-code/<sha256 of code>` | `{ number }`, the only way from a code to its card |
-| `giftcard-seq/<year>` | The last number given out that year |
+| `giftcard-seq/<year>` | `{ last, held }`: the last number given out that year, and the number each keyed card took, by key |
 | `giftcard-open/<number>` | A marker while the jobs still owe the card something |
-| `giftcard-key/<idempotency key>` | `{ number }`, so a retried purchase finds its card |
+| `giftcard-sale/<Square order id>` | `{ key, number, at }`: the claim on a sale rung up at the register, its `key` dropped once its card is done |
+
+A keyed card (`issueCard` with `key`) takes its number in the same
+compare-and-swap that counts it, and the card records its `key`, so
+a rerun after a failure at any step finds the card its first run
+made. (2026-12-15: this was a `giftcard-key/<key>` record written
+after the card, which a failure between the two writes lost.) The
+farm's `issue` lets its key go once the command has finished, so the
+same sale typed again is a new card.
 
 ```js
 {
@@ -84,6 +101,7 @@ already covers whole.
   claimed: { at, email, amount, grantedAt } | null,
   voided: { at, amount, reason, refunded } | null,
   emails: {},                    // which emails have gone, as on an order
+  key: null,                     // a keyed card's key, for its rerun
 }
 ```
 
@@ -100,11 +118,16 @@ Only the hash is stored. A code exists in plain text in the one email
 that carries it. Any resend mints a new code and the old one stops
 working. A code is never logged.
 
-**Wrong codes** count against a limit kept in the auth store
-(`auth.hit`): five misses an hour per address and per signed-in
-account, on the add and balance endpoints together. The refusal says
-what was tried: "Too many gift card codes tried. Wait an hour, then
-try again."
+**Wrong codes** count against a limit kept in the auth store, in the
+shape of `auth.hit`: five misses an hour per address and per
+signed-in account, on the add and balance endpoints together. Each
+try is counted by compare-and-swap before its code is looked up, and
+a right code gives its count back, so a hundred tries sent at once
+reach at most five lookups. Requests with no address share one bucket,
+`rate/giftcard-ip/none`. The refusal says
+what was tried: "You've tried too many gift card codes. Wait an
+hour, then try again." (2026-12-15: this read "Too many gift card
+codes tried", the wording before the copy deck.)
 
 ## Buying a card
 
@@ -196,11 +219,24 @@ sign-in link. The link returns to this page, with the code kept in
 the browser's session storage, never in the link.
 
 `POST /api/gift-cards/redeem` needs a session. It moves the card's
-whole balance to the account: the card record is swapped to
-`claimed` first, then the ledger takes the grant. A grant that fails
-is finished by the same account's retry or by the jobs. A card
-already claimed by this account answers as done. Any other state
-answers "That code isn't valid."
+whole balance to the account (`lib/giftcard-claims.mjs`): the card
+record is swapped to `claimed` first, then the ledger takes the
+grant. The grant goes where the claiming address's ledger is now
+(`followLedger`): an email change that moved the ledger before the
+grant landed takes the claim with it, and a retry from the new
+address answers that the card is on the account. An address that
+held no ledger when its email changed leaves a mark,
+`credit-moved/<hashed email>` `{ to, at }` in the customers store,
+kept a week (`MOVED_MS`), so an account's first card follows it too. A grant the ledger
+refuses, past the cap or into a ledger closed for deletion, lets the
+claim go, so the card keeps its value and stays claimable. A grant
+that fails any other way is finished by the account's retry, the
+jobs or the deletion. A card already claimed by this account answers
+as done: of several adds at once, one answers added and writes the
+one `giftcard.add` line, and the rest answer already. `void` refuses
+a card whose grant is owed until the claim has finished. Any other state
+answers "That code isn't valid. Check it against the card and try
+again." (2026-12-15: the copy deck added the second sentence.)
 
 `POST /api/gift-cards/balance` needs no session and answers a valid
 code with the card's number and balance.
@@ -258,10 +294,76 @@ card" says. `giftcards void <number>` stops any card.
   Today it is left behind.
 - **Merge:** as today, every entry moves.
 - **Deletion:** store credit is given up and the ledger is deleted.
-  Today the ledger stays, holding the address. Gift card balance is
-  reissued first as a new card, emailed to the address before the
-  account goes, so nothing paid for is lost. The page says so before
-  the customer confirms.
+  Gift card balance is reissued first on new cards, emailed to the
+  address before the account goes, so nothing paid for is lost. The
+  page says so before the customer confirms. The steps
+  (`lib/giftcard-reissue.mjs`), so that no money is made or lost:
+  1. A move into the address still under way lands, and one out of it
+     goes where it was going.
+  2. Every grant owed to the account is made.
+  3. The ledger is closed by compare-and-swap (`closing`). An email
+     change's move, a spend or a grant that meets it is refused. A
+     checkout that meets it is refused with nothing charged: "Your
+     account is being deleted, so we couldn't take this order. Nothing
+     was charged." (a draft). If an order not yet recorded holds some
+     of the ledger, its payment still under way, the ledger opens
+     again and the deletion waits: "An order of yours is still being
+     paid for, so your account is still here. Please try again
+     later." (a draft). That order's give-back may land on the closed
+     ledger, so the money is where it was either way. A hold whose
+     function died waits for the stranded-hold sweep, a day on. An
+     order a refund names counts as recorded.
+  4. A claim that came in meanwhile is marked granted if the closed
+     ledger holds it, and let go if not.
+  5. The gift card money goes on as many cards as it takes, none over
+     $500, cents and all, keyed on the closed ledger's grants and
+     closing date and numbered in the year the ledger closed, so a
+     rerun on any day finds them. Their codes are drawn from the
+     server's `GIFT_CARD_CODE_SECRET` (`MAINTENANCE_SECRET` until it is
+     set, docs/secrets.md) and a seed on the closed ledger
+     (`codeSeed`), so every retry sends the same codes, an email that
+     may not have gone goes again, and nothing stored yields a code
+     alone. With neither secret, a deletion that must make cards is
+     refused before anything changes. Their numbers go on the ledger
+     (`reissued`) before any card is written, and the report counts
+     each piece once: on the ledger until its card is written, then on
+     the card. A run cut short after a card's code record and before
+     its card finishes that card. One email (A4) carries every code:
+     for several cards, one button to the add page and each code as
+     text.
+  6. The orders are scrubbed and the rest of the account goes, the
+     customer record last. Then the address is marked
+     `credit-closed/<hashed email>` in the customers store, and the
+     ledger is deleted, the deletion's last step: until then the closed
+     ledger brings the jobs back to any step that failed. For an hour
+     (`CLOSED_MS`) a grant still in flight to the address is refused
+     and its claim let go; the jobs then delete the mark.
+  A failure before any card is tried opens the ledger again. One after
+  leaves it closed, and the deletion run again finishes from there
+  without a second card. A ledger closed over an hour ago is finished
+  by the jobs (`finishDeletions` in `lib/forget.mjs`), which run the
+  same deletion again whole: the account is left as an unbroken
+  deletion leaves it, with the same codes. (2026-12-15: the jobs
+  finished only the gift card part, and the rest of the account
+  waited for the customer's retry.) A ledger closed for a deletion
+  is told no grant. When something now refuses the deletion, an
+  order still open, a return, a Venmo payment or an order's hold still
+  settling, the jobs drop it, once (`dropDeletion`): the
+  cards already made go in an email that keeps the account, and the
+  ledger is in use again with its store credit and no gift card
+  money. Money put on cards for a deletion never returns to the
+  ledger, and those cards are never voided, so no run of failed
+  emails, added cards and orders leaves more money than there was.
+  Nothing more is tried until the customer asks again, and a later
+  deletion makes new cards for the balance held then. (2026-12-15:
+  an undo voided the unsent cards and gave the ledger its balance
+  back, which a lost send mark could double.)
+- **Someone else's card:** a deletion never loses one. A card the
+  deleted customer bought that has not gone out yet loses the buyer
+  and still reaches its recipient on its day. One on its way to the
+  deleted customer still goes out on its day, and is scrubbed once it
+  has (`scrubOnSend`). A card with no address to send to is never
+  marked sent: the jobs log `giftcard.send_failed` and keep it owed.
 - **Retention:** a card's buyer and recipient addresses are scrubbed
   on the customer records' schedule. The sale record stays: number,
   value, date, state.
@@ -276,6 +378,7 @@ Every word is a draft for James, shown in the staging library.
 | Gift card added | Account | When a card is added to it |
 | Store credit granted | Account | When a grant lands, with its amount |
 | Your gift card balance | Account | At deletion, with the reissued card |
+| Your gift card balance (kept) | Account | When the jobs drop a stopped deletion, with its cards: "We couldn't delete your account because an order is in progress. Your gift card balance is on the card below. Your account is still here. You can ask again once the order is done." "The cards below" for several. For a return: "because a return is in progress", "once the return is settled". For a payment still settling: "because a payment is still settling", "once the payment has settled". (a draft) |
 
 A card's sale rides on the order's own email: the confirmation lists
 each card and carries its receipt, and the farm's notice lists each
@@ -296,27 +399,55 @@ bin/nff giftcards list [--outstanding] [--year YYYY]
 bin/nff giftcards show <number>
 bin/nff giftcards issue --amount N --buyer <email> [--buyer-name ..]
                         [--to <email> --to-name .. --message ..]
-                        [--on YYYY-MM-DD] [--paid venmo|cash|check]
+                        [--on YYYY-MM-DD]
+                        [--paid cash|venmo|check|card]
                         [--square-order <id>] [--number YYYY-NNN]
-                        [--sold YYYY-MM-DD] [--no-send]
+                        [--sold YYYY-MM-DD] [--no-send] [--dry-run]
 bin/nff giftcards redeem <number> --amount N [--note ..]
 bin/nff giftcards claim <number> --to <email>
 bin/nff giftcards resend <number> [--to <email>]
 bin/nff giftcards void <number> --reason ..
-bin/nff giftcards print --count N [--out <file.pdf>]
+bin/nff giftcards print --count N --out <file.pdf> [--dry-run]
 bin/nff giftcards activate <number> --amount N
                         --paid cash|venmo|check|card
+                        [--buyer <email> --buyer-name ..]
+                        [--square-order <id>] [--dry-run]
 bin/nff giftcards report [--year YYYY]
 bin/nff credit grant <email> --amount N --reason late|mistake|short|thanks
                         | --reason-text ".."
 ```
 
-`issue` records a sale made by hand or at a market. With `--paid` it
-writes the Square customer, order and external payment James made by
-hand for 2026-001. With `--square-order` it attaches a sale already
-in Square. `redeem` takes value off a card presented in person: the
-farm rings the same amount in Square as a discount named for the
-card. `claim` moves a card to a customer's account for them.
+`issue` records a sale made by hand or at a market, and `activate` a
+blank card sold at one. With `--paid cash`, `venmo` or `check` each
+writes the sale to Square as James did by hand for 2026-001
+(`bin/giftcard-sale.mjs`): the Square customer (the buyer, or none
+for a market sale with no `--buyer`), an order
+with one line "Gift card No. <number>" for the amount and no
+fulfillment, and the payment that closes it, cash as Square's cash
+payment and a check or Venmo as an external one, and records their
+ids on the card's `square`. Each call is keyed on the card's number
+and its sale, with no date, so a rerun after a failure on any day
+finds what the last run made. The key, `gc-<number>-<hash>`
+(`squareSaleKey`), fits Square's 45 characters with each call's
+suffix on it. With `--square-order <id>`
+nothing is written to Square: the order, rung up at the register, is
+read and its id recorded, and it is refused, before anything is
+written and on a dry run too, when another card of any status holds
+it, when it is not paid in full, refunded or cancelled, or when its
+total is not the card's amount. The sale is claimed
+(`giftcard-sale/<id>`, written only if absent) before the card is
+written, so of two commands at once on one sale one makes the card
+and the other is refused (#1044). The claim holds the command's key
+until the card is done, so the same command run again after a
+failure finishes that card. A claim whose card never took the sale
+lets go after an hour. `--paid card` needs `--square-order`, and records
+`via: "square"`. `--dry-run` on `issue`, `print` and
+`activate` says what would happen and changes nothing: no card, no
+file, no Square write, no email, no log line. `print` writes its
+sheet for its owner alone (mode 0600), never over a file, and makes
+no card when the sheet cannot be written. `redeem` takes value off a
+card presented in person: the farm rings the same amount in Square
+as a discount named for the card. `claim` moves a card to a customer's account for them.
 
 Every command that changes a production record writes a log line:
 who, the action, the card's number, the amounts before and after,
@@ -346,7 +477,7 @@ There is no cap on what one buyer spends in a day (James,
 | No fees | None exist in the code |
 | A record of each sale: date, value, ID number, state | The card record, and the Square order |
 | A numbered receipt over $50 | Every sale gets one |
-| Leftover value reissued | It stays on the card or the account. Balances are whole dollars, so no cash-out under $1 arises |
+| Leftover value reissued | It stays on the card or the account. Sales are whole dollars. A deleted account's balance is reissued to the cent, which a partial refund can leave (2026-12-15: this said balances are whole dollars) |
 | Promotional credit disclosed in writing when given | Store credit never expires, so there is no expiry to disclose. The grant email states the amount |
 
 ## Build order
@@ -544,7 +675,7 @@ the build, then review by qa and security.
 | Thing | Name |
 | --- | --- |
 | Ledger kinds | `"credit"` (the default) and `"giftcard"` |
-| Gift card grant | `grantGiftCard(stores, email, { amount, card, now })`, entry `giftcard/<card number>`. `from.card` is the number, never the code |
+| Gift card grant | `grantGiftCard(stores, email, { amount, card, now, reissued })`, entry `giftcard/<card number>`. `from.card` is the number, never the code |
 | Totals | `computeTotals({ ..., credit, giftCard, use })`, result `credit`, `giftCard`, `total` |
 | Order request | `use: { credit, giftCard }` |
 | Refusal with no session | 422, `errors.payment`: "Sign in to use your balance." |
@@ -556,11 +687,12 @@ the build, then review by qa and security.
 | A card in the cart | a line `{ giftCard: { amount, by, to, email, message, on } }`, `fulfilment.method: "email"` for an order of emailed cards only |
 | Grant email | `creditGranted`, sent by `tellGrants` in `lib/credit-notice.mjs`, entry marked `toldAt` |
 | Farm grant | `from: { kind: "farm", reason }`, log event `credit.grant` |
-| Cards | `netlify/functions/lib/giftcards.mjs`: `issueCard`, `getCard`, `cardBalance`, `findByCode`, `redeemCard`, `finishClaims`, `spendCard`, `claimCard`, `voidCard`, `reissueCode`, `reportCards`, `scrubCards` |
-| Redeem answers | `added`, `already`, `invalid`, `over_cap` |
+| Cards | `netlify/functions/lib/giftcards.mjs`: `issueCard`, `getCard`, `cardBalance`, `findByCode`, `redeemCard`, `finishClaims`, `spendCard`, `claimCard`, `voidCard`, `reissueCode`, `reportCards`, `scrubCards`, `printCards(stores, { count, now })` -> `{ cards, codes }`, `activateCard(stores, number, { amount, paid, now })` |
+| Redeem answers | `added`, `already`, `invalid`, `over_cap`, `moving`, `closing` |
+| Ledger states | `movingTo`, `closing`, `reissued`, `codeSeed`; `closeLedger`, `reopenLedger`, `seedLedger`, `dropClosing`, `markReissued`, `followLedger`, `markClosed`, `dropClosedMarks`; errors `LedgerMoving`, `LedgerClosing`, `OverCap` |
 | Endpoints | `netlify/functions/gift-cards.mjs`: `POST /api/gift-cards/redeem` (401 with no session), `POST /api/gift-cards/balance`, 422 `errors.code` for a bad code, 429 at the limit |
-| CLI | `bin/giftcards.mjs`, log events `giftcard.issue`, `.redeem`, `.claim`, `.resend`, `.void` |
-| Emails | `giftCard`, `giftCardAdded`, `giftCardReissued`. The sale rides on the order's own confirmation and farm notice |
+| CLI | `bin/giftcards.mjs`, log events `giftcard.issue`, `.redeem`, `.claim`, `.resend`, `.void`, `.activate`, `.print`; a customer's own add logs `giftcard.add`; a claim let go logs `giftcard.released`, a deletion's cards `giftcard.reissue` |
+| Emails | `giftCard`, `giftCardAdded`, `giftCardReissued` (A3), `giftCardBalance` (A4), `giftCardKept` (A4 dropped). The sale rides on the order's own confirmation and farm notice |
 | Caps | `data/gift-cards.json`: `min`, `max`, `presets`, `accountMax`, in dollars |
 | Page hooks | `[data-use-gift-card]`, `[data-use-credit]`, `[data-cart-gift-card]`, `[data-cart-credit]`, `[data-gift-card-balance]`, `[data-credit-balance]`, `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]` |
 | Test seeding | `giftCardGrant { email, amount, card }`, `giftCardIssue { amount }`, `giftCardDelete { number }` |

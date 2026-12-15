@@ -228,7 +228,7 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   async ({ page, context }) => {
     await signIn(page, context, holder);
 
-    const gift = page.locator("#account-app [data-gift-card-balance]");
+    const gift = page.locator("#account-under [data-gift-card-balance]");
     const store = page.locator("#account-app [data-credit-balance]");
 
     await expect(gift).toBeVisible();

@@ -138,6 +138,11 @@
     .account-signout[data-busy="true"] ~ .account-credit {
       visibility: hidden;
     }
+
+    // The gift card money, a row of its own under Sign out's (#1029).
+    .account-gift-card {
+      flex-basis: 100%;
+    }
   }
 
   .account-email {

@@ -35,7 +35,8 @@ const cfg = (env) => ({
   locationId: env.SQUARE_LOCATION_ID || "FAKE-LOCATION", catalog: false,
 });
 
-const customerId = (customer) => fakeId("FAKE-CUSTOMER", customer.email);
+const customerId = (customer) => (customer
+  ? fakeId("FAKE-CUSTOMER", customer.email) : null);
 
 const answer = (name) => recorded("square", name);
 
@@ -46,12 +47,29 @@ const answer = (name) => recorded("square", name);
 // each address's profile (#131).
 const memory = {
   keys: new Map(), orders: new Map(), payments: new Map(),
-  refunds: new Map(), references: new Map(),
+  refunds: new Map(), references: new Map(), sent: [],
 };
 
 export const forgetFake = () => {
-  for (const each of Object.values(memory)) each.clear();
+  for (const each of Object.values(memory)) {
+    if (Array.isArray(each)) each.length = 0;
+    else each.clear();
+  }
 };
+
+// The idempotency keys an order and its payment send, as Square gets
+// them, the customer's too when there is one, in the order sent
+// (#1029). A copy: reading it changes nothing.
+export const fakeKeys = () => [...memory.sent];
+
+const sent = (key, suffix) => {
+  memory.sent.push(`${key}-${suffix}`);
+};
+
+// The ids of the orders this process has told it of, in the order
+// made, for a test to count them (#1029). A copy: reading it changes
+// nothing.
+export const fakeOrders = () => [...memory.orders.keys()];
 
 // Square's refusal, from its recording: the SquareError square.mjs
 // throws for it, made by the same failure (square-shapes.mjs).
@@ -123,6 +141,8 @@ export const createOrder = async (order, key, { env = process.env } = {}) => {
   const built = buildOrder(order, id, cfg(env));
   const squareOrderId = fakeId("FAKE-ORDER", key);
 
+  if (order.customer) sent(key, "customer");
+  sent(key, "order");
   // Square answers a key used again with the first order, whatever the
   // second body says (order-create-key-reused.json is a 200).
   if (!memory.orders.has(squareOrderId)) remember(squareOrderId, built);
@@ -208,6 +228,8 @@ export const createPayment = async ({
 
   const id = fakeId("FAKE-PAYMENT", key);
   const known = memory.orders.get(squareOrderId);
+
+  sent(key, "payment");
   const body = { squareOrderId, amount, token, source: Object.keys(source) };
   const seen = memory.payments.get(id);
 

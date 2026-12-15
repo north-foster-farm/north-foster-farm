@@ -28,6 +28,7 @@ import { refOf } from "./group-log.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { getOrder } from "./records.mjs";
+import caps from "../../../data/gift-cards.json" with { type: "json" };
 
 const emailOf = (value) => String(value || "").trim().toLowerCase();
 
@@ -83,16 +84,17 @@ const byOldest = (a, b) => String(a.grantedAt || "")
 
 // What entries hold of one kind, in cents: the grants, less what was
 // spent and voided of them.
-const worth = (entries, kind) => entries.filter(ofKind(kind))
+export const worth = (entries, kind) => entries.filter(ofKind(kind))
   .reduce((s, e) => s + leftOf(e), 0);
 
 // What a ledger holds of one kind. A ledger moving to another address
-// holds nothing to spend until it lands there. Its callers still pass
-// `now`, though no date changes what a ledger holds.
+// holds nothing to spend until it lands there, and one closed for its
+// account's deletion (`closing`) nothing at all. Its callers still
+// pass `now`, though no date changes what a ledger holds.
 export const balanceOf = (ledger, now, kind = CREDIT) => {
   const value = worth(ledger.entries, kind);
 
-  return ledger.movingTo ? 0 : value;
+  return ledger.movingTo || ledger.closing ? 0 : value;
 };
 
 export const creditBalance = async (stores, email, now = new Date(),
@@ -106,12 +108,49 @@ const SWAPS = 5;
 // change but the move's own, so nothing written to it mid-move is lost.
 export class LedgerMoving extends Error {}
 
+// A ledger closed for its account's deletion (#1029, `closing`)
+// refuses every change but the deletion's own, so nothing lands on it
+// once its gift card money is being reissued.
+export class LedgerClosing extends LedgerMoving {}
+
+// A grant of gift card money that would take the account past its cap
+// (data/gift-cards.json `accountMax`), refused with nothing changed.
+export class OverCap extends Error {}
+
+// A deletion refused while an order not yet recorded holds some of the
+// ledger (#1029): its payment may still fail, and its give-back must
+// find the money where it was.
+export class HoldPending extends Error {}
+
+// Where a deleted account's address is marked closed for CLOSED_MS
+// after its ledger goes, so a grant still in flight cannot make it a
+// new one: `credit-closed/<hashed email>` { at }.
+const closedKey = (email) => `credit-closed/${addressHash(email)}`;
+
+export const CLOSED_MS = 60 * 60_000;
+
+// Where an address that held no ledger was moved to, by an email
+// change's merge, so a claim it made before the move follows it
+// (lib/giftcard-claims.mjs): `credit-moved/<hashed email>` { to, at },
+// kept MOVED_MS.
+const movedKey = (email) => `credit-moved/${addressHash(email)}`;
+
+export const MOVED_MS = 7 * 24 * 60 * 60_000;
+
+const closingError = (email) => new LedgerClosing(`The credit of ${
+  emailOf(email)} is closing with its account. Nothing changed.`);
+
 // Reads the ledger, lets `change` decide from what is stored, and
 // writes only if no one wrote in between. `change` -> the next
 // ledger, or null to write nothing. -> what is stored after. A ledger
 // frozen by a move (`movingTo`) throws LedgerMoving, with nothing
-// changed, unless `moving` says this is the move.
-const swapLedger = async (stores, email, change, { moving = false } = {}) => {
+// changed, unless `moving` says this is the move. One closed
+// (`closing`) throws LedgerClosing unless `closing` says this is the
+// deletion. With `guard`, a ledger the change would make new at an
+// address marked closed throws LedgerClosing: its account is gone.
+const swapLedger = async (stores, email, change, {
+  moving = false, closing = false, guard = false,
+} = {}) => {
   const key = creditKey(email);
 
   for (let i = 0; i < SWAPS; i++) {
@@ -123,6 +162,13 @@ const swapLedger = async (stores, email, change, { moving = false } = {}) => {
     const ledger = found ? found.value
       : (old ? old.value : { email: emailOf(email), entries: [] });
 
+    if (ledger.closing && !closing) throw closingError(email);
+    // Read after the ledger: the deletion marks the address before it
+    // deletes the ledger, so a ledger gone means the mark is there.
+    if (guard && !found && !old
+      && await stores.customers.get(closedKey(email))) {
+      throw closingError(email);
+    }
     if (ledger.movingTo && !moving) {
       throw new LedgerMoving(`The credit of ${emailOf(email)} is moving ` +
         "to another address. Nothing changed. Try again in a moment.");
@@ -194,12 +240,23 @@ export const markTold = (stores, email, id, now = new Date()) =>
 
 // A gift card's money on the account (#1029), once per card: a card
 // the ledger already names, under any id, adds nothing. `amount` is a
-// whole number of dollars, in cents. -> the ledger.
+// whole number of dollars, in cents, or for a card reissued from a
+// deleted account's balance (`reissued`) whatever it held, cents and
+// all: the whole-dollar rule binds what is sold. It never expires. No
+// more than one card's cap (data/gift-cards.json), and never past the
+// account's: that check is made on the very ledger the grant writes,
+// so two grants at once cannot pass it together (OverCap). An address
+// whose account was just deleted takes none (LedgerClosing). -> the
+// ledger.
 export const grantGiftCard = async (stores, email, {
-  amount, card, now = new Date(),
+  amount, card, now = new Date(), reissued = false,
 }) => {
-  if (!(Number.isInteger(amount) && amount > 0 && amount % 100 === 0)) {
+  if (!(Number.isInteger(amount) && amount > 0
+    && (reissued || amount % 100 === 0))) {
     throw new Error("A gift card is a whole number of dollars above zero.");
+  }
+  if (amount > caps.max * 100) {
+    throw new Error(`One gift card holds at most $${caps.max}.`);
   }
   if (typeof card !== "string" || !card.trim()) {
     throw new Error("A gift card grant names its card.");
@@ -211,15 +268,120 @@ export const grantGiftCard = async (stores, email, {
   const named = (e) => e.id === id
     || (kindOf(e) === GIFT_CARD && e.from.card === card);
 
-  return swapLedger(stores, email, (ledger) => (
-    ledger.entries.some(named) ? null : {
+  return swapLedger(stores, email, (ledger) => {
+    if (ledger.entries.some(named)) return null;
+    if (worth(ledger.entries, GIFT_CARD) + amount
+      > caps.accountMax * 100) {
+      throw new OverCap(`Gift card ${card} would take the account past $${
+        caps.accountMax}. Nothing changed.`);
+    }
+
+    return {
       ...ledger,
       entries: [...ledger.entries, {
         id, amount, from, grantedAt: now.toISOString(),
         expiresAt: null, spent: [],
       }],
+    };
+  }, { guard: true });
+};
+
+// Takes a ledger out of use for its account's deletion (#1029), by
+// compare-and-swap: from then on every change but the deletion's is
+// refused and it reads as holding nothing, so its gift card money can
+// go on new cards with nothing landing in between. An address with no
+// ledger gets an empty one, closed, which the deletion deletes. One
+// closed already is a rerun. A ledger moving throws LedgerMoving.
+// -> the closed ledger.
+export const closeLedger = (stores, email, { now = new Date() } = {}) =>
+  swapLedger(stores, email, (ledger) => (ledger.closing ? null
+    : { ...ledger, closing: now.toISOString() }), { closing: true });
+
+// A closed ledger's gift card money on its new cards (#1029,
+// lib/giftcard-reissue.mjs): `reissued`, their numbers, so the report
+// counts that money on the cards alone. -> the ledger.
+export const markReissued = (stores, email, numbers) =>
+  swapLedger(stores, email, (ledger) => (ledger.reissued ? null
+    : { ...ledger, reissued: numbers }), { closing: true });
+
+// A closed ledger's seed for its new cards' codes (`codeSeed`), made
+// once, so every retry of the deletion sends the same codes. It goes
+// with the ledger, or when the deletion is dropped. -> the ledger.
+export const seedLedger = (stores, email, seed) =>
+  swapLedger(stores, email, (ledger) => (ledger.codeSeed ? null
+    : { ...ledger, codeSeed: seed }), { closing: true });
+
+// A closed ledger back in use, for a deletion that failed before any
+// new card was tried. One whose money went on new cards stays closed
+// (dropClosing is the way back for that one). -> the ledger.
+export const reopenLedger = (stores, email) =>
+  swapLedger(stores, email, (ledger) => {
+    if (!ledger.closing || ledger.reissued) return null;
+
+    const rest = { ...ledger };
+
+    delete rest.closing;
+
+    return rest;
+  }, { closing: true });
+
+// A deletion dropped (lib/giftcard-reissue.mjs dropDeletion): the
+// ledger in use again with its store credit, and its gift card money
+// voided onto the new cards it went on (`reissued`), so it never returns
+// to the ledger. -> the ledger, or null when it was not closed.
+export const dropClosing = async (stores, email, { now = new Date() } = {}) => {
+  let dropped = false;
+  const ledger = await swapLedger(stores, email, (stored) => {
+    if (!stored.closing) return null;
+
+    const numbers = stored.reissued || [];
+    const onCards = (e) => numbers.length && kindOf(e) === GIFT_CARD
+      && leftOf(e) > 0;
+    const rest = {
+      ...stored,
+      entries: stored.entries.map((e) => (onCards(e) ? {
+        ...e, voided: [...(e.voided || []), {
+          amount: leftOf(e), at: now.toISOString(), reason: "reissued",
+          cards: numbers,
+        }],
+      } : e)),
+    };
+
+    delete rest.closing;
+    delete rest.reissued;
+    delete rest.codeSeed;
+    dropped = true;
+
+    return rest;
+  }, { closing: true });
+
+  return dropped ? ledger : null;
+};
+
+// The address marked closed, as the deletion does before it deletes
+// the ledger.
+export const markClosed = (stores, email, now = new Date()) =>
+  stores.customers.set(closedKey(email), { at: now.toISOString() });
+
+// Every closed mark older than CLOSED_MS deleted, for the jobs, so an
+// address can open a new account, and every move mark older than
+// MOVED_MS. -> how many went.
+export const dropClosedMarks = async (stores, { now = new Date() } = {}) => {
+  let dropped = 0;
+
+  for (const [prefix, life] of [["credit-closed/", CLOSED_MS],
+    ["credit-moved/", MOVED_MS]]) {
+    for (const { key } of await stores.customers.list(prefix)) {
+      const mark = await stores.customers.get(key);
+
+      if (!mark || now.getTime() - Date.parse(mark.at) >= life) {
+        await stores.customers.delete(key);
+        dropped += 1;
+      }
     }
-  ));
+  }
+
+  return dropped;
 };
 
 // One customer's grants added to another's, for `bin/nff customers
@@ -261,10 +423,17 @@ export const mergeLedger = async (stores, from, into, {
   const seen = { before: null, moved: 0 };
   let after;
 
-  if (!entries.length) return 0;
+  if (!entries.length) {
+    // Nothing to move, but a claim the old address made still follows.
+    await stores.customers.set(movedKey(from), {
+      to: target, at: now.toISOString(),
+    });
+
+    return 0;
+  }
   try {
     after = await swapLedger(stores, into, (ledger) =>
-      copyInto(ledger, entries, ref, seen));
+      copyInto(ledger, entries, { ref, at: now.toISOString() }, seen));
   } catch (error) {
     await thaw(stores, from, into, ref);
     throw error;
@@ -295,9 +464,14 @@ export const mergeLedger = async (stores, from, into, {
 // left frozen). A source already frozen toward `target` is a rerun
 // and stays as it is. Refused, with nothing frozen, when the source
 // is frozen toward another address or the target is frozen itself:
-// two moves crossing never freeze both. -> the frozen source.
+// two moves crossing never freeze both. A source or a target closed
+// for its account's deletion is refused too (LedgerClosing, thrown by
+// swapLedger for the source). -> the frozen source.
 const freeze = async (stores, from, target, now) => {
-  if ((await getLedger(stores, target)).movingTo) {
+  const into = await getLedger(stores, target);
+
+  if (into.closing) throw closingError(target);
+  if (into.movingTo) {
     throw new LedgerMoving(`The credit of ${target} is moving to another ` +
       "address. Finish that move first. Nothing changed.");
   }
@@ -314,9 +488,11 @@ const freeze = async (stores, from, target, now) => {
 };
 
 // The target's change: the source's grants it does not hold yet,
-// marked `mergedFrom`. Notes on `seen` what the target held before
-// and how many it took. -> the next ledger, or null.
-const copyInto = (ledger, entries, ref, seen) => {
+// marked `mergedFrom`, and `mergedAt` when (#1029: a claim made before
+// the move follows it, lib/giftcard-claims.mjs). Notes on `seen` what
+// the target held before and how many it took. -> the next ledger, or
+// null.
+const copyInto = (ledger, entries, { ref, at }, seen) => {
   const ids = new Set(ledger.entries.map((e) => e.id));
   const done = new Set(ledger.entries.filter((e) => e.mergedFrom === ref)
     .map((e) => e.mergedId));
@@ -333,7 +509,7 @@ const copyInto = (ledger, entries, ref, seen) => {
 
     ids.add(id);
 
-    return { ...e, id, mergedFrom: ref, mergedId: e.id };
+    return { ...e, id, mergedFrom: ref, mergedId: e.id, mergedAt: at };
   });
 
   seen.before = ledger;
@@ -375,6 +551,45 @@ const thaw = async (stores, from, into, ref) => {
       error: String(error && error.message),
     });
   }
+};
+
+// The most moves followLedger follows, so a cycle cannot hold it.
+const HOPS = 5;
+
+// Where the ledger that `email` held at `since` is now (#1029): the
+// address a move is taking it to, or the one a finished move took it
+// to (a grant there marked `mergedFrom` the address at or after
+// `since`), else `email`. An address with its own ledger, open or
+// closed, keeps it. -> the address
+export const followLedger = async (stores, email, since) => {
+  let address = emailOf(email);
+
+  for (let hop = 0; hop < HOPS; hop += 1) {
+    const ledger = await getLedger(stores, address);
+
+    if (ledger.movingTo) {
+      address = ledger.movingTo;
+      continue;
+    }
+    if (ledger.entries.length || ledger.closing) return address;
+
+    const moved = await stores.customers.get(movedKey(address));
+
+    if (moved && moved.at >= since) {
+      address = emailOf(moved.to);
+      continue;
+    }
+
+    const ref = refOf(address);
+    const went = (await listLatest(stores.customers, "credit"))
+      .find(({ value }) => value && (value.entries || []).some((e) =>
+        e.mergedFrom === ref && e.mergedAt && e.mergedAt >= since));
+
+    if (!went) return address;
+    address = emailOf(went.value.email);
+  }
+
+  return address;
 };
 
 // What an order still holds of one kind on a ledger, across its
@@ -474,8 +689,12 @@ const linesOf = (ledger, orderId, refundId, kind) => ledger.entries
 // refund must never be recorded for credit that did not return.
 // -> the ledger, and how much went back (for a refund restored
 // before, how much it put back then).
+// With `closing` it lands on a ledger closed for its account's
+// deletion too: a give-back for an order never recorded, which the
+// deletion waits for (unsettledHolds).
 export const restoreCredit = async (stores, email, {
   orderId, amount, refundId, now = new Date(), kind = CREDIT, whole = false,
+  closing = false,
 }) => {
   const mine = ofKind(kind);
   let restored = 0;
@@ -513,7 +732,7 @@ export const restoreCredit = async (stores, email, {
     });
 
     return restored > 0 ? { ...stored, entries } : null;
-  });
+  }, { closing });
 
   return { ledger, restored };
 };
@@ -578,6 +797,23 @@ export const stuckMoves = async (stores, {
 // abandoned (lib/records.mjs CHECKOUT_TTL is a day too).
 export const STRANDED_MS = 24 * 60 * 60_000;
 
+// The orders, not yet recorded, that hold some of `ledger`: a
+// submission's spend whose payment has not settled. An order a refund
+// named (a line with `refundId`) was recorded, so it is settled even
+// with its record gone. -> their ids
+export const unsettledHolds = async (stores, ledger) => {
+  const lines = ledger.entries.flatMap((e) => e.spent || []);
+  const refunded = new Set(lines.filter((s) => s.refundId)
+    .map((s) => s.orderId));
+  const ids = new Set(lines.map((s) => s.orderId)
+    .filter((id) => id && !refunded.has(id)));
+  const held = [...ids].filter((id) => [CREDIT, GIFT_CARD]
+    .some((kind) => heldBy(ledger, id, kind) > 0));
+  const recorded = await Promise.all(held.map((id) => getOrder(stores, id)));
+
+  return held.filter((id, i) => !recorded[i]);
+};
+
 // Credit a submission spent and never settled (a failure the page
 // would have retried, then a closed tab; security re-review,
 // 6426747224): the spend stays on the ledger for an order id that
@@ -629,7 +865,8 @@ export const sweepStrandedCredit = async (stores, {
   )) {
     // A ledger frozen for a move is swept where it lands, also when
     // the move freezes it while the sweep is on it.
-    if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo) continue;
+    if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo
+      || ledger.closing) continue;
     try {
       await sweepLedger(stores, ledger, now, out);
     } catch (error) {

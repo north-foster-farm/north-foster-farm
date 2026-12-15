@@ -286,7 +286,7 @@ export const buildOrder = (order, customerId, cfg) => {
     reference_id: order.id,
     source: { name: SOURCE_NAME },
     metadata: orderMetadata(order),
-    customer_id: customerId,
+    customer_id: customerId || undefined,
     line_items: order.lines.map((line) => (
       cfg.catalog && line.squareVariationId
         ? {
@@ -298,7 +298,8 @@ export const buildOrder = (order, customerId, cfg) => {
           quantity: String(line.qty),
           base_price_money: money(line.unitPrice * 100),
         })),
-    fulfillments: [fulfillment(order)],
+    // A gift card sold by hand (#1029) has nothing to pack or deliver.
+    ...(order.fulfilment ? { fulfillments: [fulfillment(order)] } : {}),
   };
 
   // A buying group's member price (#471) is per item, whole dollars, so
@@ -377,11 +378,13 @@ export const buildOrder = (order, customerId, cfg) => {
 // mark only matters during that checkout's own retries), or an older
 // member ID. Anything else someone typed in the Square Dashboard, so it
 // is reported as a conflict and left alone. The last part takes either
-// order id length (lib/order-id.mjs, #937).
+// order id length (lib/order-id.mjs, #937). A gift card's receipt
+// number, GC-YYYY-NNN, marks a profile a hand sale made (#1029).
 const SITE_REFERENCE = new RegExp(`^NF[FM]-[A-Z0-9]{4}-${ID_TAIL}$`);
+const CARD_REFERENCE = /^GC-\d{4}-\d{3,}$/;
 
-export const replaceableReference = (value) =>
-  !value || SITE_REFERENCE.test(String(value));
+export const replaceableReference = (value) => !value
+  || SITE_REFERENCE.test(String(value)) || CARD_REFERENCE.test(String(value));
 
 // What the code reads of a profile Square answers with.
 export const customerView = (c) => ({

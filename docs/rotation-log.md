@@ -52,6 +52,8 @@ GATE_RESEND_KEY | planned | staging | planned, not done | James
 age private key | planned | production | planned, not done | James
 MAINTENANCE_SECRET | planned | production | planned, not done | James
 MAINTENANCE_SECRET | planned | staging | planned, not done | James
+GIFT_CARD_CODE_SECRET | planned | production | planned, not done | James
+GIFT_CARD_CODE_SECRET | planned | staging | planned, not done | James
 NETLIFY_AUTH_TOKEN | planned | all | planned, not done | James
 netlify CLI login | planned | all | planned, not done | James
 STAGING_TOKEN | 2026-10-26 | staging | schedule | James

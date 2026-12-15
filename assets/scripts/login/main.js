@@ -34,7 +34,9 @@ const start = () => {
   const error = form.querySelector("[data-error-for='email']");
   const submit = document.getElementById("login-submit");
   const params = new URLSearchParams(location.search);
-  const next = params.get("next") || "";
+  // A page that carries this form names its own way back (the gift
+  // card redeem page, #1029).
+  const next = form.dataset.next || params.get("next") || "";
   const reason = params.get("error");
 
   if (reason && ERRORS[reason]) {

@@ -106,7 +106,7 @@ export const reminderFor = (day) => {
 export const OVERLAP_DAYS = 31;
 export const NO_OVERLAP = [
   "STAGING_TOKEN", "E2E_STAGING_TOKEN", "MAINTENANCE_SECRET",
-  "age private key",
+  "GIFT_CARD_CODE_SECRET", "age private key",
 ];
 
 // A reason as written in the log by hand: "Schedule" and "scheduled"

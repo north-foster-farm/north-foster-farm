@@ -19,6 +19,14 @@
 //   once it can no longer be used (used up, revoked or expired; #301).
 //   Deleting details revokes the customer's open passes and scrubs
 //   the email off every pass of theirs.
+// - Deleting details reissues the account's gift card balance as a new
+//   card emailed to the address (lib/giftcard-reissue.mjs), takes the
+//   address off every gift card that names it, and deletes the ledger:
+//   store credit ends with the account (#1029). A gift card's buyer
+//   and recipient are scrubbed on the orders' seven years. A deletion
+//   that stopped after its new cards were made is finished by the
+//   jobs, whole (finishDeletions). The closed ledger is what drives
+//   them, so it is the last record the deletion removes.
 //
 // A scrubbed order keeps its date, lines, prices, totals, payments,
 // how it was fulfilled, the pickup window or the scheduled pickup's
@@ -27,9 +35,18 @@
 // records need it. It loses the name, email, phone, street address, the
 // notes and anything else the customer wrote.
 
-import { listAddressed } from "./address-key.mjs";
+import { listAddressed, listLatest } from "./address-key.mjs";
 import { normalizeEmail } from "./auth.mjs";
-import { authRecordsFor, deleteAuth } from "./auth-records.mjs";
+import {
+  authRecordsFor, deleteAuth, deleteStaleIndex,
+} from "./auth-records.mjs";
+import {
+  CLOSED_MS, HoldPending, deleteLedger, markClosed,
+} from "./credit.mjs";
+import {
+  checkCodeSecret, dropDeletion, reissueBalance,
+} from "./giftcard-reissue.mjs";
+import { scrubFor } from "./giftcard-scrub.mjs";
 import { namingKeys, scrubbed } from "./group-log.mjs";
 import { log } from "./log.mjs";
 import { maskEmail, maskIn } from "./mask.mjs";
@@ -219,6 +236,17 @@ export const SQUARE_DOWN = "We couldn't reach our payment system to " +
   "delete your payment profile, so nothing was deleted. Please try " +
   "again in a few minutes.";
 
+// A gift card balance that could not go on its new card (#1029): the
+// account stays, and a second try finishes it. Draft wording.
+export const GIFT_CARD_DOWN = "We couldn't move your gift card balance " +
+  "to a new card just now, so your account is still here. Please try " +
+  "again in a few minutes.";
+
+// An order still being paid for holds some of the balance (#1029):
+// the account stays until it settles. Draft wording.
+export const ORDER_PENDING = "An order of yours is still being paid " +
+  "for, so your account is still here. Please try again later.";
+
 // The Square customer profiles this customer's own orders recorded.
 const squareProfiles = (orders) => [...new Set(orders
   .map((o) => o.square && o.square.customerId)
@@ -232,6 +260,7 @@ const squareProfiles = (orders) => [...new Set(orders
 export const forgetCustomer = async (stores, rawEmail, {
   apply = false, env = process.env, fetchImpl = globalThis.fetch,
   news = newsApi, now = new Date(), square = squareApi, by = "customer",
+  mail,
 } = {}) => {
   const email = normalizeEmail(rawEmail);
   const customer = await getCustomer(stores, email);
@@ -243,11 +272,16 @@ export const forgetCustomer = async (stores, rawEmail, {
   const profiles = squareProfiles(orders);
   // Its sessions and links, from its index alone (#508), with an
   // email-change link to or from the address: each carries it.
-  const auth = (await authRecordsFor(stores, email)).map(({ key }) => key);
+  // An index key a stopped deletion left after its record went goes
+  // too (`staleIndex`).
+  const staleIndex = [];
+  const auth = (await authRecordsFor(stores, email, {
+    stale: (key) => staleIndex.push(key),
+  })).map(({ key }) => key);
 
   for (const key of [
     `rate/${email}`, `rate/news/${email}`, `rate/join/${email}`,
-    `change-rate/${email}`,
+    `change-rate/${email}`, `rate/giftcard/${email}`,
   ]) {
     if (await stores.auth.get(key)) auth.push(key);
   }
@@ -302,6 +336,18 @@ export const forgetCustomer = async (stores, rawEmail, {
     return report;
   }
 
+  // A deletion that must make gift cards needs their codes' secret:
+  // without it, nothing is deleted.
+  try {
+    await checkCodeSecret(stores, email, { env });
+  } catch (error) {
+    log.error({
+      event: "customer.forget_giftcard_failed", error: error.message,
+    });
+
+    return { ok: false, wait: "giftcard", message: GIFT_CARD_DOWN };
+  }
+
   // First: if Square cannot be reached, nothing else is deleted.
   try {
     for (const id of profiles) {
@@ -315,16 +361,37 @@ export const forgetCustomer = async (stores, rawEmail, {
     return { ok: false, wait: "square", message: SQUARE_DOWN };
   }
 
+  // Then the gift card balance, on a new card emailed to the address
+  // (#1029): if it cannot go, nothing more is deleted.
+  try {
+    report.giftCard = await reissueBalance(stores, email, {
+      env, mail, now, by,
+    });
+  } catch (error) {
+    log.error({
+      event: "customer.forget_giftcard_failed",
+      error: maskIn(error.message, email),
+    });
+
+    return error instanceof HoldPending
+      ? { ok: false, wait: "order", message: ORDER_PENDING }
+      : { ok: false, wait: "giftcard", message: GIFT_CARD_DOWN };
+  }
+
   for (const order of orders) {
     const fresh = await getOrder(stores, order.id);
 
     if (fresh && !isScrubbed(fresh)) {
       await scrub(stores, fresh, "details.deleted", now);
+    } else {
+      // Scrubbed by a run that stopped before its index went.
+      await deleteByEmail(stores, email, order.id);
     }
   }
   for (const key of support) await stores.customers.delete(key);
   for (const key of messages) await stores.customers.delete(key);
   for (const key of auth) await deleteAuth(stores, key);
+  await deleteStaleIndex(stores, staleIndex);
   for (const pass of passes) {
     await endPass(stores, pass.code, { revoke: true, now });
   }
@@ -333,8 +400,15 @@ export const forgetCustomer = async (stores, rawEmail, {
 
     if (record) await stores.orders.set(key, scrubbed(record, email));
   }
+  // The cards naming the address lose it. Last, the ledger goes, store
+  // credit and all (#1029), the address marked closed first so a grant
+  // still in flight cannot make it a new one: until then the closed
+  // ledger brings the jobs back to whatever step failed.
+  await scrubFor(stores, email, { now });
   await resend();
   if (customer) await deleteCustomer(stores, email);
+  await markClosed(stores, email, now);
+  await deleteLedger(stores, email);
 
   log.info({
     event: "customer.forgotten", outcome: "forgotten", by,
@@ -343,4 +417,64 @@ export const forgetCustomer = async (stores, rawEmail, {
   });
 
   return report;
+};
+
+// What refuses a stopped deletion, so the jobs drop it: an order,
+// return or Venmo payment of WAIT's, or a hold for an order still being
+// paid for ("order"), which the stranded-hold sweep may take a day to
+// clear.
+const REFUSALS = new Set([...Object.keys(WAIT), "order"]);
+
+// One stopped deletion, run again for the jobs. -> whether it finished
+const finishOne = async (stores, email, opts) => {
+  const record = maskEmail(email);
+  const result = await forgetCustomer(stores, email, { ...opts, apply: true });
+
+  if (result.ok) {
+    log.info({ event: "credit.closed_finished", by: opts.by, record });
+  } else if (REFUSALS.has(result.wait)) {
+    log.info({
+      event: "credit.closed_refused", by: opts.by, record, wait: result.wait,
+      dropped: await dropDeletion(stores, email, {
+        ...opts, wait: result.wait,
+      }),
+    });
+  } else {
+    log.warn({ event: "credit.closed_failed", record, wait: result.wait });
+  }
+
+  return result.ok;
+};
+
+// Each deletion that closed its ledger over CLOSED_MS ago and stopped
+// (#1029), finished by the jobs without its customer: the deletion run
+// again whole (forgetCustomer), which finds the cards it made and
+// sends their email once, so the account is left as an unbroken
+// deletion leaves it. One that something now refuses, an order still
+// open, is dropped (dropDeletion), once: the jobs try nothing more
+// until the customer asks again. One failing stops none of the others.
+// -> the addresses finished, masked.
+export const finishDeletions = async (stores, {
+  env, mail, now = new Date(), by = "jobs", fetchImpl, square,
+} = {}) => {
+  const done = [];
+  const due = (await listLatest(stores.customers, "credit"))
+    .map(({ value }) => value)
+    .filter((l) => l && l.closing
+      && now.getTime() - Date.parse(l.closing) >= CLOSED_MS);
+
+  for (const { email } of due) {
+    try {
+      const opts = { env, mail, now, by, fetchImpl, square };
+
+      if (await finishOne(stores, email, opts)) done.push(maskEmail(email));
+    } catch (error) {
+      log.warn({
+        event: "credit.closed_failed", record: maskEmail(email),
+        error: maskIn(String(error && error.message), email),
+      });
+    }
+  }
+
+  return done;
 };

@@ -2,33 +2,16 @@
   {{/* #303: one line, then the field and its button straight on the
        page, as the farm news sign-up has them (partials/farm-list-form
        .html), sharing its styles. The page states no link lifetime;
-       the email does (test/link-lifetimes.test.mjs). */}}
+       the email does (test/link-lifetimes.test.mjs). The form itself
+       is partials/login-form.html, which the gift card redeem page
+       shares (#1029). */}}
   <section class="{{ .Type }}">
     <div class="page container py-5">
       <div class="account-wide mb-5">
         {{ partial "page-heading.html" . }}
 
-        <div id="login-ask">
-          <p class="mb-3">Type the email address you order with, and we'll send you a link that signs you in.</p>
-          {{/* A link that failed: the order page's cutoff banner in its
-               warning state (.zip-note, #756), not an alert box. */}}
-          <div class="zip-note zip-note-strong zip-note-warning login-notice" role="alert" data-login-notice data-support="{{ hugo.Data.company.email }}" hidden></div>
-          <form class="farm-list-form login-form" id="login-form" novalidate>
-            <label class="visually-hidden" for="login-email">Email address</label>
-            <div class="input-group">
-              <input class="form-control" type="email" id="login-email" name="email" placeholder="Email address" autocomplete="email" inputmode="email" enterkeyhint="send" required aria-describedby="err-login-email">
-              {{ partial "busy-button.html" (dict "label" "Send a sign-in link" "busy" "Sending" "class" "btn-primary" "id" "login-submit" "fit" true "disabled" true) }}
-            </div>
-            {{/* Outside the group: the invalid ring (.farm-list-form
-                 .input-group:has(> .is-invalid)) wraps the field and
-                 button only, never the message (#399). */}}
-            <div class="invalid-feedback d-block text-center" id="err-login-email" data-error-for="email"></div>
-            <div class="order-hp" aria-hidden="true">
-              <label for="login-website">Website</label>
-              <input type="text" id="login-website" name="website" tabindex="-1" autocomplete="off">
-            </div>
-          </form>
-        </div>
+        {{ $button := partial "busy-button.html" (dict "label" "Send a sign-in link" "busy" "Sending" "class" "btn-primary" "id" "login-submit" "fit" true "disabled" true) }}
+        {{ partial "login-form.html" (dict "intro" "Type the email address you order with, and we'll send you a link that signs you in." "button" $button) }}
 
         <div id="login-sent" role="status" aria-live="polite" hidden>
           <p data-login-sent-text>Check your email. If your email address is in our system, a sign-in link is on its way.</p>

@@ -29,11 +29,8 @@ const matrix = (text) => {
   return { qr, size: qr.getModuleCount() };
 };
 
-// The code as an SVG: one path, dark on white, with the four-module
-// quiet zone a scanner needs.
-export const qrSvg = (text, { scale = 8, quiet = 4, title = "" } = {}) => {
-  const { qr, size } = matrix(text);
-  const side = (size + quiet * 2) * scale;
+// The dark modules, row by row, each run of them as { x, y, w }.
+const darkRuns = (qr, size) => {
   const runs = [];
 
   for (let y = 0; y < size; y++) {
@@ -43,11 +40,34 @@ export const qrSvg = (text, { scale = 8, quiet = 4, title = "" } = {}) => {
       let w = 1;
 
       while (x + w < size && qr.isDark(y, x + w)) w += 1;
-      runs.push(`M${(x + quiet) * scale} ${(y + quiet) * scale}h${
-        w * scale}v${scale}h-${w * scale}z`);
+      runs.push({ x, y, w });
       x += w - 1;
     }
   }
+
+  return runs;
+};
+
+// The code as vector art for lib/pdf.mjs's `art` (a gift card, #1029):
+// one filled box per run, in modules, with the quiet zone.
+// -> { box, ops }
+export const qrArt = (text, { quiet = 4 } = {}) => {
+  const { qr, size } = matrix(text);
+  const side = size + quiet * 2;
+  const boxes = darkRuns(qr, size).map(({ x, y, w }) =>
+    `${x + quiet} ${y + quiet} ${w} 1 re`);
+
+  return { box: [0, 0, side, side], ops: `${boxes.join(" ")} f` };
+};
+
+// The code as an SVG: one path, dark on white, with the four-module
+// quiet zone a scanner needs.
+export const qrSvg = (text, { scale = 8, quiet = 4, title = "" } = {}) => {
+  const { qr, size } = matrix(text);
+  const side = (size + quiet * 2) * scale;
+  const runs = darkRuns(qr, size).map(({ x, y, w }) =>
+    `M${(x + quiet) * scale} ${(y + quiet) * scale}h${
+      w * scale}v${scale}h-${w * scale}z`);
 
   // Escaped to entities, not deleted, so "Smith & Co" stays whole.
   const name = String(title).replace(/[<>&"']/g, (c) => ({

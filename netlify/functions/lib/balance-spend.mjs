@@ -27,6 +27,9 @@ const amountOf = (order, field) => (order.totals && order.totals[field]) || 0;
 export const NO_SESSION = "Sign in to use your balance.";
 export const MOVING = "We're moving your balance to your new email " +
   "address, so we couldn't use it just now. Try again in a minute.";
+// A ledger closed with its account's deletion (#1029). Draft wording.
+export const CLOSING = "Your account is being deleted, so we couldn't " +
+  "take this order. Nothing was charged.";
 const CHANGED = {
   credit: "Your store credit changed",
   giftCard: "Your gift card balance changed",
@@ -58,7 +61,8 @@ export const wantsBalance = (use) => !!use && (use.credit || use.giftCard);
 // balance, and what a retry's reserved id already holds (a timeout
 // kept the spend for it), or the retry would price the order without
 // it and the hold would be lost (security re-re-review, 6427102482).
-// `moving` says the ledger is frozen for a move to another address.
+// `moving` says the ledger is frozen for a move to another address,
+// `closing` that it is closed with its account's deletion.
 export const available = async (stores, email, { reservedId, now }) => {
   const ledger = await getLedger(stores, email);
   const of = (kind) => balanceOf(ledger, now, kind)
@@ -66,6 +70,7 @@ export const available = async (stores, email, { reservedId, now }) => {
 
   return {
     credit: of(CREDIT), giftCard: of(GIFT_CARD), moving: !!ledger.movingTo,
+    closing: !!ledger.closing,
   };
 };
 
@@ -151,10 +156,15 @@ export const spendBalances = async (stores, order, { id, now }) => {
       done.push(kind);
     }
   } catch (error) {
+    // Put back, but never in place of the spend's own failure: a put
+    // back that fails is logged, and the hold is the sweep's.
     for (const kind of done) {
       await holdAt(stores, order, {
         id, kind, amount: heldBy(before, id, kind), now,
-      });
+      }).catch((undone) => log.warn({
+        event: "credit.restore_failed", id, kind,
+        error: String(undone && undone.message),
+      }));
     }
     throw error;
   }
@@ -169,8 +179,10 @@ export const releaseHolds = (stores, email, { id, now }) =>
 // One kind back on the ledger, logged; a failure is logged too.
 const giveBackOne = async (stores, order, { id, kind, amount, now }) => {
   try {
+    // A deletion waits for this give-back, so it may meet the ledger
+    // closed (lib/giftcard-reissue.mjs).
     const { restored } = await restoreCredit(stores, order.creditFrom, {
-      orderId: id, amount, now, kind,
+      orderId: id, amount, now, kind, closing: true,
     });
 
     if (restored) {

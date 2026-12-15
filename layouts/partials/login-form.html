@@ -1,0 +1,33 @@
+{{/*
+  The sign-in form, for the sign-in page and the gift card redeem page
+  (#1029), driven by scripts/login/main.js. Each page draws its own
+  busy button and its own "check your email" (#login-sent), so both
+  stay in its template (test/busy-button.test.mjs,
+  test/link-lifetimes.test.mjs).
+
+  Params:
+    intro   The line above the field
+    button  The page's busy button, from partials/busy-button.html
+    next    Where the link brings the visitor back to (optional)
+*/}}
+<div id="login-ask">
+  <p class="mb-3">{{ .intro }}</p>
+  {{/* A link that failed: the order page's cutoff banner in its
+       warning state (.zip-note, #756), not an alert box. */}}
+  <div class="zip-note zip-note-strong zip-note-warning login-notice" role="alert" data-login-notice data-support="{{ hugo.Data.company.email }}" hidden></div>
+  <form class="farm-list-form login-form" id="login-form"{{ with .next }} data-next="{{ . }}"{{ end }} novalidate>
+    <label class="visually-hidden" for="login-email">Email address</label>
+    <div class="input-group">
+      <input class="form-control" type="email" id="login-email" name="email" placeholder="Email address" autocomplete="email" inputmode="email" enterkeyhint="send" required aria-describedby="err-login-email">
+      {{ .button }}
+    </div>
+    {{/* Outside the group: the invalid ring (.farm-list-form
+         .input-group:has(> .is-invalid)) wraps the field and
+         button only, never the message (#399). */}}
+    <div class="invalid-feedback d-block text-center" id="err-login-email" data-error-for="email"></div>
+    <div class="order-hp" aria-hidden="true">
+      <label for="login-website">Website</label>
+      <input type="text" id="login-website" name="website" tabindex="-1" autocomplete="off">
+    </div>
+  </form>
+</div>

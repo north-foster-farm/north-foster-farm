@@ -10,6 +10,7 @@ import {
 import {
   pickupTimes, windowLabel,
 } from "../order/lib/schedule.mjs";
+import "../gift-cards/panel.js";
 import { dollars } from "../order/lib/totals.mjs";
 import { forgetCustomer } from "../order/draft.js";
 import { drawPickupDays, drawRounds } from "../order/pickup-days.js";

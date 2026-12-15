@@ -666,6 +666,32 @@ outside the deploy stays.
   at a time (`lib/attempts.mjs`): older code never reads them, and
   the jobs delete them a day on, a step older code lacks, so after a
   rollback they stay until deleted by hand.
+- **Gift cards** (2026-12-15, #1029). The orders store gains
+  `giftcard/<number>`, `giftcard-code/<sha256>`, `giftcard-seq/<year>`,
+  `giftcard-open/<number>` and `giftcard-sale/<Square order id>`, the
+  auth store `rate/giftcard/<email>`,
+  `rate/giftcard-ip/<sha256>` and `rate/giftcard-ip/none`, and the
+  customers store `credit-closed/<hashed email>`, an hour's mark on a
+  deleted account's address, and `credit-moved/<hashed email>`, a
+  week's mark of where an address with no ledger moved. Code from before gift cards reads none of
+  them (the backup copies them as it copies every key), so they sit
+  unread through a rollback, and a card claimed whose grant had not
+  landed waits for the jobs until the site rolls forward. A card holds
+  its `key` and, for a sale by hand, the Square ids of its order,
+  payment and customer (`square`), which older code carries unread. A
+  ledger closed for a deletion (`closing`) is one older code reads and
+  writes as open: roll back only with no deletion under way, and finish
+  one that failed first (`bin/nff customers forget` run again). Such
+  a ledger's `reissued` and `codeSeed` and a merged grant's
+  `mergedAt` are unread by older code and harmless, and a dropped
+  deletion's `voided` line (reason `reissued`) reads there as a void.
+  A card's `scrubOnSend`, on one bound for a deleted address, is unread
+  too: older code sends it on its day and leaves it named until the
+  seven-year scrub.
+  Older code has no `/api/gift-cards/` endpoints,
+  so a code cannot be added or checked meanwhile, and its account
+  deletion removes no ledger and reissues no gift card balance: delete
+  no account with a gift card balance until the site rolls forward.
 - **Webhooks.** PayPal, Square and Resend keep sending to the same
   URLs. An endpoint the older code lacks answers 404; PayPal retries,
   and Resend may disable an endpoint that keeps failing. After
@@ -699,6 +725,9 @@ carry the trailer:
 - `netlify/functions/lib/checkout.mjs`, `edit.mjs`, `account.mjs`,
   `admin.mjs`, `forget.mjs`, `backup.mjs` and `stock.mjs` (the code
   that writes, rewrites, restores or removes them)
+- `netlify/functions/lib/giftcards.mjs`, `giftcard-claims.mjs`,
+  `giftcard-records.mjs` and `giftcard-scrub.mjs` (gift cards and their
+  codes, #1029)
 - `netlify/migrations/` and `bin/migrations/` (neither exists yet)
 
 A malformed trailer (`Record shape: none`, an empty `Record-shape:`)

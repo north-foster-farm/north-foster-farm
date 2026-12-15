@@ -17,6 +17,18 @@ on #189 (comment 6333138859).
   dates stay; the email it is tied to goes once the pass is used up,
   revoked or expired (`scrubPasses`), or when the customer deletes
   their details, which also revokes their open passes (#301).
+- **Gift cards** (Blobs `orders`, `giftcard/`): the number, value,
+  sale date, state and what was spent stay. Seven years after the sale
+  the buyer, the recipient, the message and the address that added
+  the card go (`scrubCards` in `lib/giftcards.mjs`), and at once for
+  an address whose details are deleted. Deleting details first
+  reissues the account's gift card balance on new cards, emailed to
+  the address and storing none, then deletes the ledger (#1029),
+  leaving the address's hash under `credit-closed/` for an hour so a
+  grant still in flight cannot open a new ledger there. An email
+  change from an address with no ledger leaves its hash and the new
+  address under `credit-moved/` for a week. The jobs delete both
+  (`dropClosedMarks` in `lib/credit.mjs`).
 - **Sign-in links, sessions and unconfirmed farm-news sign-ups**
   (Blobs `auth`): until each expires (`sweepAuth` in
   `lib/records.mjs`).

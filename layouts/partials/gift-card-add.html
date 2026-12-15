@@ -1,0 +1,18 @@
+{{/*
+  The gift card add field (#1029), on the account page and the redeem
+  page alike: a code, its button, and the answer.
+  scripts/gift-cards/add.js drives it. The wording is the copy deck's
+  draft for James (D).
+
+  Params:
+    id    A prefix for the field's id, so each page's is its own
+*/}}
+<form class="farm-list-form gift-card-form" data-gift-form novalidate>
+  <label class="form-label" for="{{ .id }}-gift-code">Gift card code</label>
+  <div class="input-group">
+    <input class="form-control" type="text" id="{{ .id }}-gift-code" name="code" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="send" required aria-describedby="{{ .id }}-gift-error" data-gift-code>
+    {{ partial "busy-button.html" (dict "label" "Add gift card" "busy" "Submitting" "class" "btn-primary" "fit" true "disabled" true "attrs" (dict "data-gift-add" "")) }}
+  </div>
+  <div class="invalid-feedback d-block" id="{{ .id }}-gift-error" data-gift-error></div>
+</form>
+<p class="gift-card-result" role="status" aria-live="polite" data-gift-result hidden></p>

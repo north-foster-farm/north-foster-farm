@@ -86,12 +86,18 @@ export const deleteAuth = async (stores, key, value) => {
   }
 };
 
+// Index keys `authRecordsFor` handed to `stale`, deleted.
+export const deleteStaleIndex = async (stores, keys) => {
+  for (const key of keys) await stores.auth.delete(key);
+};
+
 // -> [{ key, value }], the records under `prefixes` that name `email`,
 // read from its index alone and in parallel. An index key left by a
 // write cut short (its record gone, or no longer naming the address)
-// is skipped here and deleted by the sweep (records.sweepAuth).
+// is skipped here and deleted by the sweep (records.sweepAuth), and
+// its full key handed to `stale`, for a deletion to take at once.
 export const authRecordsFor = async (stores, email, {
-  prefixes = AUTH_PREFIXES,
+  prefixes = AUTH_PREFIXES, stale = () => {},
 } = {}) => {
   const who = address(email);
   const base = indexPrefix(who);
@@ -102,7 +108,13 @@ export const authRecordsFor = async (stores, email, {
     key, value: await stores.auth.get(key),
   })));
 
-  return found.filter(({ value }) => namedBy(value).includes(who));
+  const named = ({ value }) => namedBy(value).includes(who);
+
+  for (const left of found.filter((f) => !named(f))) {
+    stale(`${base}${left.key}`);
+  }
+
+  return found.filter(named);
 };
 
 // An index key whose record is gone or no longer names its address.

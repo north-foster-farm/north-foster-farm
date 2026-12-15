@@ -50,6 +50,10 @@ export const SHAPE_PATHS = [
   "netlify/functions/lib/perks.mjs",
   "netlify/functions/lib/member-id.mjs",
   "netlify/functions/lib/credit.mjs",
+  "netlify/functions/lib/giftcards.mjs",
+  "netlify/functions/lib/giftcard-claims.mjs",
+  "netlify/functions/lib/giftcard-records.mjs",
+  "netlify/functions/lib/giftcard-scrub.mjs",
   "netlify/migrations/",
   "bin/migrations/",
 ];

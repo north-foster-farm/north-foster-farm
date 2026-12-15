@@ -33,10 +33,12 @@
                 {{/* The store credit, whole as "Store credit: $N" (#1029);
                      account/balances-head.js fills it. */}}
                 <span class="account-credit" id="account-credit" data-credit-balance hidden></span>
+                {{/* The gift card money, "Gift card: $50", a row of its
+                     own under Sign out's (#1029, the copy deck's section
+                     D, call G), and under it that it never expires (call
+                     H). account/balances-head.js fills both. */}}
+                <span class="account-credit account-gift-card" id="account-gift-card" data-gift-card-balance hidden></span>
               </div>
-              {{/* The gift card money on a line of its own, and under it
-                   that it never expires (#1029). */}}
-              <p class="account-credit account-gift-card" id="account-gift-card" data-gift-card-balance hidden></p>
               <p class="account-credit account-gift-card-note" id="account-gift-card-note" hidden>Your gift card balance has no expiration date and carries no fees.</p>
             </div>
           </header>
@@ -70,6 +72,13 @@
             <p class="account-download" data-download-row hidden><button type="button" class="btn btn-sm btn-outline-primary" data-download="orders">Download all orders (CSV)</button></p>
             <p class="account-empty" id="orders-empty" hidden>No orders yet.</p>
             <div id="orders-list"></div>
+            {{/* #1029: add a gift card, and the balance once there is
+                 one (scripts/gift-cards/panel.js). */}}
+            <div class="gift-card-panel mt-5" data-gift-cards>
+              <h2 class="h5">Gift cards</h2>
+              <p data-gift-balance-line hidden>Gift card balance: <span data-gift-card-balance></span></p>
+              {{ partial "gift-card-add.html" (dict "id" "account") }}
+            </div>
           </section>
 
           <section class="account-section" id="acct-receipts" data-section="receipts" aria-label="Receipts" hidden>

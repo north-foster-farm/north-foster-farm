@@ -89,6 +89,8 @@ export const tellOneAccount = async (stores, email, options) => {
 
 // For the jobs: every account with a grant not yet told is told, so a
 // send that failed at the settlement goes out on the next run, once.
+// A ledger closed for its account's deletion is told nothing: the
+// account is going (#1029).
 // -> how many were sent.
 export const tellUntoldGrants = async (stores, {
   now = new Date(), mail = sendMail, env = process.env, by = "site",
@@ -98,7 +100,8 @@ export const tellUntoldGrants = async (stores, {
   for (const { value: ledger } of await listLatest(
     stores.customers, "credit", { by }
   )) {
-    if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo) continue;
+    if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo
+      || ledger.closing) continue;
     if (!untold(ledger).length) continue;
     sent += await tellOneAccount(stores, ledger.email, { now, mail, env });
   }

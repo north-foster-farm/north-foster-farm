@@ -1,0 +1,231 @@
+// The gift card emails (#1029), in the form of lib/templates.mjs and
+// from its blocks (lib/mail-kit.mjs). Every word is the copy deck's
+// draft for James (A1 to A4; A4 for several cards is the site's own
+// draft), shown in the staging library. A code appears once in each
+// email that carries one, in the button's link and as
+// XXXX-XXXX-XXXX-XXXX, and nowhere else.
+
+import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
+import { company } from "./company.mjs";
+import { CAPS, cardBalance, shownCode } from "./giftcard-records.mjs";
+import { kit } from "./mail-kit.mjs";
+import "./templates.mjs";
+
+const {
+  p, heading, button, list, mono, row, render, firstName, contactUrl,
+  customerFooter,
+} = kit;
+
+// The fixed sentence a card and its receipt carry, word for word.
+export const NO_EXPIRY = "This gift card has no expiration date and " +
+  "carries no fees. Any balance left after a purchase stays available for " +
+  "later use.";
+
+// Where the value sits on an account (the deck's call H).
+const NO_EXPIRY_BALANCE = "Your gift card balance has no expiration date " +
+  "and carries no fees.";
+
+const USE_IT = "Check \"Use gift card balance\" at checkout. It pays for " +
+  "products and the delivery fee.";
+
+// The page that adds a card, the code in the link's fragment, which
+// never reaches the server's request log.
+export const redeemUrl = (site, code) =>
+  `${site}/gift-cards/redeem/#${shownCode(code)}`;
+
+const hi = (name) => p(name ? `Hi ${name},` : "Hi,");
+
+// "Gift card code: XXXX-XXXX-XXXX-XXXX", the code bold and copyable.
+const codeLine = (code) => {
+  const shown = mono(shownCode(code));
+
+  return {
+    text: `Gift card code: ${shown.text}`,
+    html: `<p>Gift card code: <strong>${shown.html}</strong></p>`,
+  };
+};
+
+const details = (code, rows) => [
+  heading("Gift card details"), codeLine(code), list(rows), p(NO_EXPIRY),
+  p("Your gift card is attached as a PDF, to print or keep."),
+];
+
+// A1, to the recipient on the send day: from the buyer, by name when
+// one was given.
+export const giftCard = (card, code, { links = {} } = {}) => {
+  const giver = (card.buyer && card.buyer.name) || "";
+  const value = dollars(card.amount);
+  const title = giver ? `${giver} sent you a gift card to ${company.name}`
+    : `You have a gift card to ${company.name}`;
+  const blocks = [
+    hi(firstName(card.recipient && card.recipient.name)),
+    p(giver ? `Good news! ${giver} sent you a ${value} gift card to ${
+      company.name}.` : `Good news! You have a ${value} gift card to ${
+      company.name}.`),
+  ];
+
+  if (card.message) {
+    blocks.push(p(giver ? `${giver}'s message: _**${card.message}**_`
+      : `A message came with it: _**${card.message}**_`));
+  }
+  blocks.push(
+    button("Add this gift card to your account", redeemUrl(links.site, code)),
+    p("Your email address is your account with us. Sign in any time with a " +
+      "link we email you. There's no password."),
+    p(`Once the card is added, check "Use gift card balance" at checkout. ` +
+      "It pays for products and the delivery fee."),
+    ...details(code, [`Value: ${value}`, `Card number: ${card.number}`]),
+    row([["Contact us", contactUrl(links)]]),
+  );
+
+  return { subject: title, ...render(title, blocks, links) };
+};
+
+// A2, to the account a card was added to. `balance` is the account's
+// gift card balance after it.
+export const giftCardAdded = ({ name, amount, number, balance }, {
+  links = {},
+} = {}) => {
+  const title = "Your gift card is added";
+  const first = firstName(name);
+  const added = `we added ${dollars(amount)} from gift card No. ${number} ` +
+    "to your account.";
+  const blocks = [
+    p(first ? `${first}, ${added}` : `We${added.slice(2)}`),
+    p(`**Your gift card balance is now ${dollars(balance)}.**`),
+    button("Start an order", links.order),
+    p(USE_IT),
+    p(NO_EXPIRY_BALANCE),
+    customerFooter(links),
+  ];
+
+  return { subject: title, ...render(title, blocks, links) };
+};
+
+// A3, a lost card's new code.
+export const giftCardReissued = (card, code, {
+  links = {}, name = "",
+} = {}) => {
+  const value = dollars(cardBalance(card));
+  const title = "Your gift card has a new code";
+  const blocks = [
+    hi(firstName(name || (card.recipient && card.recipient.name))),
+    p(`Here's a new code for gift card No. ${card.number}.`),
+    p("**The old code no longer works.**"),
+    button("Add this gift card to your account", redeemUrl(links.site, code)),
+    ...details(code, [`Balance: ${value}`, `Card number: ${card.number}`]),
+    row([["Contact us", contactUrl(links)]]),
+  ];
+
+  return { subject: title, ...render(title, blocks, links) };
+};
+
+// Dollars with a thousands comma and cents only when there are any:
+// "$1,234.56", "$600".
+const amount = (cents) => `$${(cents / 100).toLocaleString("en-US", {
+  minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2,
+})}`;
+
+// The page a code is added on, with no code in it: the several-cards
+// email's one button.
+const redeemPage = (site) => `${site}/gift-cards/redeem/`;
+
+// One card of several: its code and value as text, no button of its
+// own.
+const pieceOf = ({ card, code }) => [
+  heading(`Gift card No. ${card.number}`),
+  codeLine(code),
+  list([`Value: ${amount(cardBalance(card))}`,
+    `Card number: ${card.number}`]),
+];
+
+// The one card: its button, code and value, in the deck's words.
+const onlyCard = ({ card, code }, links) => [
+  button("Add this gift card to an account", redeemUrl(links.site, code)),
+  heading("Gift card details"),
+  codeLine(code),
+  list([`Value: ${dollars(cardBalance(card))}`,
+    `Card number: ${card.number}`]),
+];
+
+// The cards a balance went on, with their codes, for A4 and its
+// dropped form: one card in the deck's words, or several with one
+// button and each code as text.
+const cardsOf = (made, links) => {
+  const one = made.length === 1;
+
+  return [
+    p(`You, or anyone you give ${one ? "the code" : "a code"} to, can add ` +
+      "it to an account later. Keep this email until then."),
+    ...(one ? onlyCard(made[0], links) : [
+      button("Add a gift card to an account", redeemPage(links.site)),
+      ...made.flatMap(pieceOf),
+    ]),
+    p(NO_EXPIRY),
+    p(one ? "Your gift card is attached as a PDF, to print or keep."
+      : "Your gift cards are attached as PDFs, to print or keep."),
+    row([["Contact us", contactUrl(links)]]),
+  ];
+};
+
+// A4, an account's gift card balance on new cards when the account is
+// deleted, `made` [{ card, code }]: one card, in the deck's words, or
+// as many as it took at no more than one card's cap (draft wording:
+// one button for the email, each code as text, amounts with a
+// thousands comma), with the store credit that ended with it
+// (`credit`, cents).
+export const giftCardBalance = (made, {
+  links = {}, name = "", credit = 0,
+} = {}) => {
+  const one = made.length === 1;
+  const sum = made.reduce((s, m) => s + cardBalance(m.card), 0);
+  const total = one ? dollars(sum) : amount(sum);
+  const title = "Your gift card balance";
+  const blocks = [
+    hi(firstName(name)),
+    p(`We deleted your account, as you asked. ${one
+      ? `**Your gift card balance of ${total} is now on a new gift card, ` +
+        "and its code is below.**"
+      : `**Your gift card balance of ${total} is now on ${made.length} new ` +
+        `gift cards, and their codes are below.** One card holds at most ${
+          amount(CAPS.max * 100)}.`}`),
+    ...(credit > 0
+      ? [p(`Your store credit of ${one ? dollars(credit) : amount(credit)} ` +
+        "ended with the account.")]
+      : []),
+    ...cardsOf(made, links),
+  ];
+
+  return { subject: title, ...render(title, blocks, links) };
+};
+
+// Why a dropped deletion could not finish, by what refused it
+// (lib/forget.mjs WAIT, and "order" for a payment still settling), and
+// when to ask again. Draft wording.
+const KEPT_BECAUSE = {
+  open: ["an order is in progress", "the order is done"],
+  return: ["a return is in progress", "the return is settled"],
+  checkout: ["a payment is still settling", "the payment has settled"],
+  order: ["a payment is still settling", "the payment has settled"],
+};
+
+// A deletion the jobs dropped because something now refuses it (lib/
+// giftcard-reissue.mjs dropDeletion, `wait`): the cards its balance
+// went on, `made` [{ card, code }], as A4 carries them, and the account
+// kept. Draft wording.
+export const giftCardKept = (made, {
+  links = {}, name = "", wait = "open",
+} = {}) => {
+  const [because, until] = KEPT_BECAUSE[wait] || KEPT_BECAUSE.open;
+  const title = "Your gift card balance";
+  const blocks = [
+    hi(firstName(name)),
+    p(`We couldn't delete your account because ${because}. Your gift ` +
+      `card balance is on the ${made.length === 1 ? "card" : "cards"} ` +
+      `below. Your account is still here. You can ask again once ${
+        until}.`),
+    ...cardsOf(made, links),
+  ];
+
+  return { subject: title, ...render(title, blocks, links) };
+};
