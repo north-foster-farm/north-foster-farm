@@ -9,13 +9,14 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
+import { addressHash } from "../netlify/functions/lib/address-key.mjs";
 import {
   mergeCustomer, renameCustomer,
 } from "../netlify/functions/lib/admin.mjs";
 import * as credit from "../netlify/functions/lib/credit.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
 import {
-  getOrder, saveCustomer, saveOrder,
+  getCustomer, getOrder, saveCustomer, saveOrder,
 } from "../netlify/functions/lib/records.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 
@@ -60,7 +61,7 @@ const logged = async (t, fn) => {
 };
 
 describe("a ledger holding gift card money", () => {
-  it("spends farm credit by default past a gift card entry", async () => {
+  it("spends store credit by default past a gift card entry", async () => {
     const stores = testStores();
 
     await credit.grantGiftCard(stores, PAT, {
@@ -88,7 +89,7 @@ describe("a ledger holding gift card money", () => {
     ]);
   });
 
-  it("lists only farm credit with something left as expiring",
+  it("lists only store credit with something left as expiring",
     async () => {
       const stores = testStores();
 
@@ -107,7 +108,7 @@ describe("a ledger holding gift card money", () => {
       ]);
     });
 
-  it("treats farm credit with no expiry on it as expired", () => {
+  it("treats store credit with no expiry on it as expired", () => {
     assert.equal(credit.live({ from: HOST, expiresAt: null }, NOW), false);
     assert.equal(credit.live({ from: HOST }, NOW), false);
   });
@@ -241,6 +242,33 @@ const crashOnce = (stores, method, key) => {
   };
 };
 
+// Makes the first call of `method` on `key` never answer: the process
+// died there, and nothing after it runs, not even a clean-up.
+const dieAt = (stores, method, key) => {
+  const store = stores.customers;
+  const real = store[method].bind(store);
+  let died = false;
+
+  store[method] = async (at, ...rest) => {
+    if (!died && at === key) {
+      died = true;
+      await new Promise(() => {});
+    }
+
+    return real(at, ...rest);
+  };
+};
+
+// Starts a rename that dies where `dieAt` says, and lets it get there.
+const diedRename = async (stores) => {
+  rename(stores).catch(() => null);
+  for (let i = 0; i < 100; i += 1) {
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+};
+
 const rename = (stores) => renameCustomer(stores, PAT, NEW, {
   apply: true, env: ENV, now: NOW,
 });
@@ -262,9 +290,9 @@ describe("a move cut short", () => {
 
     await saveCustomer(stores, { email: PAT, name: "Pat" });
     await seed(stores);
-    crashOnce(stores, "create", credit.creditKey(NEW));
+    dieAt(stores, "create", credit.creditKey(NEW));
 
-    await assert.rejects(rename(stores), /store down/);
+    await diedRename(stores);
     await frozenAt(stores);
     assert.deepEqual((await credit.getLedger(stores, NEW)).entries, []);
 
@@ -306,8 +334,8 @@ describe("a move cut short", () => {
       await credit.spendCredit(stores, PAT, {
         orderId: "NFF-2611-HELD", amount: 300, now: NOW,
       });
-      crashOnce(stores, "create", credit.creditKey(NEW));
-      await assert.rejects(rename(stores), /store down/);
+      dieAt(stores, "create", credit.creditKey(NEW));
+      await diedRename(stores);
 
       const frozen = await frozenAt(stores);
       const writes = {
@@ -340,6 +368,99 @@ describe("a move cut short", () => {
         now: ny("2026-11-27"),
       }), [], "the sweep leaves a frozen ledger to its move");
     });
+});
+
+describe("a move that fails", () => {
+  it("unfreezes the old ledger when the new one holds none of it, " +
+    "logged", async (t) => {
+    const stores = testStores();
+
+    await seed(stores);
+    crashOnce(stores, "create", credit.creditKey(NEW));
+
+    const { lines } = await logged(t, () => credit.mergeLedger(stores, PAT,
+      NEW).catch((error) => error));
+    const thawed = lines.filter((l) => l.includes("credit.thawed"));
+
+    assert.equal((await credit.getLedger(stores, PAT)).movingTo, undefined);
+    assert.equal(thawed.length, 1);
+    assert.equal(JSON.parse(thawed[0]).record, maskEmail(PAT));
+    assert.deepEqual(await both(stores, PAT),
+      { credit: 1_000, giftCard: 2_500 });
+  });
+});
+
+describe("a whole restore", () => {
+  it("refuses more than the order holds, and puts nothing back",
+    async () => {
+      const stores = testStores();
+
+      await seed(stores);
+      await credit.spendCredit(stores, PAT, {
+        orderId: "NFF-2611-PART", amount: 300, now: NOW,
+      });
+
+      await assert.rejects(credit.restoreCredit(stores, PAT, {
+        orderId: "NFF-2611-PART", amount: 500, refundId: "r1", now: NOW,
+        whole: true,
+      }), /holds less/);
+      assert.equal(await credit.creditBalance(stores, PAT, NOW), 700);
+    });
+});
+
+describe("a move left frozen", () => {
+  it("counts as stuck with no start time on its freeze", async () => {
+    const stores = testStores();
+
+    await seed(stores);
+    await stores.customers.set(credit.creditKey(PAT), {
+      ...await credit.getLedger(stores, PAT), movingTo: NEW,
+    });
+
+    const stuck = await credit.stuckMoves(stores, { now: NOW });
+
+    assert.deepEqual(stuck.map((l) => l.email), [PAT]);
+  });
+
+  it("is not stuck within the hour", async () => {
+    const stores = testStores();
+
+    await seed(stores);
+    await stores.customers.set(credit.creditKey(PAT), {
+      ...await credit.getLedger(stores, PAT), movingTo: NEW,
+      movingSince: NOW.toISOString(),
+    });
+
+    assert.deepEqual(await credit.stuckMoves(stores, {
+      now: new Date(NOW.getTime() + credit.STUCK_MS),
+    }), []);
+  });
+});
+
+describe("a rename run again", () => {
+  it("leaves no mark on the record once it finishes", async () => {
+    const stores = testStores();
+
+    await saveCustomer(stores, { email: PAT, name: "Pat" });
+    await seed(stores);
+    crashOnce(stores, "delete", `customer/${addressHash(PAT)}`);
+    await assert.rejects(rename(stores), /store down/);
+    assert.ok((await getCustomer(stores, NEW)).renamedFrom, "marked");
+
+    await rename(stores);
+
+    assert.equal(await getCustomer(stores, PAT), null);
+    assert.equal((await getCustomer(stores, NEW)).renamedFrom, undefined);
+  });
+
+  it("refuses an account the rename did not write", async () => {
+    const stores = testStores();
+
+    await saveCustomer(stores, { email: PAT, name: "Pat" });
+    await saveCustomer(stores, { email: NEW, name: "Someone" });
+
+    await assert.rejects(rename(stores), /already has an account/);
+  });
 });
 
 describe("orders follow the ledger", () => {

@@ -5,8 +5,8 @@
 // farm credit). One test per criterion, numbered as there.
 //
 // Written before the implementation, by a different agent, as
-// giftcards-ledger.criteria.mjs, and renamed when the feature was
-// built. What each test expects is the contract.
+// giftcards-ledger.criteria.mjs, and renamed to run in `npm test`
+// once the feature was built. What each test expects is the contract.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

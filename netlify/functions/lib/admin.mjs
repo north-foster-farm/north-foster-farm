@@ -297,14 +297,62 @@ const refuseVenmo = async (stores, email) => {
 };
 
 // An order's change when its customer's address moves from `from` to
-// `to`: the customer's email, and the address whose credit the order
-// spent when that was `from`, so a later refund puts the credit back
-// on the ledger where it now is (QA on gift cards, step 1).
-const readdressed = (from, to) => (order) => ({
-  customer: { ...order.customer, email: to },
-  ...(order.creditFrom && normalizeEmail(order.creditFrom) === from
-    ? { creditFrom: to } : {}),
-});
+// `to`: the customer's email when it was `from`, and the address whose
+// credit the order spent when that was `from`, so a later refund puts
+// the credit back on the ledger where it now is (QA on gift cards,
+// step 1). Null when the order names neither.
+const readdressed = (from, to) => (order) => {
+  const mine = normalizeEmail(order.customer && order.customer.email)
+    === from;
+  const spent = !!order.creditFrom
+    && normalizeEmail(order.creditFrom) === from;
+
+  if (!mine && !spent) return null;
+
+  return {
+    ...(mine ? { customer: { ...order.customer, email: to } } : {}),
+    ...(spent ? { creditFrom: to } : {}),
+  };
+};
+
+// The orders whose credit a moved ledger's spends name, from the
+// grants the move marked on `into`'s ledger: an order signed in as
+// `from` and typed under another address too, since orders.mjs takes
+// creditFrom from the session, never the form. Marked, so a rerun
+// after the ledger moved still finds them.
+const spentOn = async (stores, from, into) => {
+  const ref = refOf(from);
+  const { entries } = await getLedger(stores, into);
+
+  return entries.filter((e) => e.mergedFrom === ref)
+    .flatMap((e) => (e.spent || []).map((x) => x.orderId));
+};
+
+// Every order that names `from`, as its customer or as whose credit it
+// spent, re-addressed to `to`, its index under `from` gone. Each is
+// changed once, whatever is run twice.
+const readdressOrders = async (stores, from, to, { orders, event, now }) => {
+  const ids = new Set([
+    ...orders.map((o) => o.id), ...await spentOn(stores, from, to),
+  ]);
+
+  for (const id of ids) {
+    await amendOrder(stores, id, readdressed(from, to), event, now);
+    await deleteByEmail(stores, from, id);
+  }
+};
+
+// The new record's rename mark gone, once the old record is.
+const unmark = async (stores, email) => {
+  const record = await getCustomer(stores, email);
+
+  if (!record || !record.renamedFrom) return;
+
+  const rest = { ...record };
+
+  delete rest.renamedFrom;
+  await saveCustomer(stores, rest);
+};
 
 // Help messages moved under another address; one whose id the address
 // already holds keeps its own under the id with "~merged". One the
@@ -535,13 +583,12 @@ export const mergeCustomer = async (stores, from, into, {
       action: "host.set", target: record.host, before: { host: source },
       after: { host: record.host }, now });
   }
-  for (const order of orders) {
-    await amendOrder(stores, order.id, readdressed(source, target),
-      "customer merged", now);
-    await deleteByEmail(stores, source, order.id);
-  }
-  // The grants moved this run, which a rerun may make fewer.
+  // The grants moved this run, which a rerun may make fewer, then the
+  // orders, with those whose credit the ledger spent.
   report.credit = await mergeLedger(stores, source, target, { by, now });
+  await readdressOrders(stores, source, target, {
+    orders, event: "customer merged", now,
+  });
   await moveSupport(stores, support, target);
   await moveAuth(stores, auth, target);
   if (cart) await stores.customers.set(cartKey(target), cart);
@@ -588,7 +635,12 @@ export const renameCustomer = async (stores, from, to, {
 
   need(await getCustomer(stores, old), "customer");
 
-  if (await getCustomer(stores, next)) {
+  const there = await getCustomer(stores, next);
+  // A rename cut short after it wrote the new record left it marked
+  // with the old address's hash. Run again, it finishes.
+  const resuming = !!there && there.renamedFrom === refOf(old);
+
+  if (there && !resuming) {
     throw new Error(`${next} already has an account. Nothing changed.`);
   }
   await refuseVenmo(stores, old);
@@ -630,18 +682,19 @@ export const renameCustomer = async (stores, from, to, {
     return report;
   }
 
-  // The ledger first: until the record moves, a rerun is allowed, and
-  // it finishes a move a crash cut short. The record is read again
-  // after it, so what moves is the record as it stands then, and a
-  // failure to read it stops the rename while a rerun can still run.
+  // The ledger, then the orders, then the record, which is marked
+  // until the old one goes: a rename cut short at any write is run
+  // again and finishes (the ledger's move and each order's change
+  // are made once whatever is run twice).
   report.credit = await mergeLedger(stores, old, next, { by, now });
-  await saveCustomer(stores, {
-    ...need(await getCustomer(stores, old), "customer"), email: next,
+  await readdressOrders(stores, old, next, {
+    orders, event: "email changed", now,
   });
-  for (const order of orders) {
-    await amendOrder(stores, order.id, readdressed(old, next),
-      "email changed", now);
-    await deleteByEmail(stores, old, order.id);
+  if (!resuming) {
+    await saveCustomer(stores, {
+      ...need(await getCustomer(stores, old), "customer"), email: next,
+      renamedFrom: refOf(old),
+    });
   }
   for (const { key } of support) {
     const message = await stores.customers.get(key);
@@ -672,6 +725,7 @@ export const renameCustomer = async (stores, from, to, {
 
   if (cart) await stores.customers.set(cartKey(next), cart);
   await deleteCustomer(stores, old);
+  await unmark(stores, next);
   await outside("resend", () => news.moveContact(old, next, {
     env, fetchImpl, apply: true,
   }));
@@ -893,10 +947,17 @@ const refundPayments = async (stores, order, {
       // so. Nothing is asked of Square or PayPal. The refund's key
       // names it on the ledger, so it goes back once (#684), even
       // when an edit's refund is retried by its key.
+      // All of it or nothing: a ledger that holds less against the
+      // order fails the refund before anything is recorded or asked
+      // of a processor (QA on gift cards, step 1).
       const { restored } = await restoreCredit(stores,
         order.creditFrom || order.customer.email,
-        { orderId: id, amount: take, refundId: key, now });
+        { orderId: id, amount: take, refundId: key, now, whole: true });
 
+      if (restored < take) {
+        throw new Error(`Only ${dollars(restored)} of the ${dollars(take)} ` +
+          `of credit on ${id} went back. Nothing was recorded.`);
+      }
       refund = { status: "COMPLETED", via: "credit", restored };
     } else if (paidByHand(p)) {
       // Money the farm took by hand (#181): Square holds a note of it,

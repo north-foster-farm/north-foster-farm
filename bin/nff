@@ -2404,7 +2404,7 @@ const run = async () => {
 
     const ledger = await credit.getLedger(stores, rest[0]);
     const gift = (e) => credit.kindOf(e) === credit.GIFT_CARD;
-    // Gift card money never expires. Farm credit says when it does.
+    // Gift card money never expires. Store credit says when it does.
     const until = (e) => {
       if (gift(e)) return "never expires";
 

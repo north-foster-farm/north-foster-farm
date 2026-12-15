@@ -308,14 +308,15 @@ outside the deploy stays.
 - **Gift card money on a credit ledger** (2026-12-15, #1029). Code
   from before gift cards reads a gift card entry (`from.kind`
   `"giftcard"`, `expiresAt: null`) as expired, and its spend sort
-  throws on the missing expiry, so farm credit breaks at checkout for
+  throws on the missing expiry, so store credit breaks at checkout for
   that account. Nothing writes such an entry until the card step
   ships in the same release, so this applies from the first card
   added to an account: rolling back past it then needs maintenance
   mode until the site rolls forward. Older code also ignores
-  `movingTo`, the mark that freezes a ledger while it moves to a new
-  address, so roll back only with no rename or email change under
-  way.
+  `movingTo` and `movingSince`, the marks that freeze a ledger while
+  it moves to a new address, and a customer record's `renamedFrom`,
+  so roll back only with no rename, merge or email change under way
+  (`bin/nff groups credit <email>` shows a ledger still moving).
 - **Webhooks.** PayPal, Square and Resend keep sending to the same
   URLs. An endpoint the older code lacks answers 404; PayPal retries,
   and Resend may disable an endpoint that keeps failing. After

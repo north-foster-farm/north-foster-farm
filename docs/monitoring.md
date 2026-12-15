@@ -563,6 +563,15 @@ under the delivery minimum or with no fee. Both are recorded as paid.
 for the code; charge the second order's fee or cancel it by hand if
 the farm did not mean to allow it, and revoke the code.
 
+**`credit.moving_stuck`.** A customer's store credit and gift card
+money have been frozen for more than an hour, partway through a move
+to a new address (an email change, a rename or a merge that was cut
+short). Nothing is lost, but the customer cannot spend it. The alert
+names both addresses, masked, once per move. `bin/nff groups credit
+<email>` shows the ledger as moving. Run the move again: `bin/nff
+customers rename <old> <new> --apply` for an email change or a
+rename, or `customers merge` for a merge.
+
 **`credit.unspent`.** A buying group member's order (#471) was
 recorded with a credit tender, but the member's ledger held less than
 that by the time the money was in (an order the jobs finished, or an

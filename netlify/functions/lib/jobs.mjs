@@ -93,7 +93,9 @@ import { finishEditVenmo } from "./edit.mjs";
 import {
   deleteOldMessages, scrubOldOrders, scrubPasses,
 } from "./forget.mjs";
-import { alert, escalate, ping, readCount, readMark } from "./health.mjs";
+import {
+  alert, escalate, mark, ping, readCount, readMark,
+} from "./health.mjs";
 import { now as clock } from "./clock.mjs";
 import { cutoffAt } from "./cutoff.mjs";
 import { log } from "./log.mjs";
@@ -106,7 +108,9 @@ import {
   changedAfterPrint, packingDaily, packingEve,
 } from "./packing.mjs";
 import { confirmationSent, sendForOrder } from "./payments.mjs";
-import { sweepStrandedCredit } from "./credit.mjs";
+import { addressHash } from "./address-key.mjs";
+import { stuckMoves, sweepStrandedCredit } from "./credit.mjs";
+import { maskEmail } from "./mask.mjs";
 import { DRAIN_MS, drainSquareQueue } from "./member-id.mjs";
 import { workRounds } from "./rounds.mjs";
 import { checkRefunds } from "./settle.mjs";
@@ -482,6 +486,10 @@ export const runJobs = async (stores, {
   // to its member (lib/credit.mjs). Every run; nothing twice.
   report.creditSwept = (await step("creditSweep",
     () => sweepStrandedCredit(stores, { now, by }))) || [];
+  // A ledger a move left frozen for over an hour, told once per freeze
+  // (lib/credit.mjs mergeLedger): the farm runs the move again.
+  report.creditStuck = (await step("creditStuck", () => tellStuckMoves(
+    stores, { now, by, env, mail, fetchImpl }))) || [];
 
   const hidden = (await step("stockHidden", () =>
     stockHiddenDaily(stores, { env, now, catalogIndex, inventory })))
@@ -551,6 +559,31 @@ export const runJobs = async (stores, {
   log.info({ event: "jobs.run", ...summarize(report) });
 
   return report;
+};
+
+// One credit.moving_stuck alert for each ledger frozen too long, and
+// none again for the same freeze: a mark per address, keyed by its
+// hash, holds the freeze it told. -> the masked addresses told.
+const tellStuckMoves = async (stores, { now, by, env, mail, fetchImpl }) => {
+  const told = [];
+
+  for (const ledger of await stuckMoves(stores, { now, by })) {
+    const name = `credit.moving/${addressHash(ledger.email)}`;
+    const last = await readMark(stores, name);
+
+    if (last && last.since === ledger.movingSince) continue;
+
+    const record = maskEmail(ledger.email);
+
+    await alert(stores, "credit.moving_stuck", {
+      record, target: maskEmail(ledger.movingTo),
+      since: ledger.movingSince || null,
+    }, { env, mail, now, fetchImpl, dedupe: false });
+    await mark(stores, name, { since: ledger.movingSince }, now);
+    told.push(record);
+  }
+
+  return told;
 };
 
 // The latest a jobs run starts setting member codes in Square, in real

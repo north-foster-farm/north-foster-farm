@@ -15,8 +15,8 @@
 // Gift card money (#1029, 2026-12-15) is a second balance on the same
 // ledger: an entry whose `from.kind` is "giftcard", which never
 // expires (`expiresAt: null`). Every other entry, one from before
-// gift cards included, is farm credit. Each function that reads or
-// changes a balance takes a `kind`, farm credit unless told, and
+// gift cards included, is store credit. Each function that reads or
+// changes a balance takes a `kind`, store credit unless told, and
 // touches entries of that kind alone.
 
 import {
@@ -86,7 +86,7 @@ const ofKind = (kind) => {
   return (entry) => kindOf(entry) === kind;
 };
 
-// Gift card money is live at any date. Farm credit is live until its
+// Gift card money is live at any date. Store credit is live until its
 // expiry, and one with none on it is not.
 export const live = (entry, now) => kindOf(entry) === GIFT_CARD
   || (typeof entry.expiresAt === "string"
@@ -121,10 +121,12 @@ export const balanceOf = (ledger, now, kind = CREDIT) => {
 export const creditBalance = async (stores, email, now = new Date(),
   kind = CREDIT) => balanceOf(await getLedger(stores, email), now, kind);
 
-// The farm credit's live grants with something left, soonest to expire
-// first, for the account page. -> [{ amount, expiresAt }]
+// The store credit's live grants with something left, soonest to
+// expire first, for the account page, and none while the ledger moves.
+// -> [{ amount, expiresAt }]
 export const creditExpiries = (ledger, now) => ledger.entries
-  .filter((e) => kindOf(e) === CREDIT && live(e, now) && leftOf(e) > 0)
+  .filter((e) => !ledger.movingTo && kindOf(e) === CREDIT && live(e, now)
+    && leftOf(e) > 0)
   .sort(bySoonest)
   .map((e) => ({ amount: leftOf(e), expiresAt: e.expiresAt }));
 
@@ -248,8 +250,11 @@ export const grantGiftCard = async (stores, email, {
 // target takes the frozen grants, then the source is deleted. A crash
 // after the freeze leaves a frozen source that the rerun copies and
 // deletes. One after the copy leaves a frozen source whose grants the
-// target holds marked, so the rerun only deletes it. A source frozen
-// for another address is refused: that move is finished first.
+// target holds marked, so the rerun only deletes it. A write to the
+// target that fails with none of the grants there unfreezes the
+// source before the failure is raised. A source frozen for another
+// address, or a target frozen itself, is refused: that move is
+// finished first.
 //
 // One masked credit.moved line, `by` who acted, for the move that
 // copied anything, written from values in hand before the delete.
@@ -258,60 +263,30 @@ export const mergeLedger = async (stores, from, into, {
   by = null, now = new Date(),
 } = {}) => {
   const target = emailOf(into);
-  const source = await swapLedger(stores, from, (ledger) => {
-    if (ledger.movingTo && ledger.movingTo !== target) {
-      throw new LedgerMoving(`The credit of ${emailOf(from)} is moving to ` +
-        "another address. Finish that move first. Nothing changed.");
-    }
-
-    return ledger.movingTo || !ledger.entries.length ? null
-      : { ...ledger, movingTo: target };
-  }, { moving: true });
+  const source = await freeze(stores, from, target, now);
   const { entries } = source;
   const ref = refOf(from);
-  let before = null;
-  let moved = 0;
+  const seen = { before: null, moved: 0 };
+  let after;
 
   if (!entries.length) return 0;
+  try {
+    after = await swapLedger(stores, into, (ledger) =>
+      copyInto(ledger, entries, ref, seen));
+  } catch (error) {
+    await thaw(stores, from, into, ref);
+    throw error;
+  }
 
-  const after = await swapLedger(stores, into, (ledger) => {
-    before = ledger;
-
-    const ids = new Set(ledger.entries.map((e) => e.id));
-    const done = new Set(ledger.entries.filter((e) => e.mergedFrom === ref)
-      .map((e) => e.mergedId));
-    const adding = entries.filter((e) => !done.has(e.id));
-    const free = (id) => {
-      let next = `${id}~merged`;
-
-      for (let n = 2; ids.has(next); n += 1) next = `${id}~merged-${n}`;
-
-      return next;
-    };
-    const placed = adding.map((e) => {
-      const id = ids.has(e.id) ? free(e.id) : e.id;
-
-      ids.add(id);
-
-      return { ...e, id, mergedFrom: ref, mergedId: e.id };
-    });
-
-    moved = adding.length;
-
-    return !adding.length ? null : {
-      ...ledger, entries: [...ledger.entries, ...placed],
-    };
-  });
-
-  if (moved) {
+  if (seen.moved) {
     const both = (list) => ({
       credit: worth(list, now, CREDIT), giftCard: worth(list, now, GIFT_CARD),
     });
 
     log.info({
       event: "credit.moved", by, record: maskEmail(from),
-      target: maskEmail(target), grants: moved,
-      before: { record: both(entries), target: both(before.entries) },
+      target: maskEmail(target), grants: seen.moved,
+      before: { record: both(entries), target: both(seen.before.entries) },
       after: { record: both([]), target: both(after.entries) },
     });
   }
@@ -319,7 +294,95 @@ export const mergeLedger = async (stores, from, into, {
   // nothing has changed it since it was copied.
   await deleteLedger(stores, from);
 
-  return moved;
+  return seen.moved;
+};
+
+// The move's first step: the source frozen toward `target`, by
+// compare-and-swap on the ledger the move then copies, with when it
+// froze (`movingSince`, which the jobs read to tell the farm of a move
+// left frozen). A source already frozen toward `target` is a rerun
+// and stays as it is. Refused, with nothing frozen, when the source
+// is frozen toward another address or the target is frozen itself:
+// two moves crossing never freeze both. -> the frozen source.
+const freeze = async (stores, from, target, now) => {
+  if ((await getLedger(stores, target)).movingTo) {
+    throw new LedgerMoving(`The credit of ${target} is moving to another ` +
+      "address. Finish that move first. Nothing changed.");
+  }
+
+  return swapLedger(stores, from, (ledger) => {
+    if (ledger.movingTo && ledger.movingTo !== target) {
+      throw new LedgerMoving(`The credit of ${emailOf(from)} is moving to ` +
+        "another address. Finish that move first. Nothing changed.");
+    }
+
+    return ledger.movingTo || !ledger.entries.length ? null
+      : { ...ledger, movingTo: target, movingSince: now.toISOString() };
+  }, { moving: true });
+};
+
+// The target's change: the source's grants it does not hold yet,
+// marked `mergedFrom`. Notes on `seen` what the target held before
+// and how many it took. -> the next ledger, or null.
+const copyInto = (ledger, entries, ref, seen) => {
+  const ids = new Set(ledger.entries.map((e) => e.id));
+  const done = new Set(ledger.entries.filter((e) => e.mergedFrom === ref)
+    .map((e) => e.mergedId));
+  const adding = entries.filter((e) => !done.has(e.id));
+  const free = (id) => {
+    let next = `${id}~merged`;
+
+    for (let n = 2; ids.has(next); n += 1) next = `${id}~merged-${n}`;
+
+    return next;
+  };
+  const placed = adding.map((e) => {
+    const id = ids.has(e.id) ? free(e.id) : e.id;
+
+    ids.add(id);
+
+    return { ...e, id, mergedFrom: ref, mergedId: e.id };
+  });
+
+  seen.before = ledger;
+  seen.moved = adding.length;
+
+  return !adding.length ? null : {
+    ...ledger, entries: [...ledger.entries, ...placed],
+  };
+};
+
+// After a failed write to the target: when the target holds none of
+// the source's grants, the source is unfrozen, by compare-and-swap,
+// whole and usable. When it holds some, or cannot be read, the source
+// stays frozen for a rerun to finish. Never throws: the write's own
+// failure is the one raised.
+const thaw = async (stores, from, into, ref) => {
+  try {
+    const held = (await getLedger(stores, into)).entries
+      .some((e) => e.mergedFrom === ref);
+
+    if (held) return;
+    await swapLedger(stores, from, (ledger) => {
+      if (ledger.movingTo !== emailOf(into)) return null;
+
+      const rest = { ...ledger };
+
+      delete rest.movingTo;
+      delete rest.movingSince;
+
+      return rest;
+    }, { moving: true });
+    log.info({
+      event: "credit.thawed", record: maskEmail(from),
+      before: { movingTo: maskEmail(into) }, after: { movingTo: null },
+    });
+  } catch (error) {
+    log.warn({
+      event: "credit.thaw_failed", record: maskEmail(from),
+      error: String(error && error.message),
+    });
+  }
 };
 
 // What an order still holds of one kind on a ledger, across its
@@ -414,11 +477,13 @@ const linesOf = (ledger, orderId, refundId, kind) => ledger.entries
 // otherwise put the same money back twice. Without a `refundId` it
 // restores every time, as a ledger from before #684 did; only a give
 // back of a whole hold, which a second run finds empty, omits it.
-// Only `kind`'s grants take money back.
+// Only `kind`'s grants take money back. With `whole`, a restore the
+// ledger cannot make in full is refused and nothing goes back: a
+// refund must never be recorded for credit that did not return.
 // -> the ledger, and how much went back (for a refund restored
 // before, how much it put back then).
 export const restoreCredit = async (stores, email, {
-  orderId, amount, refundId, now = new Date(), kind = CREDIT,
+  orderId, amount, refundId, now = new Date(), kind = CREDIT, whole = false,
 }) => {
   const mine = ofKind(kind);
   let restored = 0;
@@ -429,6 +494,10 @@ export const restoreCredit = async (stores, email, {
 
     restored = -done.reduce((s, x) => s + x.amount, 0);
     if (done.length) return null;
+    if (whole && heldBy(stored, orderId, kind) < amount) {
+      throw new Error(`The ledger of ${emailOf(email)} holds less than ${
+        amount} against ${orderId}. Nothing went back.`);
+    }
 
     const entries = stored.entries.map((e) => {
       const spent = [...(e.spent || [])];
@@ -457,7 +526,7 @@ export const restoreCredit = async (stores, email, {
   return { ledger, restored };
 };
 
-// Voids what is left of every live grant of farm credit (#495), for
+// Voids what is left of every live grant of store credit (#495), for
 // abuse: `bin/nff groups credit <email> --void`, logged. Gift card
 // money is paid for, so it is never voided. Each grant keeps
 // what was voided, when and why, so the books still show every dollar.
@@ -492,6 +561,23 @@ export const voidCredit = async (stores, email, {
   return { ledger, voided, byGroup };
 };
 
+// How long a move may hold its source frozen before the jobs tell the
+// farm (lib/jobs.mjs): a move takes a moment, so one frozen an hour
+// was cut short, and its rename or merge must be run again.
+export const STUCK_MS = 60 * 60_000;
+
+// Every ledger frozen for a move longer than STUCK_MS, or with no
+// time on its freeze. -> the ledgers
+export const stuckMoves = async (stores, {
+  now = new Date(), by = "site",
+} = {}) => {
+  const listed = await listLatest(stores.customers, "credit", { by });
+
+  return listed.map(({ value }) => value)
+    .filter((ledger) => ledger && ledger.movingTo
+      && !(now.getTime() - Date.parse(ledger.movingSince) <= STUCK_MS));
+};
+
 // How long a spend may stand with no order to show for it: a
 // submission the page would have retried has long since been
 // abandoned (lib/records.mjs CHECKOUT_TTL is a day too).
@@ -504,6 +590,39 @@ export const STRANDED_MS = 24 * 60 * 60_000;
 // loses nothing. For the jobs; every ledger is read, and an old twin
 // cleaned on the way is logged as `by` (#794).
 // -> [{ email, orderId, restored }]
+// One ledger's stranded holds back, each noted on `out`.
+const sweepLedger = async (stores, ledger, now, out) => {
+  const since = new Map();
+
+  for (const e of ledger.entries) {
+    for (const s of e.spent || []) {
+      if (s.amount > 0 && (!since.has(s.orderId)
+        || s.at < since.get(s.orderId))) since.set(s.orderId, s.at);
+    }
+  }
+
+  for (const [orderId, at] of since) {
+    const kinds = [CREDIT, GIFT_CARD].filter((kind) =>
+      heldBy(ledger, orderId, kind) > 0);
+
+    if (!kinds.length) continue;
+    if (now.getTime() - Date.parse(at) < STRANDED_MS) continue;
+    if (await getOrder(stores, orderId)) continue;
+
+    // No refund, so no refund id: the whole hold of each kind goes
+    // back, and a second run finds nothing held.
+    let restored = 0;
+
+    for (const kind of kinds) {
+      restored += (await restoreCredit(stores, ledger.email, {
+        orderId, amount: heldBy(ledger, orderId, kind), now, kind,
+      })).restored;
+    }
+
+    if (restored > 0) out.push({ email: ledger.email, orderId, restored });
+  }
+};
+
 export const sweepStrandedCredit = async (stores, {
   now = new Date(), by = "site",
 } = {}) => {
@@ -513,37 +632,13 @@ export const sweepStrandedCredit = async (stores, {
   for (const { value: ledger } of await listLatest(
     stores.customers, "credit", { by }
   )) {
-    // A ledger frozen for a move is swept where it lands.
+    // A ledger frozen for a move is swept where it lands, also when
+    // the move freezes it while the sweep is on it.
     if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo) continue;
-
-    const since = new Map();
-
-    for (const e of ledger.entries) {
-      for (const s of e.spent || []) {
-        if (s.amount > 0 && (!since.has(s.orderId)
-          || s.at < since.get(s.orderId))) since.set(s.orderId, s.at);
-      }
-    }
-
-    for (const [orderId, at] of since) {
-      const kinds = [CREDIT, GIFT_CARD].filter((kind) =>
-        heldBy(ledger, orderId, kind) > 0);
-
-      if (!kinds.length) continue;
-      if (now.getTime() - Date.parse(at) < STRANDED_MS) continue;
-      if (await getOrder(stores, orderId)) continue;
-
-      // No refund, so no refund id: the whole hold of each kind goes
-      // back, and a second run finds nothing held.
-      let restored = 0;
-
-      for (const kind of kinds) {
-        restored += (await restoreCredit(stores, ledger.email, {
-          orderId, amount: heldBy(ledger, orderId, kind), now, kind,
-        })).restored;
-      }
-
-      if (restored > 0) out.push({ email: ledger.email, orderId, restored });
+    try {
+      await sweepLedger(stores, ledger, now, out);
+    } catch (error) {
+      if (!(error instanceof LedgerMoving)) throw error;
     }
   }
 
