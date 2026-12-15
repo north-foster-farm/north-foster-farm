@@ -81,8 +81,9 @@ full e2e suite passes."). `main` is never pushed by hand. The rule is
 "Releasing to `main`" in `docs/cloud-lanes.md`. The coordinator runs
 these steps.
 
-The rebase that step 1 may call for and step 8's tag need tools that
-are not built ("Not built yet" in `docs/cloud-lanes.md`). Where a
+Step 8's tag needs a tool that is not built ("Not built yet" in
+`docs/cloud-lanes.md`; 2026-12-15: this named the rebase step 1 may
+call for too, which `bin/nff rebase-staging` now does). Where a
 step says so, the coordinator stops there and tells James. No
 by-hand command stands in for a missing tool. Step 2's plain push of
 `staging` to a cut below `next`'s head is the one move by hand, by
@@ -230,56 +231,126 @@ so this arises only when `main` took a commit some other way. Then
 lanes with it, and every check and the full run start again on the
 new commits.
 
-The coordinator does this with a guarded command and does not wait
-for James's okay: it stops landings on `next`, runs the command and
-tells James (James, 2026-11-22). **Not built: #890** (A guarded
-command to rebase staging onto main inside the ruleset window).
-The window is never opened by hand, so until #890 lands the
-coordinator stops when step 1 above prints `1` and tells James. A
-hand-made window has none of the guards of `window()` in
-`bin/hotfix.mjs`: a session that stops between the narrowing and the
-restore leaves `next` and `staging` open to force-pushes and
-deletion, and nothing reports it.
+The coordinator does this with `bin/nff rebase-staging` and does not
+wait for James's okay: it stops landings on `next`, runs the command
+and tells James (James, 2026-11-22). The window is never opened by
+hand. The command takes two runs, `next` first, since the "required
+checks" ruleset lets `staging` take only a commit whose checks
+passed, and those run on a push to `next`.
 
-What the command must achieve, in order:
+1. **Plan it.**
+   ```
+   bin/nff rebase-staging --dry-run
+   ```
+   It prints how many commits each branch replays onto `main`, the
+   checks `staging` waits for and the lanes that must rebase, and
+   changes nothing. It refuses while the working tree is dirty or
+   `staging` already holds `main`. Pass: the plan names `main`'s
+   commit.
+2. **Rebuild both branches and push `next`.**
+   ```
+   bin/nff rebase-staging
+   ```
+   It rebases `staging` onto `main`, then `next`'s own commits onto
+   the rebuilt `staging`, in a scratch worktree that moves no branch
+   of the checkout and runs no hook. It pushes nothing when the
+   rebuild is not clean: a conflict, a merge commit among the commits
+   it replays, or a rebuilt branch whose tree differs from its old
+   self merged with `main`. It records the commits it found and built
+   in `nff-rebase-staging-record.json` in the git common directory,
+   written whole and never over another record, so it refuses while
+   one is there. Then, inside a window on the "no force-push or
+   deletion" ruleset (25361439), force-pushes `next` to the rebuilt
+   `staging` and keeps the rebuilt `next` as `rebase-staging/next` and
+   the old one as `rebase-staging/was-next`. Pass: `git rev-parse
+   origin/next` prints the rebuilt `staging`'s SHA the command named,
+   and `origin/staging` has not moved.
+3. **Wait for the checks on `next`:** `lint-and-test`,
+   `supply-chain`, `codeql`, `build` and `record-shape`, the five
+   `promote staging` requires. Pass: all five are green on that
+   commit.
+4. **Run it again,** on the same machine, since it moves only what
+   the record holds.
+   ```
+   bin/nff rebase-staging
+   ```
+   It refuses unless `main`, `staging`, `next` and both spare
+   branches on origin are exactly as the record has them, naming any
+   that differs. Then, in a second window, it forces `staging` to
+   that commit and `next` to the rebuilt `next`, and deletes both
+   spare branches and the record. While a check is still running it
+   refuses and says to run it again. A check that ended any other way
+   than green, a landing on `next`, a moved `main` or a moved spare
+   branch gets a refusal that names it and says to abort. A push
+   that reached origin but reported a failure (a dropped connection,
+   Ctrl-C, a failed restore of the ruleset) is never undone: run it
+   again, and it moves `next` on if it has not moved, deletes what is
+   left of the spare branches and the record, and says the rebase is
+   done. Pass: `git merge-base --is-ancestor origin/main
+   origin/staging; echo $?` and
+   the same for `origin/staging` and `origin/next` each print `0`,
+   and `git ls-remote --heads origin 'rebase-staging/*'` prints
+   nothing.
+5. **Or undo the first run,** when step 4 says to abort.
+   ```
+   bin/nff rebase-staging --abort --dry-run
+   bin/nff rebase-staging --abort
+   ```
+   It trusts the record, not origin's spare branches. Inside a window
+   it puts `next` back at the commit the first run found it at, keeps
+   any commits that landed on `next` since as `rebase-staging/landed`,
+   lists them with the git commands that bring them back, and deletes
+   the other spare branches and the record. It refuses, pushing
+   nothing, when this machine has no record, once `staging` is not
+   where the record has it (a second run that reached origin is
+   finished by step 4, never undone), when `next` is neither the
+   commit the first run pushed nor built on it, and when it would
+   keep a landing while `rebase-staging/landed` is already on origin.
+   An abort that reached origin but reported a failure leaves only
+   the record, which the next run of either form deletes, saying what
+   it found and starting nothing. Pass:
+   `git rev-parse origin/next` prints the old `next` the command
+   named, and `git ls-remote --heads origin 'rebase-staging/*'`
+   prints only `rebase-staging/landed`, if anything landed. Then
+   start again at step 1 of this list, and once step 4 has passed,
+   bring the landed commits back with the commands it printed:
+   `git switch -c landed origin/rebase-staging/landed`, then
+   `git rebase --onto origin/next <rebuilt staging>`, landed on
+   `next` as any change lands. Delete `rebase-staging/landed` after.
+6. **Tell the lanes it names to rebase,** once step 4 has passed,
+   each with `git rebase --onto origin/next <old next>`, the SHA it
+   prints, then open landings on `next` again and start the release
+   at step 1 of "Releasing to `main`", since every commit id has
+   changed. Pass: for each named lane, `git merge-base --is-ancestor
+   origin/next origin/<lane>; echo $?` prints `0`.
 
-1. **Both branches are rebuilt** in a clean checkout: `staging` onto
-   `main`, then `next`'s own commits onto the rebuilt `staging`. No
-   conflict is left, the range holds no merge, and the rebuilt `next`
-   differs from the old one only by what `main` added.
-2. **`next` is force-pushed to the rebuilt `staging`,** inside a
-   window on the "no force-push or deletion" ruleset (25361439), with
-   the rebuilt `next` kept on a spare branch. `staging` cannot go
-   first: the "required checks" ruleset takes only a commit whose
-   checks passed, and those run on a push to `next`. Afterward `git
-   rev-parse origin/next` prints the rebuilt `staging`'s SHA and the
-   ruleset reads back whole.
-3. **`lint-and-test`, `supply-chain` and `codeql` pass** on that
-   commit on `next`.
-4. **`staging` is force-pushed to the same commit,** inside a second
-   window, which is why the window is needed twice. Afterward
-   `origin/staging` is that commit and the ruleset reads back whole.
-5. **`next` is fast-forwarded** to the rebuilt `next` and the spare
-   branch deleted. Afterward `main` is an ancestor of `staging`, and
-   `staging` of `next`.
-6. **Every lane rebases** onto `next`, the use is logged, and the
-   release starts again at step 1 above, since every commit id has
-   changed.
+Around each force-push it uses `window()` and the preflight in
+`bin/hotfix.mjs`. It refuses unless the live ruleset covers exactly
+`next`, `staging` and `main`, with its no force-push and no deletion
+rules, and unless no saved copy is left from an earlier run. It
+saves its copy without overwriting one, in the git common directory
+under hotfix's own filename (`nff-hotfix-ruleset-25361439.json`), so
+a later `bin/nff hotfix` refuses while the file is there. It restores
+the ruleset on exit and on INT, TERM and HUP, and reads the whole
+ruleset back, every guarded field, before it deletes the saved copy.
+A record that cannot be read is refused, never trusted, with its
+file named and what to do.
+Each push logs `rebase-staging.push` with the branch and its commits
+before and after: a line sent to the log store before the push
+starts, and one with its outcome after. It never pushes `main` and
+rebases no lane itself.
 
-What it must do around each force-push, as `window()` and its
-preflight do:
+Only the coordinator runs it, and that is a rule, not a lock. What
+guards the ruleset is the admin scope of the `gh` token, and every
+local agent on this Mac shares that token.
 
-- refuse unless the live ruleset covers exactly `next`, `staging` and
-  `main`, with its no force-push and no deletion rules, and unless no
-  saved copy is left from an earlier run;
-- save its copy without overwriting one, in the git common directory
-  under hotfix's own filename (`nff-hotfix-ruleset-25361439.json`),
-  so a later `bin/nff hotfix` refuses while the file is there;
-- restore the ruleset on exit and on INT, TERM and HUP;
-- read the whole ruleset back, every guarded field, and delete the
-  saved copy only once it matches.
-
-Only the coordinator runs it.
+Some failures surface only at the next run of this command or of
+`bin/nff hotfix`: a `kill -9`, a hung `gh` call or push, or a laptop
+that sleeps inside a window leaves the ruleset narrowed and the saved
+copy in place until the next run refuses on it. That, with two older
+weaknesses, is #1049 (Release tools: check gate by app and latest
+run, hotfix's spare branch, window timeouts). (2026-12-15: this
+section said the command was not built and listed what it must do.)
 
 ## A bad dependency: two cases
 

@@ -54,6 +54,10 @@ import {
   USAGE as HOTFIX_USAGE, flagRefusal as hotfixFlagRefusal, hotfixCommand,
 } from "./hotfix.mjs";
 import { USAGE as PROMOTE_USAGE, promoteCommand } from "./promote.mjs";
+import {
+  USAGE as REBASE_STAGING_USAGE, flagRefusal as rebaseStagingFlagRefusal,
+  rebaseStagingCommand,
+} from "./rebase-staging.mjs";
 import { USAGE as REDEPLOY_USAGE, redeploy } from "./redeploy.mjs";
 import { USAGE as SUPPLY_USAGE, supplyCommand } from "./supply/waive.mjs";
 
@@ -546,6 +550,7 @@ ${GATE_USAGE}
 ${SUPPLY_USAGE}
 ${PROMOTE_USAGE}
 ${HOTFIX_USAGE}
+${REBASE_STAGING_USAGE}
 ${E2E_USAGE}
 ${REDEPLOY_USAGE}
   bin/nff health                     what /api/health would answer
@@ -1365,6 +1370,15 @@ const run = async () => {
     if (refusal) throw refusal;
 
     return hotfixCommand(action, rest, { flags, out });
+  }
+  if (group === "rebase-staging") {
+    // Before anything is read, as hotfix: a typo of --dry-run never runs.
+    const refusal = rebaseStagingFlagRefusal(flags);
+
+    if (refusal) throw refusal;
+
+    return rebaseStagingCommand([action, ...rest].filter(Boolean),
+      { flags, out });
   }
   if (group === "e2e") {
     process.exitCode = await e2eCommand(words.slice(1), { flags, out });

@@ -394,9 +394,9 @@ Releases are cut on `staging` (James, 2026-11-22, on pull requests
 stay linear and no merge commit is made.
 
 1. **If `main` is ahead of `staging`,** the coordinator rebases
-   `staging` onto it, and `next` and the lanes with it, using the
-   guarded command: landings stopped, James told, no wait for his
-   okay. The commit ids change, so every check and the full e2e run
+   `staging` onto it, and `next` and the lanes with it, with
+   `bin/nff rebase-staging`: landings stopped, James told, no wait
+   for his okay. The commit ids change, so every check and the full e2e run
    come after the rebase. The window on the "no force-push or
    deletion" ruleset is never opened by hand.
 2. **`staging` is held at the release cut,** a landing boundary,
@@ -434,20 +434,19 @@ each with its pass condition, are "Releasing to `main`" in
 
 ## Not built yet
 
-The process needs three things the tools lack (2026-11-22; 2026-12-15:
-this listed a fourth, promote moving `main` to a release branch,
-which #902 built). Where a release reaches one, it stops and the
-coordinator tells James: no by-hand command stands in for a missing
-tool. The one move by hand is by design: step 2 of the runbook
+The process needs two things the tools lack (2026-11-22; 2026-12-15:
+this listed two more, promote moving `main` to a release branch,
+which #902 built, and the rebase of `staging` onto a `main` that got
+ahead, which `bin/nff rebase-staging` now does). Where a release
+reaches one, it stops and the coordinator tells James: no by-hand
+command stands in for a missing tool. The one move by hand is by
+design: step 2 of the runbook
 pushes `staging` to a cut below `next`'s head. It is bounded: the
 rulesets still force a fast-forward and the three required checks,
 the pre-push hook runs, the check lookup before it reads checks as
 `promote` does, and `staging` is not production (entry 1 of "Where
 the current flow conflicts").
 
-- **The guarded rebase** of `staging`, `next` and the lanes onto a
-  `main` that got ahead: #890 (A guarded command to rebase staging
-  onto main inside the ruleset window).
 - **Version tags:** #903 (Tag every release with a CalVer version).
 - **The generated runbook:** the release steps declared once in the
   promote script, the runbook written from them, and CI failing when
@@ -505,8 +504,11 @@ described the merge release).
    cannot serve when `main` is ahead. The rebase needs the same
    narrowing twice, because the "required checks" ruleset lets
    `staging` take only a commit whose checks passed on a push to
-   `next`. #890 builds the command, and what it must do is in "When
-   `main` is ahead of `staging`" in `docs/rollback.md`.
+   `next`. `bin/nff rebase-staging` reuses that window, once per run
+   over two runs, as "When `main` is ahead of `staging`" in
+   `docs/rollback.md` sets out (2026-12-15: this said #890, A guarded
+   command to rebase staging onto main inside the ruleset window,
+   would build it).
 6. **A force-pushed `staging` breaks bare promote's approval
    dating.** Bare `bin/nff promote main` dates the `LGTM` against
    `push` activity on `staging` (`PUSH_TYPES`), and GitHub records a

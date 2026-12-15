@@ -166,16 +166,16 @@ export const realDeps = {
   signals: realSignals,
 };
 
-const short = (sha) => printable(String(sha).slice(0, 7));
+export const short = (sha) => printable(String(sha).slice(0, 7));
 // "a", "a and b", "a, b and c".
 export const listed = (names) => (names.length > 1
   ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0] ?? "");
 
 // What a failed git command said, fit for the terminal.
-const said = (error) => printable(String(error?.stderr || error?.message
+export const said = (error) => printable(String(error?.stderr || error?.message
   || error).trim().split("\n").filter(Boolean).at(-1) ?? "");
 
-const tryGit = async (git, args) => {
+export const tryGit = async (git, args) => {
   try {
     return await git(args);
   } catch {
@@ -183,7 +183,7 @@ const tryGit = async (git, args) => {
   }
 };
 
-const isAncestor = async (git, a, b) =>
+export const isAncestor = async (git, a, b) =>
   (await tryGit(git, ["merge-base", "--is-ancestor", a, b])) !== undefined;
 
 // The branches on origin, by name, from the remote-tracking refs a fetch
@@ -196,13 +196,14 @@ const originHeads = async (git) => Object.fromEntries((await git([
   return [ref.replace(/^refs\/remotes\/origin\//, ""), sha];
 }).filter(([name]) => name !== "HEAD"));
 
-const fetchHeads = async (git) => {
+export const fetchHeads = async (git) => {
   await git(["fetch", "--prune", "--quiet", "origin"]);
 
   return originHeads(git);
 };
 
-const dirty = async (git) => (await git(["status", "--porcelain"])) !== "";
+export const dirty = async (git) =>
+  (await git(["status", "--porcelain"])) !== "";
 
 const subjectOf = async (git, sha) =>
   printable(await git(["log", "-1", "--format=%s", sha]));
@@ -295,7 +296,7 @@ const tryApi = async (api, path) => {
 // run stopped inside the window, and the live ruleset whole. Refuses
 // before anything is pushed, written or rebuilt, and never restores by
 // itself. -> the saved copy's path.
-const preflight = async ({ git, api }) => {
+export const preflight = async ({ git, api }) => {
   const file = await leftoverPath(git);
   const left = existsSync(file);
   const live = left
@@ -375,9 +376,10 @@ const restoreSaved = async ({ api, sleep }, body, file) => {
 // Throws only before it narrows anything (the ruleset not whole, the
 // file already there). A signal before the push starts stops it from
 // starting; one after cannot, so its message says the push may have
-// gone through. `action` names the command, for that message.
+// gone through. `command` names the command after bin/nff ("hotfix
+// start", "rebase-staging"), for that message.
 // -> { pushError, rulesetError }.
-const window = async (deps, file, push, action) => {
+export const window = async (deps, file, push, command) => {
   const { api, signals, out } = deps;
   const saved = await api(RULESET_PATH);
   const why = notWhole(saved);
@@ -413,7 +415,7 @@ const window = async (deps, file, push, action) => {
           : "before the push, so nothing was force-pushed"}. ${error
           ? printable(error.message)
           : `Ruleset ${RULESET} is restored and read back.`} Run bin/nff `
-          + `hotfix ${action} --dry-run to see where things stand.`);
+          + `${command} --dry-run to see where things stand.`);
       }).finally(() => signals.exit(code));
     };
 
@@ -447,7 +449,7 @@ const window = async (deps, file, push, action) => {
   return { pushError, rulesetError };
 };
 
-const raise = ({ pushError, rulesetError }) => {
+export const raise = ({ pushError, rulesetError }) => {
   if (rulesetError) {
     if (pushError) {
       rulesetError.message += ` The push failed too: ${said(pushError)}`;
@@ -469,7 +471,7 @@ const forcePush = (git, was, to) => git(["push", "--atomic",
 
 // The lanes holding a commit of the old `next` (`oldNext`) that `main`
 // lacked at start (`oldMain`), sorted.
-const lanesToRebase = async (git, heads, oldNext, oldMain) => {
+export const lanesToRebase = async (git, heads, oldNext, oldMain) => {
   const lanes = [];
 
   for (const name of Object.keys(heads).filter((n) => n.startsWith("lane/"))
@@ -646,7 +648,7 @@ const start = async ({ dryRun, yes, out, file }, deps) => {
   try {
     result = await window(deps, file,
       () => forcePush(git, { next, staging }, { next: main, staging: main }),
-      "start");
+      "hotfix start");
   } catch (error) {
     // The window refused before it narrowed anything: nothing moved.
     await dropPlaceholders(deps, { next, staging });
@@ -705,8 +707,9 @@ const rebaseState = async (git) => {
 
 // A rebase that may stop. Throws, naming the commit and the files, when
 // it stops on a conflict.
-const REBASE = ["-c", "core.editor=true", "-c", "rebase.updateRefs=false",
-  "-c", "rebase.autoSquash=false", "-c", "rebase.autoStash=false"];
+export const REBASE = ["-c", "core.editor=true",
+  "-c", "rebase.updateRefs=false", "-c", "rebase.autoSquash=false",
+  "-c", "rebase.autoStash=false"];
 
 const stopped = async (git) => {
   const sha = await tryGit(git, ["rev-parse", "--verify", "-q",
@@ -731,7 +734,7 @@ const rebase = async (git, args) => {
   }
 };
 
-const REBASE_FLAGS = ["--no-rebase-merges", "--empty=drop", "--quiet"];
+export const REBASE_FLAGS = ["--no-rebase-merges", "--empty=drop", "--quiet"];
 
 // The paths whose tree entries (mode and content, or absent) differ
 // between two commits. Plumbing, so no diff setting of the checkout
@@ -1217,7 +1220,7 @@ const finishFirst = async ({ dryRun, out, file }, deps, heads) => {
   } else {
     result = await window(deps, file, () => git(["push", "--atomic",
       `--force-with-lease=refs/heads/next:${main}`, "origin",
-      `${rs}:refs/heads/next`, keep]), "finish");
+      `${rs}:refs/heads/next`, keep]), "hotfix finish");
   }
 
   if (!result.pushError) {
@@ -1242,7 +1245,7 @@ const finishFirst = async ({ dryRun, out, file }, deps, heads) => {
 };
 
 // The check runs of a commit, every page.
-const checkRuns = async (api, sha) => {
+export const checkRuns = async (api, sha) => {
   const runs = [];
 
   for (let page = 1; page <= 20; page += 1) {
