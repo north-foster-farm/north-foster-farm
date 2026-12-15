@@ -20,7 +20,9 @@
 // two that origin took is finished by the next run, never undone, and
 // a record origin holds nothing of is removed (rebase-staging/
 // finish.mjs), as is one whose rebase origin has since built on. A
-// record whose run one is still under way is left alone (#1049). It
+// record whose run one is still under way is left alone (#1049). A run
+// one whose push timed out keeps its record, marked, and the next run
+// carries on from that push if it landed, or makes it again (#1056). It
 // never pushes `main` and rebases no lane, but names
 // the lanes that must rebase. Each push is logged before it is sent
 // and after (rebase-staging/push.mjs).
@@ -28,11 +30,12 @@
 import { printable } from "./e2e/dispatch.mjs";
 import {
   dirty, fetchHeads, isAncestor, listed, preflight, realDeps, short,
+  windowTimeout,
 } from "./hotfix.mjs";
 import { shipNow } from "./promote-release.mjs";
 import { abortRun } from "./rebase-staging/abort.mjs";
 import {
-  KEPT, NAME, phaseOf, readRecord, recordPath, refuseInUse,
+  KEPT, NAME, dropRecord, phaseOf, readRecord, recordPath, refuseInUse,
 } from "./rebase-staging/common.mjs";
 import {
   clearedRun, finishRun, isDone, leftRun,
@@ -131,6 +134,19 @@ const RUNS = {
   second: [finishRun, abortRun],
 };
 
+// A run one whose push timed out and that origin holds nothing of: the
+// push never landed, so its record goes and this run makes it again as
+// a run one (#1056).
+const again = (o, d, heads) => {
+  d.out(`${printable(o.record)} records a first run of ${NAME} whose push `
+    + "timed out, and origin holds none of it, so this run "
+    + `${o.dryRun ? "would delete the record and make" : "deletes the record "
+      + "and makes"} that first run again.`);
+  if (!o.dryRun) dropRecord(o.record);
+
+  return fresh(o, d, heads);
+};
+
 // A record whose run one is under way is left alone, and one whose
 // rebase is done is removed (#1049).
 const route = async (o, d, heads, abort) => {
@@ -141,6 +157,9 @@ const route = async (o, d, heads, abort) => {
 
   const phase = phaseOf(record, heads);
 
+  if (phase === "none" && record.timedOut === true && !abort) {
+    return again(o, d, heads);
+  }
   if (phase === "first" && await isDone(d.git, heads, record)) {
     return clearedRun(o, d, heads, record);
   }
@@ -156,6 +175,10 @@ export const rebaseStagingCommand = async (rest, { flags = {}, out },
   if (rest.length) {
     throw new Error(`Refused: ${NAME} takes no arguments. Nothing changed.`);
   }
+
+  // A bad NFF_WINDOW_TIMEOUT_MS is refused before anything changes
+  // (#1056).
+  windowTimeout();
 
   const d = { ...REAL, ...deps, out };
   const file = await preflight(d);

@@ -8,8 +8,8 @@ import {
   fullRuns, missingChecks, promote, promoteCommand, pushedAt, specsRan,
 } from "../bin/promote.mjs";
 import {
-  ACTIONS, E2E, MADE, OLD, PASSED_RUN, PUSHED, SHA, e2eRuns, pushOf, pushes,
-  without, world,
+  E2E, MADE, OLD, PASSED_RUN, PUSHED, SHA, checkOf, ciAnswer, e2eRuns, pushOf,
+  pushes, without, world,
 } from "./promote-world.mjs";
 
 describe("bin/nff promote", () => {
@@ -103,7 +103,8 @@ describe("bin/nff promote", () => {
       { name: "codeql", status: "completed", conclusion: "success" },
       { name: "build", status: "completed", conclusion: "success" },
       { name: "record-shape", status: "completed", conclusion: "success" },
-    ].map((r) => ({ ...r, app: ACTIONS })), "staging"),
+    ].map((r) => ({ ...checkOf(r.name), ...r })),
+    "staging"),
     ["lint-and-test", "supply-chain"]);
   });
 
@@ -190,14 +191,15 @@ describe("promoting main", () => {
     });
 
   // The world, with the Actions API answering paths that hold `part`
-  // through `reply`.
+  // through `reply`, but for the check gate's own reads of CI's runs
+  // and jobs (#1056).
   const actions = (part, reply) => {
     const w = world({
       heads, pulls: pr(), timeline: label("2026-10-18T11:00:00Z"),
     });
     const { api } = w.deps;
 
-    w.deps.api = (path, opts) => (path.includes(part)
+    w.deps.api = (path, opts) => (path.includes(part) && !ciAnswer(path)
       ? reply()
       : api(path, opts));
 

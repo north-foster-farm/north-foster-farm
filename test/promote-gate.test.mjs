@@ -20,26 +20,16 @@
 // answer from it (DERIVED, not recorded). Runs added after the
 // recording come an hour and more after it, put last in the list, or
 // first, as GitHub lists newest first, so the gate cannot go by where a
-// run sits.
+// run sits. Each is the check run of a job a rerun added to its
+// workflow run (gate-world.mjs, rerun; #1056).
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { promote } from "../bin/promote.mjs";
+import { head, ok, refs, refused } from "./hotfix-world.mjs";
 import {
-  CHECKS_PATH, GREEN, PLAIN, head, ok, refs, refused,
-} from "./hotfix-world.mjs";
-import { pushes, world } from "./promote-world.mjs";
-import { go, mainMoved } from "./rebase-staging-world.mjs";
-
-const RECORDED = GREEN.check_runs;
-const ACTIONS = "github-actions";
-const fromActions = (r, name) => r.name === name && r.app.slug === ACTIONS;
-
-// The newest green Actions run of `name` in the recording.
-const lastGreen = (runs, name) => runs
-  .filter((r) => fromActions(r, name) && r.conclusion === "success")
-  .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0];
+  afterRunOne, fromActions, lastGreen, promoteOn, rerun, secondRunOn,
+} from "./gate-world.mjs";
 
 // Every Actions run of `name` gone, and one of that name by another app
 // that passed.
@@ -59,7 +49,7 @@ const hour = (h, m = 0) => `2026-11-18T${h}:${String(m).padStart(2, "0")}:00Z`;
 // to a copy of that success. With `first`, they lead the list, newest
 // first.
 const followedBy = (name, changes, { first = false } = {}) => (runs) => {
-  const added = changes.map((change, i) => ({
+  const added = changes.map((change, i) => rerun({
     ...lastGreen(runs, name), id: 999_000_000_010 + i,
     started_at: hour(12 + i), completed_at: hour(12 + i, 5), ...change,
   }));
@@ -94,49 +84,6 @@ const CASES = [
     followedBy("codeql", [FAILED, PASSED]), true],
   ["every run skipped", "build", allSkipped("build"), false],
 ];
-
-// Promote staging on the recording as `derive` changes it.
-const promoteOn = async (derive) => {
-  const w = world({ runs: derive(structuredClone(RECORDED)) });
-  let error;
-
-  try {
-    await promote("staging", { out: w.out }, w.deps);
-  } catch (e) {
-    error = e;
-  }
-
-  return { error, pushed: pushes(w.calls) };
-};
-
-// Run two of rebase-staging, the commit staging would take answered by
-// the recording as `derive` changes it.
-const secondRunOn = async (t, derive) => {
-  const { api } = t.deps;
-  const deps = {
-    ...t.deps,
-    api: async (path, options) => {
-      const answer = structuredClone(await api(path, options));
-
-      if (!CHECKS_PATH.test(path)) return answer;
-
-      const runs = derive(answer.check_runs);
-
-      return { ...answer, total_count: runs.length, check_runs: runs };
-    },
-  };
-
-  return go(t, {}, { deps });
-};
-
-// A world where rebase-staging's first run is done.
-const afterRunOne = async () => {
-  const t = await mainMoved(PLAIN);
-
-  ok(await go(t), "rebase-staging's first run");
-
-  return t;
-};
 
 describe("the check gate (#1049)", () => {
   it("1. Promote counts a required check only from GitHub Actions, and "

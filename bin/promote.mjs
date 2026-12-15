@@ -74,16 +74,16 @@ import {
   Refusal, closeRelease, heldOnStaging, linearRelease, logMove,
   releaseApproval, sendMove, shipNow,
 } from "./promote-release.mjs";
+import { REPO, countedRuns, notGreen } from "./required-checks.mjs";
 import {
   EXEMPTIONS, exemptionProblems, judgedRun, stagingExemption,
 } from "./staging-exempt.mjs";
 import { log } from "../netlify/functions/lib/log.mjs";
 
-export { EXEMPTIONS, exemptionProblems };
+export { EXEMPTIONS, REPO, exemptionProblems };
 
 const run = promisify(execFile);
 
-export const REPO = "north-foster-farm/north-foster-farm";
 export const FROM = { staging: "next", main: "staging" };
 
 // The checks a promoted commit must have passed, per branch, as the
@@ -230,39 +230,10 @@ export const pushedAt = (activity, sha, types = PUSH_TYPES) => activity
   .filter((a) => types.includes(a.activity_type) && a.after === sha)
   .map((a) => a.timestamp).sort().at(-1);
 
-// The only app whose check runs count (#1049): another app may make a
-// run of the same name.
-export const ACTIONS_APP = "github-actions";
-
-// When a run ended, or began if it has not ended. -> ms, or 0.
-const runTime = (r) => Date.parse(r.completed_at ?? r.started_at ?? "") || 0;
-
-// The run that decides check `name` on a commit (#1049): the latest of
-// its GitHub Actions runs, a skipped run set aside while any other run
-// of it exists. -> the run, or undefined when there is none, or every
-// run was skipped.
-export const decidingRun = (runs, name) => {
-  const mine = runs
-    .filter((r) => r.name === name && r.app?.slug === ACTIONS_APP);
-  const counted = mine.filter((r) => r.conclusion !== "skipped");
-
-  return counted.sort((a, b) => runTime(b) - runTime(a)
-    || Number(b.id ?? 0) - Number(a.id ?? 0))[0];
-};
-
-export const isGreen = (r) => r?.status === "completed"
-  && r.conclusion === "success";
-
-// The names of the checks whose deciding run finished green on a
-// commit.
-export const passedChecks = (runs) => new Set([...new Set(runs
-  .map((r) => r.name))].filter((name) => isGreen(decidingRun(runs, name))));
-
-export const missingChecks = (runs, target) => {
-  const passed = passedChecks(runs);
-
-  return REQUIRED_CHECKS[target].filter((name) => !passed.has(name));
-};
+// The checks `target` requires that are not green in `runs`, the
+// counted check runs of a commit (bin/required-checks.mjs, #1056).
+export const missingChecks = (runs, target) => notGreen(runs,
+  REQUIRED_CHECKS[target]);
 
 // The finished green runs of the full staging suite whose head is
 // exactly `sha`, newest first. `runs` are the workflow's runs.
@@ -656,9 +627,8 @@ export const promote = async (
       + `${hint} Nothing is pushed.`);
   }
 
-  const { check_runs: runs } = await api(
-    `repos/${REPO}/commits/${sha}/check-runs?per_page=100`);
-  const missing = missingChecks(runs, target);
+  const missing = missingChecks(
+    await countedRuns(api, sha, REQUIRED_CHECKS[target]), target);
   const refuseMissing = (names) => {
     if (names.length) {
       throw new Refusal(`Refused: ${sha} has no green ${names.join(", ")}.`);

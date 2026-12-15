@@ -636,7 +636,11 @@ prints the plan and changes nothing.
    refuses too, pushing nothing and naming both commits, unless
    `hotfix/rebuilt` on origin is exactly the commit that file holds,
    so a commit added to the branch since rides nowhere; on a machine
-   without the file it refuses as well (2026-12-15, #1049). It then
+   without the file it refuses as well (2026-12-15, #1049). Each of
+   those two refusals names its steps in "When a release tool needs a
+   person" in `docs/rollback.md` (2026-12-15, #1056). A check counts
+   only from the CI workflow's own run for the commit, by promote's
+   gate ("Fast-forward only" in `docs/security.md`). It then
    deletes the `hotfix/*` branches and the file and names the lanes
    that must rebase. So `staging` takes only what a push to `next`
    proved.
@@ -653,11 +657,16 @@ push keeps the push from starting; one during it cannot, so the
 message says the push may have gone through and to run the command
 with `--dry-run` to see where things stand. Each `gh` call and
 `git push` inside the window gives up after `NFF_WINDOW_TIMEOUT_MS`
-milliseconds, five minutes when unset, read as the window opens: the
+milliseconds, five minutes when unset: the
 hung process is killed, the ruleset restored, and the command exits
 with a refusal that says the call timed out and the ruleset is
 restored (2026-12-15, #1049). A push that timed out may still have
-reached origin, so `--dry-run` comes next. The file goes once
+reached origin, so `--dry-run` comes next. A value that is not a
+whole number from 1 to 2147483647 is refused before anything changes,
+a read of the ruleset that times out says it was never changed, and
+a narrowing that times out says nothing was pushed (2026-12-15,
+#1056: this said the value was read as the window opens). The file
+goes once
 the read-back matches. A read-back that differs is an error naming
 the ruleset, and the file stays. The second `finish` only
 fast-forwards and opens no window. Neither the "linear history"

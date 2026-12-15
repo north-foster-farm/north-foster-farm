@@ -8,11 +8,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { REQUIRED_CHECKS, promote } from "../bin/promote.mjs";
+import { promote } from "../bin/promote.mjs";
 import {
   Refusal, closeRelease, heldOnStaging, linearRelease, logMove,
 } from "../bin/promote-release.mjs";
 import { flush } from "../netlify/functions/lib/log.mjs";
+import { ciAnswer, without } from "./promote-world.mjs";
 
 const RELEASE = "release/spring";
 const HEAD = "a1".repeat(20);
@@ -165,11 +166,8 @@ describe("bin/promote-release.mjs", () => {
 // local one at OTHER: what is promoted and deleted is origin's.
 const E2E = JSON.parse(readFileSync(
   new URL("fixtures/github/e2e-staging-runs.json", import.meta.url), "utf8"));
-const GREEN = [...new Set(Object.values(REQUIRED_CHECKS).flat())]
-  .map((name) => ({
-    name, status: "completed", conclusion: "success",
-    app: { slug: "github-actions" },
-  }));
+// Every required check green, from its workflow's own run (#1056).
+const GREEN = without();
 
 const githubAt = (head) => [
   [/check-runs/, () => ({ "check_runs": GREEN })],
@@ -208,6 +206,9 @@ const promoteFromOrigin = async ({ ship, onDelete = () => {} } = {}) => {
   };
   const routes = githubAt(HEAD);
   const api = async (path) => {
+    const ci = ciAnswer(path);
+
+    if (ci) return ci;
     for (const [pattern, answer] of routes) {
       const m = path.match(pattern);
 

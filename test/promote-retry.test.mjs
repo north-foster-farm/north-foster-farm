@@ -121,6 +121,7 @@ import { describe, it } from "node:test";
 import { promote } from "../bin/promote.mjs";
 import { shipLog } from "../bin/ship-log.mjs";
 import { flush } from "../netlify/functions/lib/log.mjs";
+import { ciAnswer } from "./promote-world.mjs";
 
 const REPO = "north-foster-farm/north-foster-farm";
 const DIR = new URL("fixtures/github/", import.meta.url);
@@ -208,6 +209,9 @@ const world = (staging, {
     const logOf = path.match(/\/actions\/jobs\/(\d+)\/logs/);
 
     if (logOf && staging.logs[logOf[1]]) return text(staging.logs[logOf[1]]);
+    const ci = ciAnswer(path);
+
+    if (ci) return ci;
     if (path.includes("/check-runs")) return clone(CHECKS);
     if (path.includes("/activity?")) return clone(EXEMPT.activity);
     if (path.includes("/milestones")) return clone(ISSUES.milestones);

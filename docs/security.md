@@ -330,13 +330,25 @@ check belongs to its SHA. So:
   agreed ruleset for that branch requires (`REQUIRED_CHECKS` in
   `bin/promote.mjs`): `lint-and-test`, `supply-chain`, `codeql` and
   `build`, plus `record-shape` for `staging` and `release-audit` for
-  `main`. A check counts only from the GitHub Actions app, and only
-  its latest run on the commit, by its end time, decides: a run of
-  the same name by another app, or an older success under a later
-  failure, does not pass. A skipped run is set aside while another
-  run of the check exists (2026-12-15, #1049; `decidingRun` in
-  `bin/promote.mjs`, which `rebase-staging` and `hotfix finish`
-  share). For `main` it also requires the commit to be the head of an
+  `main`. A check counts only from the CI workflow's own run for the
+  commit: a check run counts when its id is the id of a job of a
+  workflow run for that commit whose file defines the check
+  (`WORKFLOW_OF` in `bin/required-checks.mjs`: `ci.yml`, `codeql.yml`
+  and `release-audit.yml`), so a check run that another workflow's
+  token made, under a required check's name and from the GitHub
+  Actions app, counts neither as a pass nor as a failure. Among the
+  runs that count the highest id decides, since a rerun of a job is a
+  new job in the same run, whatever dates any run carries. A skipped
+  run is set aside while another counts. Every page of the commit's
+  check runs, workflow runs and jobs is read. The gate still trusts
+  two things: the workflow files at the commit being promoted, which
+  any change that lands on `next` can edit and which say what each job
+  runs, and GitHub's own run and job ids, which no token can set
+  (2026-12-15, #1056; this said a check counted from the GitHub
+  Actions app by its latest end time, #1049, which any workflow's
+  token could forge). `bin/required-checks.mjs` is the one gate
+  `promote`, `rebase-staging` and `hotfix finish` share. For `main` it
+  also requires the commit to be the head of an
   open staging-to-main pull request from this repository's `staging`,
   with an `LGTM` label put on after the push that brought the commit
   to `staging` (from the repository's activity, not the commit date,

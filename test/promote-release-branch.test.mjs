@@ -63,6 +63,7 @@ import { describe, it } from "node:test";
 import { promoteCommand } from "../bin/promote.mjs";
 import { shipLog } from "../bin/ship-log.mjs";
 import { flush } from "../netlify/functions/lib/log.mjs";
+import { ciAnswer } from "./promote-world.mjs";
 
 const REPO = "north-foster-farm/north-foster-farm";
 const BRANCH = "release/launch";
@@ -232,6 +233,9 @@ const refAnswer = (w, path) => {
 };
 
 const GETS = [
+  // The commit's CI workflow runs and their jobs, which the gate reads
+  // (#1056).
+  [(p) => ciAnswer(p) !== undefined, (p) => ciAnswer(p)],
   [(p) => p === "graphql", () => clone(EDITS.unedited)],
   [(p) => p.includes("/actions/workflows/e2e-staging.yml/runs"),
     (p, w) => runsAnswer(w.suite.runs, p)],

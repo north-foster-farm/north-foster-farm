@@ -53,7 +53,7 @@ import { createInterface } from "node:readline/promises";
 import { promisify } from "node:util";
 
 import { ghApi, printable } from "./e2e/dispatch.mjs";
-import { REPO, decidingRun, isGreen } from "./promote.mjs";
+import { REPO, countedRuns, notGreen } from "./required-checks.mjs";
 
 const execute = promisify(execFile);
 
@@ -64,7 +64,6 @@ export const PLACEHOLDER = { next: "hotfix/next", staging: "hotfix/staging" };
 export const REBUILT = "hotfix/rebuilt";
 // The checks ruleset 25361919 requires before `staging` takes a commit.
 export const REQUIRED = ["lint-and-test", "supply-chain", "codeql"];
-export const checksPath = (sha) => `repos/${REPO}/commits/${sha}/check-runs`;
 
 // The local branches `finish` rebuilds on, and the setting that
 // remembers where the checkout was before it began.
@@ -182,6 +181,11 @@ export const listed = (names) => (names.length > 1
 // What a failed git command said, fit for the terminal.
 export const said = (error) => printable(String(error?.stderr || error?.message
   || error).trim().split("\n").filter(Boolean).at(-1) ?? "");
+
+// Where a refusal that needs a person points for the steps: a section
+// of docs/rollback.md, by its title (#1056).
+export const stepsIn = (title) => `The steps are in "${title}" in `
+  + "docs/rollback.md.";
 
 export const tryGit = async (git, args) => {
   try {
@@ -378,7 +382,12 @@ const restoreSaved = async ({ api, sleep }, body, file) => {
     + `${printable(file)}. ${howToRestore(file)}`);
 };
 
-// NFF_WINDOW_TIMEOUT_MS, read when a window opens. -> milliseconds.
+// The longest wait a timer holds (2^31 - 1 ms): Node fires a longer one
+// at once (#1056).
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+// NFF_WINDOW_TIMEOUT_MS, read before a command changes anything and
+// again when a window opens. -> milliseconds.
 export const windowTimeout = (env = process.env) => {
   const raw = env[TIMEOUT_VAR];
 
@@ -386,9 +395,10 @@ export const windowTimeout = (env = process.env) => {
 
   const ms = Number(raw);
 
-  if (!Number.isSafeInteger(ms) || ms <= 0) {
+  if (!Number.isSafeInteger(ms) || ms <= 0 || ms > MAX_TIMEOUT_MS) {
     throw new Error(`Refused: ${TIMEOUT_VAR} is ${printable(raw)}, not a `
-      + "whole number of milliseconds above 0. Nothing is pushed.");
+      + `whole number of milliseconds from 1 to ${MAX_TIMEOUT_MS}. Nothing `
+      + "is pushed.");
   }
 
   return ms;
@@ -428,6 +438,18 @@ const timedDeps = (deps) => {
   };
 };
 
+// The ruleset as the window finds it, the copy it saves. A read that
+// fails or times out is refused: nothing was written yet (#1056).
+const readSaved = async (api) => {
+  try {
+    return await api(RULESET_PATH);
+  } catch (error) {
+    throw new Error(`Refused: reading ruleset ${RULESET} to save it failed `
+      + `(${said(error)}), so the window never opened and the ruleset was `
+      + "never changed. Nothing is pushed: run it again.", { cause: error });
+  }
+};
+
 // The force-push window. `push(timed)` runs while ruleset 25361439
 // covers `main` alone; the saved copy is written to `file` first, goes
 // back after the push whatever happens, on a signal too, and is read
@@ -437,12 +459,13 @@ const timedDeps = (deps) => {
 // ruleset not whole, the file already there). A signal before the push
 // starts stops it from starting; one after cannot, so its message says
 // the push may have gone through. `command` names the command after
-// bin/nff ("hotfix start", "rebase-staging"), for that message.
-// -> { pushError, rulesetError }.
+// bin/nff ("hotfix start", "rebase-staging"), for that message. A
+// failure before the push begins, the narrowing's included, is marked
+// `beforePush` (#1056). -> { pushError, rulesetError }.
 export const window = async (given, file, push, command) => {
   const deps = timedDeps(given);
   const { api, signals, out } = deps;
-  const saved = await api(RULESET_PATH);
+  const saved = await readSaved(api);
   const why = notWhole(saved);
 
   if (why) {
@@ -501,7 +524,7 @@ export const window = async (given, file, push, command) => {
     pushing = true;
     await push(deps);
   } catch (error) {
-    pushError = error;
+    pushError = pushing ? error : Object.assign(error, { beforePush: true });
   } finally {
     rulesetError = await restore();
     for (const [signal, handler] of handlers) signals.off(signal, handler);
@@ -510,20 +533,30 @@ export const window = async (given, file, push, command) => {
   return { pushError, rulesetError };
 };
 
-export const raise = ({ pushError, rulesetError }) => {
+// What a refusal after a push that timed out says to do: by default,
+// look before running it again. `again`, when given, names the command
+// that reads where origin stands and carries on (#1056).
+const afterTimeout = (again) => (again
+  ? `run ${again} again, which reads where origin stands and carries on `
+    + "from there"
+  : "check where origin stands before you run it again");
+
+const timedOutError = (pushError, again) => new Error(`Refused: ${
+  printable(pushError.message)} inside the window, ${pushError.beforePush
+  ? "before the push began, so nothing was pushed"
+  : "so this run stopped waiting"}. Ruleset ${RULESET} is restored and `
+  + `read back. ${pushError.beforePush ? "Run it again."
+    : `A push may have gone through all the same: ${afterTimeout(again)}.`}`,
+{ cause: pushError });
+
+export const raise = ({ pushError, rulesetError }, again) => {
   if (rulesetError) {
     if (pushError) {
       rulesetError.message += ` The push failed too: ${said(pushError)}`;
     }
     throw rulesetError;
   }
-  if (pushError?.timedOut) {
-    throw new Error(`Refused: ${printable(pushError.message)} inside the `
-      + `window, so this run stopped waiting. Ruleset ${RULESET} is `
-      + "restored and read back. A push may have gone through all the "
-      + "same: check where origin stands before you run it again.",
-    { cause: pushError });
-  }
+  if (pushError?.timedOut) throw timedOutError(pushError, again);
   if (pushError) {
     throw new Error(`The push failed and ruleset ${RULESET} is restored: ${
       said(pushError)}`, { cause: pushError });
@@ -1128,6 +1161,20 @@ const pushRebuilt = async (deps, file, { main, rs, rn }) => {
   return {};
 };
 
+// The refusal for a `hotfix/rebuilt` that moved since step 1 pushed
+// `kept` there: save what was added, put the branch back, run again
+// (#1056).
+const movedRebuilt = (file, kept, rebuilt) => new Error(`Refused: `
+  + `${REBUILT} on origin is ${short(rebuilt)}, not ${short(kept)}, the `
+  + "commit the first hotfix finish pushed there (kept in "
+  + `${printable(file)}), so it moved since. Nothing is pushed. First `
+  + `save what was added: git fetch origin && git branch hotfix-added `
+  + `${printable(rebuilt)}. Then put ${REBUILT} back at ${short(kept)}: `
+  + `git push --force-with-lease=refs/heads/${REBUILT}:${printable(rebuilt)} `
+  + `origin ${printable(kept)}:refs/heads/${REBUILT}. Then run bin/nff `
+  + "hotfix finish again, and once the hotfix is done land hotfix-added "
+  + `on next by its pull request. ${stepsIn("A hotfix/rebuilt that moved")}`);
+
 // Refused unless `hotfix/rebuilt` on origin (`rebuilt`) is the commit
 // step 1 pushed there. -> the file that keeps it.
 const refuseMovedRebuilt = async (git, rebuilt) => {
@@ -1135,19 +1182,15 @@ const refuseMovedRebuilt = async (git, rebuilt) => {
   const kept = keptRebuilt(file);
 
   if (kept === rebuilt) return file;
-  if (kept) {
-    throw new Error(`Refused: ${REBUILT} on origin is ${short(rebuilt)}, `
-      + `not ${short(kept)}, the commit the first hotfix finish pushed `
-      + `there (kept in ${printable(file)}), so it moved since. Nothing is `
-      + `pushed. Put ${REBUILT} back at ${short(kept)} and land what was `
-      + "added by its pull request once the hotfix is done, then run "
-      + "bin/nff hotfix finish again.");
-  }
+  if (kept) throw movedRebuilt(file, kept, rebuilt);
   throw new Error("Refused: this machine has no record of the commit the "
     + `first hotfix finish pushed to ${REBUILT} (${printable(file)}), so `
     + `it cannot tell whether ${REBUILT} (${short(rebuilt)}) is that `
     + "commit. Run bin/nff hotfix finish on the machine that ran the "
-    + "first; with no such machine, the branches need a person. Nothing "
+    + "first. With no such machine, the branches need a person, who "
+    + `checks ${REBUILT} against the commit the first finish named and `
+    + "writes it to that file. "
+    + `${stepsIn("A second hotfix finish without its record")} Nothing `
     + "is pushed.");
 };
 
@@ -1361,26 +1404,16 @@ const finishFirst = async ({ dryRun, out, file }, deps, heads) => {
   return undefined;
 };
 
-// The check runs of a commit, every page.
-export const checkRuns = async (api, sha) => {
-  const runs = [];
+// The check runs of a commit that count for the checks `names`, by
+// promote's gate (bin/required-checks.mjs, #1056): only the CI
+// workflow's own jobs, every page read.
+export const checkRuns = (api, sha, names = REQUIRED) => countedRuns(api,
+  sha, names);
 
-  for (let page = 1; page <= 20; page += 1) {
-    const got = await api(`${checksPath(sha)}?per_page=100&page=${page}`);
-    const list = got?.check_runs ?? [];
-
-    runs.push(...list);
-    if (list.length < 100 || runs.length >= (got?.total_count ?? 0)) break;
-  }
-
-  return runs;
-};
-
-// The required checks not green by promote's gate (#1049): the latest
-// GitHub Actions run of each decides, a skipped run set aside while any
-// other run of it exists.
-export const unproven = (runs) => REQUIRED
-  .filter((name) => !isGreen(decidingRun(runs, name)));
+// The required checks not green by promote's gate (#1049): the highest
+// id of each decides, a skipped run set aside while any other run of
+// it exists.
+export const unproven = (runs) => notGreen(runs, REQUIRED);
 
 // Whether step 2's pushes already went through, so a run again after a
 // failed delete only deletes (round 3, F). They did when `next` is
@@ -1562,6 +1595,10 @@ export const hotfixCommand = async (action, rest, { flags = {}, out },
     throw new Error(`Refused: hotfix ${printable(action)} takes no `
       + "arguments.");
   }
+
+  // A bad NFF_WINDOW_TIMEOUT_MS is refused before anything is pushed,
+  // the placeholders included (#1056).
+  windowTimeout();
 
   const d = { ...realDeps, ...deps, out };
   const file = await preflight(d);

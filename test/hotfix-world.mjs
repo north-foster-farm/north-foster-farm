@@ -18,6 +18,7 @@ import { after } from "node:test";
 import { promisify } from "node:util";
 
 import { hotfixCommand } from "../bin/hotfix.mjs";
+import { WORKFLOWS, ciAnswer, paged } from "./promote-world.mjs";
 
 export const exec = promisify(execFile);
 
@@ -30,6 +31,8 @@ export const CHECKS_PATH = new RegExp("^/?repos/north-foster-farm/"
   + "north-foster-farm/commits/([0-9a-f]{40})/check-runs(?:\\?(.*))?$");
 export const GREEN = fixture("check-runs-green").response;
 export const NONE = fixture("check-runs-none").response;
+export const WORKFLOWS_PATH = new RegExp("^/?repos/north-foster-farm/"
+  + "north-foster-farm/actions/runs(?:/\\d+/jobs)?(?:\\?|$)");
 export const REQUIRED = ["lint-and-test", "supply-chain", "codeql"];
 
 export const ZERO = "0".repeat(40);
@@ -233,23 +236,29 @@ export const world = async ({ base = {}, shape } = {}) => {
 // the ruleset as a test derived it. The check runs of a commit are
 // the green recording, with its head_sha, once origin took the commit
 // as a head (less the codeql runs when CI is "partial"), and the empty
-// recording otherwise; both paged as GitHub pages them. Any other call
-// was never recorded.
-const checkRuns = (sha, query, { ci, heads }) => {
-  const params = new URLSearchParams(query ?? "");
-  const size = Number(params.get("per_page") ?? 30);
-  const page = Number(params.get("page") ?? 1);
-  let all = [];
+// recording otherwise; both paged as GitHub pages them. Its workflow
+// runs (actions/runs?head_sha=) are WORKFLOWS on the same terms, less
+// CodeQL's when CI is "partial", and their jobs the recorded ones
+// (#1056). Any other call was never recorded.
+const ran = (sha, { ci, heads }) => heads().has(sha) && ci() !== "none";
 
-  if (heads().has(sha) && ci() !== "none") {
-    all = GREEN.check_runs.map((run) => ({ ...run, head_sha: sha }))
-      .filter((run) => ci() !== "partial" || run.name !== "codeql");
-  }
+const checkRuns = (sha, query, commits) => {
+  const all = ran(sha, commits) ? GREEN.check_runs
+    .map((run) => ({ ...run, head_sha: sha }))
+    .filter((run) => commits.ci() !== "partial" || run.name !== "codeql")
+    : [];
 
-  return {
-    ...structuredClone(NONE), total_count: all.length,
-    check_runs: structuredClone(all.slice((page - 1) * size, page * size)),
-  };
+  return { ...structuredClone(NONE), ...paged(all, query, "check_runs") };
+};
+
+const workflowRuns = (path, commits) => {
+  const sha = new URL(path, "https://x/").searchParams.get("head_sha");
+  const workflows = ran(sha, commits) ? WORKFLOWS.workflow_runs
+    .filter((run) => commits.ci() !== "partial"
+      || !run.path.endsWith("/codeql.yml"))
+    : [];
+
+  return ciAnswer(path, { workflows });
 };
 
 const github = (events, commits) => {
@@ -264,6 +273,13 @@ const github = (events, commits) => {
       events.push({ kind: "checks", sha: checks[1] });
 
       return checkRuns(checks[1], checks[2], commits);
+    }
+
+    if (WORKFLOWS_PATH.test(path) && method === "GET"
+      && workflowRuns(path, commits)) {
+      events.push({ kind: "workflows" });
+
+      return workflowRuns(path, commits);
     }
     if (!RULESET_PATH.test(path)) {
       throw new Error(`unrecorded ${method} ${path}`);

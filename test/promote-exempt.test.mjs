@@ -180,6 +180,7 @@ import { describe, it } from "node:test";
 import * as promoteModule from "../bin/promote.mjs";
 import { shipLog } from "../bin/ship-log.mjs";
 import { flush } from "../netlify/functions/lib/log.mjs";
+import { ciAnswer } from "./promote-world.mjs";
 
 // Not destructured in the import, so a name not yet exported fails the
 // tests that need it, not the whole file.
@@ -345,6 +346,11 @@ const world = ({
   };
   const api = async (path, { fields } = {}) => {
     if (fields) throw new Error(`no recording for a POST to ${path}`);
+    // The commit's CI workflow runs and their jobs, which the gate reads
+    // (#1056).
+    const ci = ciAnswer(path);
+
+    if (ci) return ci;
     if (path.includes("/actions/workflows/e2e-staging.yml/runs")) {
       return clone(REC.staging[staging].runs);
     }

@@ -8,8 +8,13 @@
 // deletes the other spare branches and then the record.
 
 import { printable } from "../e2e/dispatch.mjs";
-import { RULESET, isAncestor, raise, short, window } from "../hotfix.mjs";
-import { COMMAND, KEPT, LANDED, NAME, SPARES, dropRecord } from "./common.mjs";
+import {
+  RULESET, isAncestor, raise, short, stepsIn, window,
+} from "../hotfix.mjs";
+import {
+  COMMAND, KEPT, LANDED, LOST, NAME, SPARES, STAGING_MOVED, dropRecord,
+  refuseUnsound,
+} from "./common.mjs";
 import { pushing } from "./push.mjs";
 
 const noRecord = (file, heads) => {
@@ -19,7 +24,8 @@ const noRecord = (file, heads) => {
     + `no record of a first run of ${NAME} (${printable(file)}).${
       left.length ? ` Origin still has ${left.join(" and ")}: run ${COMMAND} `
         + "--abort on the machine that ran the first run, or, with no such "
-        + "machine, the branches need a person." : ""} Nothing changed.`);
+        + "machine, the branches need a person, who writes the record again "
+        + `from origin's branches. ${stepsIn(LOST)}` : ""} Nothing changed.`);
 };
 
 // Refused once origin's staging is not where the record has it.
@@ -34,8 +40,9 @@ const untouched = (heads, record) => {
     throw new Error(`Refused: origin's staging is ${heads.staging
       ? short(heads.staging) : "gone"}, not ${short(record.staging)}, where `
       + "the first run's record has it. --abort puts next back only while "
-      + "staging is untouched, so the branches need a person. Nothing "
-      + "changed.");
+      + "staging is untouched, so the branches need a person, who saves "
+      + `what moved staging and puts staging back. ${stepsIn(STAGING_MOVED)} `
+      + "Nothing changed.");
   }
 };
 
@@ -100,8 +107,11 @@ export const reportLanded = async (git, out, record, landed) => {
     LANDED}.`);
 };
 
+// The record is checked as a finishing run checks it before anything
+// is pushed from it (#1056).
 export const abortRun = async (o, deps, heads, record) => {
   if (!record) throw noRecord(o.record, heads);
+  await refuseUnsound(deps.git, o.record, record);
   untouched(heads, record);
 
   const landed = await landedOn(deps.git, heads, record);
@@ -112,7 +122,8 @@ export const abortRun = async (o, deps, heads, record) => {
     return;
   }
   raise(await window(deps, o.file,
-    pushing(deps, updatesOf(heads, record, landed)), `${NAME} --abort`));
+    pushing(deps, updatesOf(heads, record, landed)), `${NAME} --abort`),
+  `${COMMAND} --abort`);
   dropRecord(o.record);
   deps.out(`next is back at ${short(record.next)}, where the first run `
     + `found it, pushed while ruleset ${RULESET} was narrowed to main and `

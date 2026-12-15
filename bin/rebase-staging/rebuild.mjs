@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { printable } from "../e2e/dispatch.mjs";
 import {
-  REBASE, REBASE_FLAGS, listed, said, short, tryGit,
+  REBASE, REBASE_FLAGS, listed, said, short, stepsIn, tryGit,
 } from "../hotfix.mjs";
 
 const NO_HOOKS = ["-c", "core.hooksPath=/dev/null"];
@@ -85,7 +85,8 @@ const conflict = async (at, main, error) => {
   return new Error(`Refused: rebasing onto main (${short(main)}) stops on a `
     + `conflict: ${what}, in ${files.join(", ") || "files git has not named"
     }. This command resolves no conflict, so the rebase needs a person. `
-    + `Nothing is pushed. (${said(error)})`, { cause: error });
+    + `${stepsIn("A rebase that stops on a conflict")} Nothing is pushed. `
+    + `(${said(error)})`, { cause: error });
 };
 
 // A rebase in the scratch worktree (`at`). -> the rebased head.

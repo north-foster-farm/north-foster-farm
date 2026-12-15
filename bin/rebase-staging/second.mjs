@@ -8,12 +8,12 @@
 
 import { printable } from "../e2e/dispatch.mjs";
 import {
-  RULESET, checkRuns, lanesToRebase, listed, raise, short, window,
+  RULESET, checkRuns, lanesToRebase, listed, raise, short, stepsIn, window,
 } from "../hotfix.mjs";
-import { ACTIONS_APP, decidingRun, missingChecks } from "../promote.mjs";
+import { endedAs, notGreen } from "../required-checks.mjs";
 import {
-  ABORT, COMMAND, KEPT, NAME, REQUIRED, SPARES, drift, dropRecord,
-  lanesLine, refuseUnsound,
+  ABORT, COMMAND, KEPT, LOST, NAME, REQUIRED, SPARES, STAGING_MOVED, drift,
+  dropRecord, lanesLine, refuseUnsound,
 } from "./common.mjs";
 import { pushing } from "./push.mjs";
 
@@ -22,7 +22,8 @@ const noRecord = (file, heads) => new Error(`Refused: origin has ${
   + `machine has no record of the first run of ${NAME} that made them (${
     printable(file)}). Run ${COMMAND} --abort on the machine that ran it, `
   + `which puts next back, then start over with ${COMMAND}. With no such `
-  + "machine, the branches need a person. Nothing changed.");
+  + "machine, the branches need a person, who writes the record again "
+  + `from origin's branches. ${stepsIn(LOST)} Nothing changed.`);
 
 // -> run one's record, with origin exactly as it left things.
 const recorded = (file, heads, record) => {
@@ -31,35 +32,25 @@ const recorded = (file, heads, record) => {
   const off = drift(record, heads);
 
   // --abort puts next back only while staging is untouched.
-  const then = heads.staging === record.staging ? ABORT : "staging moved, "
-    + "so --abort cannot undo the first run either, and the branches need a "
-    + "person";
+  const then = heads.staging === record.staging ? `${ABORT}.`
+    : "staging moved, so --abort cannot undo the first run either, and "
+    + "the branches need a person, who saves what moved staging and puts "
+    + `staging back for --abort. ${stepsIn(STAGING_MOVED)}`;
 
   if (off.length) {
     throw new Error(`Refused: origin is not as the first run left it: ${
-      off.join("; ")}. So nothing is pushed: ${then}. Nothing changed.`);
+      off.join("; ")}. So nothing is pushed: ${then} Nothing changed.`);
   }
 
   return record;
 };
 
-// How a required check ended, by promote's gate (#1049): its deciding
-// run's conclusion, "skipped" when every GitHub Actions run of it was
-// skipped, or "" while it has not ended or not run.
-const endedAs = (runs, name) => {
-  const run = decidingRun(runs, name);
-
-  if (run) return run.status === "completed" ? String(run.conclusion) : "";
-
-  return runs.some((r) => r.name === name && r.app?.slug === ACTIONS_APP)
-    ? "skipped" : "";
-};
-
-// The required checks not yet passed on a commit: those whose deciding
-// run has ended, with how, and those still to finish or start.
+// The required checks not yet passed on a commit, by promote's gate
+// (bin/required-checks.mjs): those whose deciding run has ended, with
+// how, and those still to finish or start.
 const verdictOf = (runs) => {
   const ended = (name) => endedAs(runs, name);
-  const missing = missingChecks(runs, "staging");
+  const missing = notGreen(runs, REQUIRED);
 
   return {
     ended: missing.filter(ended).map((name) => `${name} ended ${
@@ -119,7 +110,8 @@ export const secondRun = async (o, deps, heads, given) => {
   await refuseUnsound(git, o.record, record);
 
   const lanes = await lanesToRebase(git, heads, record.next, record.main);
-  const verdict = verdictOf(await checkRuns(api, record.rebuiltStaging));
+  const verdict = verdictOf(await checkRuns(api, record.rebuiltStaging,
+    REQUIRED));
 
   if (o.dryRun) return planSecond(deps, record, { lanes, verdict });
   refuseUnproven(record.rebuiltStaging, verdict);
@@ -128,7 +120,7 @@ export const secondRun = async (o, deps, heads, given) => {
     { ref: "next", was: record.rebuiltStaging, to: record.rebuiltNext },
     { ref: KEPT.next, was: record.rebuiltNext },
     { ref: KEPT.was, was: record.next },
-  ]), NAME));
+  ]), NAME), COMMAND);
   dropRecord(o.record);
 
   return reportSecond(deps.out, record, lanes);

@@ -22,6 +22,7 @@ import { describe, it } from "node:test";
 import {
   fileFlaky, listUnchanged, namesTest, promote,
 } from "../bin/promote.mjs";
+import { ciAnswer } from "./promote-world.mjs";
 
 const REPO = "north-foster-farm/north-foster-farm";
 const DIR = new URL("fixtures/github/", import.meta.url);
@@ -96,6 +97,9 @@ const world = ({
     if (logOf && staging.logs[logOf[1]]) {
       return log(text(staging.logs[logOf[1]]));
     }
+    const ci = ciAnswer(path);
+
+    if (ci) return ci;
     if (path.includes("/check-runs")) return clone(CHECKS);
     if (path.includes("/activity?")) return clone(EXEMPT.activity);
     if (path.includes("/pulls")) {

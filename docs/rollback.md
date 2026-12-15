@@ -261,7 +261,10 @@ passed, and those run on a push to `next`.
    written whole and linked into place, never over another record, so
    it refuses while one is there. The record names the process that
    wrote it, and while that run is under way every other run leaves
-   the record alone and refuses (2026-12-15, #1049). Then, inside a
+   the record alone and refuses (2026-12-15, #1049). It names the
+   process by number, start time and command line, so a number that
+   another program has since been given reads as a run that ended
+   (2026-12-15, #1056). Then, inside a
    window on the "no force-push or
    deletion" ruleset (25361439), force-pushes `next` to the rebuilt
    `staging` and keeps the rebuilt `next` as `rebase-staging/next` and
@@ -312,7 +315,9 @@ passed, and those run on a push to `next`.
    any commits that landed on `next` since as `rebase-staging/landed`,
    lists them with the git commands that bring them back, and deletes
    the other spare branches and the record. It refuses, pushing
-   nothing, when this machine has no record, once `staging` is not
+   nothing, when this machine has no record, when the record's
+   rebuilt `next` is not built on its rebuilt `staging` or that on its
+   `main`, as step 4 refuses (2026-12-15, #1056), once `staging` is not
    where the record has it (a second run that reached origin is
    finished by step 4, never undone), when `next` is neither the
    commit the first run pushed nor built on it, and when it would
@@ -330,9 +335,12 @@ passed, and those run on a push to `next`.
    bring the landed commits back with the commands it printed:
    `git switch -c landed origin/rebase-staging/landed`, then
    `git rebase --onto origin/next <rebuilt staging>`, landed on
-   `next` as any change lands. `<rebuilt staging>` is the old one, the
-   SHA the abort printed, which the landing was built on, not the one
-   the fresh run made. Delete `rebase-staging/landed` after.
+   `next` as any change lands. `<rebuilt staging>` is the old one,
+   which the landing was built on, not the one the fresh run made:
+   the SHA the abort printed or, when the abort reported a failure,
+   the one the next run printed in its `git rebase --onto` line before
+   it deleted the record (2026-12-15, #1056: this named only the
+   abort). Delete `rebase-staging/landed` after.
 6. **Tell the lanes it names to rebase,** once step 4 has passed,
    each with `git rebase --onto origin/next <old next>`, the SHA it
    prints, then open landings on `next` again and start the release
@@ -353,12 +361,21 @@ Each `gh` call and `git push` inside a window times out after
 `NFF_WINDOW_TIMEOUT_MS` milliseconds, five minutes when unset: the
 hung process is killed, the ruleset restored and read back, and the
 command exits non-zero with a refusal that says the call timed out
-and the ruleset is restored. A push that timed out may have reached
-origin all the same, so run it again with `--dry-run` to see where
-things stand. `staging` takes the rebuilt commit by promote's gate:
-only GitHub Actions runs of a check count, and the latest of them
-decides. A record that cannot be read is refused, never trusted, with its
-file named and what to do.
+and the ruleset is restored. A read of the ruleset that times out
+before the window narrows it says the ruleset was never changed, and
+a narrowing that times out says nothing was pushed. A push that timed
+out may have reached origin all the same, so the first run keeps its
+record, marked: the next run carries on from a push that landed after
+all, and makes again one origin holds nothing of. Every other run
+keeps its record after a timeout too, and its next run reads origin
+and carries on (2026-12-15, #1056: this said to run it again with
+`--dry-run` to see where things stand). A value of
+`NFF_WINDOW_TIMEOUT_MS` that is not a whole number from 1 to
+2147483647, the most a timer holds, is refused before anything
+changes. `staging` takes the rebuilt commit by promote's gate, which
+counts a check only from the CI workflow's own run for the commit
+("Fast-forward only" in `docs/security.md`). A record that cannot be
+read is refused, never trusted, with its file named and what to do.
 Each push logs `rebase-staging.push` with the branch and its commits
 before and after: a line sent to the log store before the push
 starts, and one with its outcome after. It never pushes `main` and
@@ -376,6 +393,182 @@ was not built and listed what it must do. Later that day, #1049,
 Release tools: check gate by app and latest run, hotfix's spare
 branch, window timeouts, took a hung `gh` call or push off this
 list, since both now time out.)
+
+### When a release tool needs a person
+
+A refusal of `bin/nff rebase-staging` or `bin/nff hotfix finish` that
+needs a person names one of the sections below (2026-12-15, #1056).
+Every other refusal says in its own words what to run. In these
+steps, `f` is the rebase-staging record:
+
+```
+f="$(git rev-parse --path-format=absolute --git-common-dir)"
+f="$f/nff-rebase-staging-record.json"
+```
+
+#### A rebase-staging record held by a run that ended
+
+A run refuses while the process its record names is alive, by number,
+start time and command line. A record written before 2026-12-15
+names only the number, so any live process with that number holds
+it.
+
+1. `cat "$f"`, and note `owner.pid`.
+2. `ps -o lstart=,args= -p <pid>`. If that is a run of
+   `bin/nff rebase-staging`, wait for it to end, then run
+   `bin/nff rebase-staging --dry-run`.
+3. If it is anything else, take the owner out of the record and
+   keep the rest:
+   ```
+   node -e '
+     const fs = require("node:fs");
+     const [file] = process.argv.slice(1);
+     const r = JSON.parse(fs.readFileSync(file, "utf8"));
+     delete r.owner;
+     fs.writeFileSync(file, `${JSON.stringify(r, null, 2)}\n`);
+   ' "$f"
+   ```
+4. `bin/nff rebase-staging --dry-run`. Pass: it prints a plan, not
+   this refusal.
+
+#### A lost or unreadable rebase-staging record
+
+Run two and `--abort` trust only the record, on the machine that ran
+the first run. When that machine is gone, or the record is torn or
+not one line, write it again from origin, which holds every commit it
+named while both spare branches are there.
+
+1. Move a record that is there aside: `mv "$f" "$f.bad"`.
+2. Check that the branches are as the first run left them:
+   ```
+   git fetch origin
+   git merge-base --is-ancestor origin/main origin/next; echo $?
+   git merge-base --is-ancestor origin/next \
+     origin/rebase-staging/next; echo $?
+   git range-diff origin/staging..origin/rebase-staging/was-next \
+     origin/next..origin/rebase-staging/next
+   ```
+   Pass: both print `0`, and the range-diff pairs each commit `next`
+   had of its own with its rebuilt copy.
+3. Write the record:
+   ```
+   set -- $(git rev-parse origin/main origin/staging \
+     origin/rebase-staging/was-next origin/next \
+     origin/rebase-staging/next)
+   printf '{"main":"%s","staging":"%s","next":"%s",'\
+   '"rebuiltStaging":"%s","rebuiltNext":"%s"}\n' "$@" > "$f"
+   ```
+   When step 2 fails for `rebase-staging/next`, give `rebuiltNext`
+   the same SHA as `rebuiltStaging` (`origin/next`), so that only
+   `--abort` can use the record: it puts `next` back and deletes the
+   spare branches.
+4. `bin/nff rebase-staging --dry-run` (or `--abort --dry-run`), then
+   go on at step 4 or 5 above. Pass: the plan names the SHAs written.
+
+#### Staging moved during a rebase
+
+The first run left `staging` where it found it, and something moved
+it since. Neither the second run nor `--abort` moves a `staging` it
+did not find, so `staging` goes back by hand. That push needs the "no
+force-push or deletion" ruleset (25361439) off, which only James does,
+as when CI is down ("Fast-forward only" in `docs/security.md`).
+
+1. See what moved it: `git fetch origin`, then
+   `git log --oneline <staging>..origin/staging`, where `<staging>`
+   is the record's `staging` (`cat "$f"`).
+2. Save it: `git branch staging-moved origin/staging`.
+3. James turns ruleset 25361439 off (Settings, Rules, Rulesets),
+   pushes
+   `git push --force-with-lease=refs/heads/staging:$(git rev-parse
+   staging-moved) origin <staging>:refs/heads/staging`, turns it on
+   again and writes it up in `incidents/`.
+4. `bin/nff rebase-staging --abort`, which now finds `staging` where
+   the record has it and puts `next` back.
+5. Bring the saved commits onto `next`:
+   `git rebase --onto origin/next <staging> staging-moved`, landed by
+   pull request, then start again at step 1 above. Pass:
+   `git ls-remote --heads origin 'rebase-staging/*'` prints nothing
+   once step 4 is done.
+
+#### A rebase-staging finish that cannot account for a branch
+
+`staging` holds the rebuilt `staging`, so the second run reached
+origin, but a spare branch moved, or `next` is neither the rebuilt
+`staging` nor built on the rebuilt `next`. What is left to finish:
+`next` on to the rebuilt `next`, the spare branches deleted, and the
+record removed.
+
+1. `git fetch origin`, and save each spare branch the refusal names:
+   `git branch <name>-moved origin/<name>`, then delete it on origin:
+   `git push origin --delete <name>`.
+2. If `next` is the problem, save it too
+   (`git branch next-moved origin/next`), and James puts it at the
+   record's `rebuiltNext` with the ruleset off, as in step 3 of
+   "Staging moved during a rebase".
+3. `bin/nff rebase-staging`, which moves `next` on if it has not
+   moved, deletes what is left and removes the record. Pass: it says
+   the rebase is done.
+4. Land what was saved on `next` by pull request.
+
+#### A rebase that stops on a conflict
+
+The first run resolves no conflict, and pushed nothing. The rebuild
+is then done by hand, and pushed by James with the ruleset off, as in
+step 3 of "Staging moved during a rebase".
+
+1. Rebuild `staging`: `git fetch origin`,
+   `git switch -c rebuilt-staging origin/staging`,
+   `git rebase origin/main`, resolving each stop with `git add` and
+   `git rebase --continue`.
+2. Rebuild `next`: `git switch -c rebuilt-next origin/next`,
+   `git rebase --onto rebuilt-staging origin/staging`, resolving
+   likewise.
+3. James pushes `rebuilt-staging` to `next`, leased on `origin/next`,
+   with the ruleset off. Once `promote staging` would pass on it, he
+   pushes it to `staging` and `rebuilt-next` to `next` the same way.
+4. Tell the lanes to rebase, as in step 6 above.
+
+#### A second hotfix finish without its record
+
+The first `bin/nff hotfix finish` writes the commit it pushes to
+`hotfix/rebuilt` to `nff-hotfix-rebuilt` in the git common directory.
+The second moves nothing unless `hotfix/rebuilt` on origin is that
+commit.
+
+1. Run the second finish on the machine that ran the first, if it is
+   still there. If not:
+2. Check `hotfix/rebuilt` against the commit the first finish named
+   ("the rebuilt next waits as hotfix/rebuilt"), and that it holds
+   only `hotfix/next`'s own commits on `next`:
+   ```
+   git fetch origin
+   git range-diff origin/hotfix/staging..origin/hotfix/next \
+     origin/next..origin/hotfix/rebuilt
+   ```
+3. Write it:
+   ```
+   git rev-parse origin/hotfix/rebuilt > "$(git rev-parse \
+     --path-format=absolute --git-common-dir)/nff-hotfix-rebuilt"
+   ```
+4. `bin/nff hotfix finish --dry-run`, then `bin/nff hotfix finish`.
+
+#### A hotfix/rebuilt that moved
+
+Something was pushed to `hotfix/rebuilt` after the first finish. The
+second refuses, since it would move `next` to a commit no finish
+checked. The refusal prints both SHAs: `<moved>`, where the branch is
+now, and `<kept>`, where the first finish left it.
+
+1. Save what was added first:
+   `git fetch origin && git branch hotfix-added <moved>`.
+2. Then put the branch back. `hotfix/rebuilt` is not a protected
+   branch, so this needs no window:
+   `git push --force-with-lease=refs/heads/hotfix/rebuilt:<moved>
+   origin <kept>:refs/heads/hotfix/rebuilt`.
+3. `bin/nff hotfix finish`.
+4. Once the hotfix is done, bring the saved commits onto `next`
+   (`git rebase --onto origin/next <kept> hotfix-added`) and land
+   them by pull request.
 
 ## A bad dependency: two cases
 

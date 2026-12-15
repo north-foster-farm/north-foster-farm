@@ -13,52 +13,14 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 
 import {
   F, PLAIN, guards, run, world,
 } from "./hotfix-world.mjs";
-import { go, mainMoved, moves } from "./rebase-staging-world.mjs";
-
-const TIMEOUT_MS = 200;
-const GUARD = 3000;
-const HUNG = Symbol("hung");
-const never = () => new Promise(() => {});
-
-// The narrowing write: the PUT that leaves the ruleset on main alone.
-const narrows = (options = {}) => options.method === "PUT"
-  && JSON.stringify(options.body?.conditions?.ref_name?.include)
-    === JSON.stringify(["refs/heads/main"]);
-
-// The world's seam with a push of next or staging that hangs.
-const pushHangs = (t) => {
-  const { git } = t.deps;
-
-  t.deps.git = (args) => (moves(args) ? never() : git(args));
-
-  return t;
-};
-
-// The world's seam with the narrowing gh call hanging.
-const narrowingHangs = (t) => {
-  const { api } = t.deps;
-
-  t.deps.api = (path, options) => (narrows(options) ? never()
-    : api(path, options));
-
-  return t;
-};
-
-// One command, given up on by the test after GUARD. -> its result.
-const within = async (label, command) => {
-  const r = await Promise.race([command(),
-    delay(GUARD, HUNG, { ref: false })]);
-
-  assert.notEqual(r, HUNG, `${label}: still waiting ${GUARD} ms after `
-    + `the call hung, with a timeout of ${TIMEOUT_MS} ms`);
-
-  return r;
-};
+import { go, mainMoved } from "./rebase-staging-world.mjs";
+import {
+  narrowingHangs, pushHangs, timeoutFor, within,
+} from "./window-world.mjs";
 
 // The command stopped with an error that says the call timed out and
 // the ruleset was restored, and the ruleset is restored, its saved copy
@@ -78,16 +40,7 @@ describe("window timeouts (#1049)", () => {
     + "the command stops waiting, restores the ruleset, exits non-zero, "
     + "and its refusal says the call timed out and that the ruleset was "
     + "restored", async (c) => {
-    const was = process.env.NFF_WINDOW_TIMEOUT_MS;
-
-    process.env.NFF_WINDOW_TIMEOUT_MS = String(TIMEOUT_MS);
-    c.after(() => {
-      if (was === undefined) {
-        delete process.env.NFF_WINDOW_TIMEOUT_MS;
-      } else {
-        process.env.NFF_WINDOW_TIMEOUT_MS = was;
-      }
-    });
+    timeoutFor(c);
 
     for (const [label, hang] of [["hotfix start, git push", pushHangs],
       ["hotfix start, gh", narrowingHangs]]) {

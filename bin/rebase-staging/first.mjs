@@ -9,7 +9,7 @@ import {
 } from "../hotfix.mjs";
 import {
   COMMAND, KEPT, NAME, REQUIRED, SPARES, dropRecord, holding, lanesLine,
-  writeRecord,
+  markRecord, writeRecord,
 } from "./common.mjs";
 import { pushing } from "./push.mjs";
 import { checkRebuilt, rebuild, refuseMerges } from "./rebuild.mjs";
@@ -62,16 +62,25 @@ const tookAny = async (git, heads) => {
   }
 };
 
+// Whether a failed push may still reach origin: one that timed out
+// once it began, since the far end of a killed push can carry on
+// (#1056).
+const mayLand = (error) => Boolean(error?.timedOut && !error.beforePush);
+
 // The record goes before the push, so --abort can undo a push cut off
-// after origin took it, and goes again when origin took none of it. It
-// is never written over: a record already there refuses this run. It
-// names this run as its owner, so no other run deletes it while this
-// one is under way (#1049).
+// after origin took it, and goes again when origin took none of it,
+// unless the push timed out: then it stays, marked, and the next run
+// carries on if the push landed after all, or makes it again (#1056).
+// It is never written over by another run: a record already there
+// refuses this run. It names this run as its owner, so no other run
+// deletes it while this one is under way (#1049).
 const pushFirst = (o, deps, heads, built) => holding(async (owner) => {
-  writeRecord(o.record, {
+  const record = {
     main: heads.main, staging: heads.staging, next: heads.next,
     rebuiltStaging: built.staging, rebuiltNext: built.next, owner,
-  });
+  };
+
+  writeRecord(o.record, record);
 
   let result;
 
@@ -85,10 +94,12 @@ const pushFirst = (o, deps, heads, built) => holding(async (owner) => {
     dropRecord(o.record);
     throw error;
   }
-  if (result.pushError && !await tookAny(deps.git, heads)) {
+  if (mayLand(result.pushError)) {
+    markRecord(o.record, { ...record, timedOut: true });
+  } else if (result.pushError && !await tookAny(deps.git, heads)) {
     dropRecord(o.record);
   }
-  raise(result);
+  raise(result, COMMAND);
 });
 
 const reportFirst = (out, { main, next, staging }, built, lanes) => {

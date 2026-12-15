@@ -9,7 +9,7 @@
 import { printable } from "../e2e/dispatch.mjs";
 import {
   RULESET, fetchHeads, isAncestor, lanesToRebase, listed, raise, short,
-  window,
+  stepsIn, window,
 } from "../hotfix.mjs";
 import { reportLanded } from "./abort.mjs";
 import {
@@ -19,6 +19,11 @@ import { pushing } from "./push.mjs";
 import { reportSecond } from "./second.mjs";
 
 const WHOLE = [KEPT.next, KEPT.was, "main", "next", "staging"];
+
+// The section of docs/rollback.md for a finish that cannot go on
+// (#1056).
+const UNACCOUNTED = "A rebase-staging finish that cannot account for a "
+  + "branch";
 
 // Refused when a finish cannot account for a branch: a spare branch
 // moved, or a next neither the rebuilt staging nor built on the rebuilt
@@ -41,7 +46,9 @@ const refuseStrays = async (git, heads, record) => {
       + `so the second run of ${NAME} reached origin, but ${
         wrong.join("; ")}. A second run origin took is never undone, and `
       + "this one cannot tell what is left to finish: the branches need a "
-      + "person. Nothing changed.");
+      + "person, who finishes it by hand. "
+      + `${stepsIn(UNACCOUNTED)} `
+      + "Nothing changed.");
   }
 };
 
@@ -79,7 +86,8 @@ export const finishRun = async (o, deps, heads, record) => {
     return;
   }
   if (updates.length) {
-    raise(await window(deps, o.file, pushing(deps, updates), NAME));
+    raise(await window(deps, o.file, pushing(deps, updates), NAME),
+      COMMAND);
   }
   dropRecord(o.record);
   deps.out(`The second run had reached origin${updates.length
