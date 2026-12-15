@@ -3,7 +3,8 @@
 // so until then nothing changes and the old address still signs in.
 // The move is the CLI's `customers rename` (admin.renameCustomer):
 // the record, every order, support messages, farm-news and
-// unsubscribe links, the Resend contact and the Square customer. It
+// unsubscribe links, the ledger of credit and gift card money, the
+// Resend contact and the Square customer. It
 // ends the old address's sessions and voids its waiting links, and
 // the old address is told.
 
@@ -104,7 +105,7 @@ export const finishEmailChange = async (stores, { email, changeFrom }, {
 
   try {
     report = await renameCustomer(stores, changeFrom, email, {
-      apply: true, env, now,
+      apply: true, by: "customer", env, now,
       ...(square ? { square } : {}),
       ...(news ? { news } : {}),
       ...(fetchImpl ? { fetchImpl } : {}),

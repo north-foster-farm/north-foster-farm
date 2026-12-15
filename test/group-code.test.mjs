@@ -388,8 +388,13 @@ describe("GET /api/me for a member", () => {
 
     const data = await (await me(stores, session)).json();
 
-    assert.deepEqual(data.member,
-      { key: "vff", name: "The Village Family Fitness", credit: 4500 });
+    // A November grant runs to 11:59 PM on 31 December, New York time.
+    assert.deepEqual(data.member, {
+      key: "vff", name: "The Village Family Fitness", credit: 4500,
+      creditExpires: [
+        { amount: 4500, expiresAt: "2027-01-01T04:59:00.000Z" },
+      ],
+    });
 
     await setGroupName(stores, "vff", "VFF Buying Club", { now });
     assert.equal((await (await me(stores, session)).json()).member.name,

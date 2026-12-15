@@ -11,6 +11,13 @@
 // stays on the ledger, worth nothing. A refund of an order paid with
 // credit puts the credit back on the grants it came from, first
 // (James, 6405215783).
+//
+// Gift card money (#1029, 2026-12-15) is a second balance on the same
+// ledger: an entry whose `from.kind` is "giftcard", which never
+// expires (`expiresAt: null`). Every other entry, one from before
+// gift cards included, is farm credit. Each function that reads or
+// changes a balance takes a `kind`, farm credit unless told, and
+// touches entries of that kind alone.
 
 import {
   instant, parts,
@@ -19,6 +26,8 @@ import {
   addressHash, deleteAddressed, dropOldForms, findAddressed, listLatest,
 } from "./address-key.mjs";
 import { refOf } from "./group-log.mjs";
+import { log } from "./log.mjs";
+import { maskEmail } from "./mask.mjs";
 import { getOrder } from "./records.mjs";
 
 const emailOf = (value) => String(value || "").trim().toLowerCase();
@@ -57,25 +66,82 @@ export const voidedOf = (entry) =>
 export const leftOf = (entry) => entry.amount - spentOf(entry)
   - voidedOf(entry);
 
-export const live = (entry, now) => now.toISOString() <= entry.expiresAt;
+// The two kinds of money on a ledger.
+export const CREDIT = "credit";
+export const GIFT_CARD = "giftcard";
 
-// What a ledger is worth now, in cents: the unexpired grants, less
-// what was spent of them.
-export const balanceOf = (ledger, now) => ledger.entries
-  .filter((e) => live(e, now))
-  .reduce((s, e) => s + leftOf(e), 0);
+// The one test of an entry's kind.
+export const kindOf = (entry) =>
+  (entry.from && entry.from.kind === GIFT_CARD ? GIFT_CARD : CREDIT);
 
-export const creditBalance = async (stores, email, now = new Date()) =>
-  balanceOf(await getLedger(stores, email), now);
+// The entries of one kind, and the one check of a `kind` a caller
+// passes: every function that takes one comes through here first.
+// The message names the bad value's type, never the value.
+const ofKind = (kind) => {
+  if (kind !== CREDIT && kind !== GIFT_CARD) {
+    throw new TypeError(`A ledger's kind is "${CREDIT}" or "${GIFT_CARD}"` +
+      `, not this ${kind === null ? "null" : typeof kind}.`);
+  }
+
+  return (entry) => kindOf(entry) === kind;
+};
+
+// Gift card money is live at any date. Farm credit is live until its
+// expiry, and one with none on it is not.
+export const live = (entry, now) => kindOf(entry) === GIFT_CARD
+  || (typeof entry.expiresAt === "string"
+    && now.toISOString() <= entry.expiresAt);
+
+// Soonest expiry first, and no expiry last.
+export const bySoonest = (a, b) => {
+  if (a.expiresAt === b.expiresAt) return 0;
+  if (!a.expiresAt) return 1;
+  if (!b.expiresAt) return -1;
+
+  return a.expiresAt.localeCompare(b.expiresAt);
+};
+
+// What entries hold now of one kind, in cents: the unexpired grants,
+// less what was spent of them.
+const worth = (entries, now, kind) => {
+  const mine = ofKind(kind);
+
+  return entries.filter((e) => mine(e) && live(e, now))
+    .reduce((s, e) => s + leftOf(e), 0);
+};
+
+// What a ledger holds now of one kind. A ledger moving to another
+// address holds nothing to spend until it lands there.
+export const balanceOf = (ledger, now, kind = CREDIT) => {
+  const value = worth(ledger.entries, now, kind);
+
+  return ledger.movingTo ? 0 : value;
+};
+
+export const creditBalance = async (stores, email, now = new Date(),
+  kind = CREDIT) => balanceOf(await getLedger(stores, email), now, kind);
+
+// The farm credit's live grants with something left, soonest to expire
+// first, for the account page. -> [{ amount, expiresAt }]
+export const creditExpiries = (ledger, now) => ledger.entries
+  .filter((e) => kindOf(e) === CREDIT && live(e, now) && leftOf(e) > 0)
+  .sort(bySoonest)
+  .map((e) => ({ amount: leftOf(e), expiresAt: e.expiresAt }));
 
 // How many times a change reads the ledger again after losing a swap
 // to another writer before giving up.
 const SWAPS = 5;
 
+// A ledger frozen for its move to another address refuses every
+// change but the move's own, so nothing written to it mid-move is lost.
+export class LedgerMoving extends Error {}
+
 // Reads the ledger, lets `change` decide from what is stored, and
 // writes only if no one wrote in between. `change` -> the next
-// ledger, or null to write nothing. -> what is stored after.
-const swapLedger = async (stores, email, change) => {
+// ledger, or null to write nothing. -> what is stored after. A ledger
+// frozen by a move (`movingTo`) throws LedgerMoving, with nothing
+// changed, unless `moving` says this is the move.
+const swapLedger = async (stores, email, change, { moving = false } = {}) => {
   const key = creditKey(email);
 
   for (let i = 0; i < SWAPS; i++) {
@@ -86,6 +152,12 @@ const swapLedger = async (stores, email, change) => {
       : await findAddressed(stores.customers, "credit", email);
     const ledger = found ? found.value
       : (old ? old.value : { email: emailOf(email), entries: [] });
+
+    if (ledger.movingTo && !moving) {
+      throw new LedgerMoving(`The credit of ${emailOf(email)} is moving ` +
+        "to another address. Nothing changed. Try again in a moment.");
+    }
+
     const next = change(ledger);
 
     if (!next) return ledger;
@@ -109,6 +181,9 @@ export const grantCredit = async (stores, email, {
   if (!(Number.isInteger(amount) && amount > 0)) {
     throw new Error("A grant is a whole number of cents above zero.");
   }
+  if (kindOf({ from }) !== CREDIT) {
+    throw new Error("Gift card money is granted with grantGiftCard.");
+  }
 
   const id = `${from.group}/${from.round}/${from.kind}`;
 
@@ -118,6 +193,36 @@ export const grantCredit = async (stores, email, {
       entries: [...ledger.entries, {
         id, amount, from, grantedAt: now.toISOString(),
         expiresAt: yearEnd(now, timeZone), spent: [],
+      }],
+    }
+  ));
+};
+
+// A gift card's money on the account (#1029), once per card: a card
+// the ledger already names, under any id, adds nothing. `amount` is a
+// whole number of dollars, in cents. It never expires. -> the ledger.
+export const grantGiftCard = async (stores, email, {
+  amount, card, now = new Date(),
+}) => {
+  if (!(Number.isInteger(amount) && amount > 0 && amount % 100 === 0)) {
+    throw new Error("A gift card is a whole number of dollars above zero.");
+  }
+  if (typeof card !== "string" || !card.trim()) {
+    throw new Error("A gift card grant names its card.");
+  }
+
+  const id = `${GIFT_CARD}/${card}`;
+  const from = { kind: GIFT_CARD, card };
+
+  const named = (e) => e.id === id
+    || (kindOf(e) === GIFT_CARD && e.from.card === card);
+
+  return swapLedger(stores, email, (ledger) => (
+    ledger.entries.some(named) ? null : {
+      ...ledger,
+      entries: [...ledger.entries, {
+        id, amount, from, grantedAt: now.toISOString(),
+        expiresAt: null, spent: [],
       }],
     }
   ));
@@ -133,14 +238,45 @@ export const grantCredit = async (stores, email, {
 // a rerun after a failed delete moves nothing twice, while the
 // target's own grant, never marked, is never mistaken for one: two
 // members' equal shares of one round match on every value (security,
-// PR #780). -> how many moved.
-export const mergeLedger = async (stores, from, into) => {
-  const { entries } = await getLedger(stores, from);
+// PR #780).
+//
+// The move is safe by construction (security and QA on gift cards,
+// step 1). First it freezes the source, a compare-and-swap on the
+// very ledger it copies, marking it `movingTo` the target: from then
+// on every other write to it is refused with nothing changed
+// (swapLedger), and it reads as holding nothing to spend. Then the
+// target takes the frozen grants, then the source is deleted. A crash
+// after the freeze leaves a frozen source that the rerun copies and
+// deletes. One after the copy leaves a frozen source whose grants the
+// target holds marked, so the rerun only deletes it. A source frozen
+// for another address is refused: that move is finished first.
+//
+// One masked credit.moved line, `by` who acted, for the move that
+// copied anything, written from values in hand before the delete.
+// -> how many moved.
+export const mergeLedger = async (stores, from, into, {
+  by = null, now = new Date(),
+} = {}) => {
+  const target = emailOf(into);
+  const source = await swapLedger(stores, from, (ledger) => {
+    if (ledger.movingTo && ledger.movingTo !== target) {
+      throw new LedgerMoving(`The credit of ${emailOf(from)} is moving to ` +
+        "another address. Finish that move first. Nothing changed.");
+    }
+
+    return ledger.movingTo || !ledger.entries.length ? null
+      : { ...ledger, movingTo: target };
+  }, { moving: true });
+  const { entries } = source;
   const ref = refOf(from);
+  let before = null;
   let moved = 0;
 
   if (!entries.length) return 0;
-  await swapLedger(stores, into, (ledger) => {
+
+  const after = await swapLedger(stores, into, (ledger) => {
+    before = ledger;
+
     const ids = new Set(ledger.entries.map((e) => e.id));
     const done = new Set(ledger.entries.filter((e) => e.mergedFrom === ref)
       .map((e) => e.mergedId));
@@ -166,15 +302,30 @@ export const mergeLedger = async (stores, from, into) => {
       ...ledger, entries: [...ledger.entries, ...placed],
     };
   });
-  // Every form of its key, one from before #758 included.
+
+  if (moved) {
+    const both = (list) => ({
+      credit: worth(list, now, CREDIT), giftCard: worth(list, now, GIFT_CARD),
+    });
+
+    log.info({
+      event: "credit.moved", by, record: maskEmail(from),
+      target: maskEmail(target), grants: moved,
+      before: { record: both(entries), target: both(before.entries) },
+      after: { record: both([]), target: both(after.entries) },
+    });
+  }
+  // Every form of its key, one from before #758 included. Frozen, so
+  // nothing has changed it since it was copied.
   await deleteLedger(stores, from);
 
   return moved;
 };
 
-// What an order still holds of a ledger, across its grants: its
-// spends less what refunds put back.
-export const heldBy = (ledger, orderId) => ledger.entries
+// What an order still holds of one kind on a ledger, across its
+// grants: its spends less what refunds put back.
+export const heldBy = (ledger, orderId, kind = CREDIT) => ledger.entries
+  .filter(ofKind(kind))
   .reduce((s, e) => s + (e.spent || [])
     .filter((x) => x.orderId === orderId)
     .reduce((t, x) => t + x.amount, 0), 0);
@@ -184,11 +335,22 @@ export const heldBy = (ledger, orderId) => ledger.entries
 // the grants the order spent (security re-re-review, 6427102482: a
 // retry under the same order id may hold some already, or too much).
 // A hold already at `amount` leaves the ledger. Throws when the
-// balance is short of what more is needed. -> the ledger.
-export const spendCredit = (stores, email, {
-  orderId, amount, now = new Date(),
-}) => swapLedger(stores, email, (ledger) => {
-  const held = heldBy(ledger, orderId);
+// balance is short of what more is needed. Only `kind`'s grants are
+// spent or given back. -> the ledger.
+export const spendCredit = async (stores, email, {
+  orderId, amount, now = new Date(), kind = CREDIT,
+}) => {
+  const mine = ofKind(kind);
+
+  return swapLedger(stores, email, (ledger) => spendFrom(ledger, {
+    email, orderId, amount, now, kind, mine,
+  }));
+};
+
+// The change spendCredit makes, from what is stored. -> the next
+// ledger.
+const spendFrom = (ledger, { email, orderId, amount, now, kind, mine }) => {
+  const held = heldBy(ledger, orderId, kind);
 
   if (held === amount) return null;
 
@@ -199,15 +361,15 @@ export const spendCredit = (stores, email, {
     // Too much held: give the difference back, newest spends first.
     let back = held - amount;
 
-    for (const e of [...entries].reverse()) {
+    for (const e of [...entries].reverse().filter(mine)) {
       if (back === 0) break;
 
-      const mine = (e.spent || []).filter((x) => x.orderId === orderId)
+      const ours = (e.spent || []).filter((x) => x.orderId === orderId)
         .reduce((s, x) => s + x.amount, 0);
 
-      if (mine <= 0) continue;
+      if (ours <= 0) continue;
 
-      const give = Math.min(mine, back);
+      const give = Math.min(ours, back);
 
       e.spent.push({ orderId, amount: -give, at, trimmed: true });
       back -= give;
@@ -218,13 +380,13 @@ export const spendCredit = (stores, email, {
 
   let left = amount - held;
 
-  if (balanceOf(ledger, now) < left) {
-    throw new Error(`${emailOf(email)} has less credit than ${left}.`);
+  if (balanceOf(ledger, now, kind) < left) {
+    throw new Error(`${emailOf(email)} has less ${
+      kind === GIFT_CARD ? "gift card money" : "credit"} than ${left}.`);
   }
-  for (const e of entries.sort((a, b) =>
-    a.expiresAt.localeCompare(b.expiresAt))) {
+  for (const e of entries.sort(bySoonest)) {
     if (left === 0) break;
-    if (!live(e, now) || leftOf(e) === 0) continue;
+    if (!mine(e) || !live(e, now) || leftOf(e) === 0) continue;
 
     const take = Math.min(leftOf(e), left);
 
@@ -233,12 +395,14 @@ export const spendCredit = (stores, email, {
   }
 
   return { ...ledger, entries };
-});
+};
 
 // The ledger's lines a refund put back, by the order and the refund's
 // id. The order counts too: an edit's key comes from the browser, and
 // one key reused on two orders must not swallow the second restore.
-const linesOf = (ledger, orderId, refundId) => ledger.entries
+// The kind counts too: one refund may put back some of each.
+const linesOf = (ledger, orderId, refundId, kind) => ledger.entries
+  .filter(ofKind(kind))
   .flatMap((e) => (e.spent || []).filter((x) =>
     x.orderId === orderId && x.refundId === refundId));
 
@@ -250,16 +414,18 @@ const linesOf = (ledger, orderId, refundId) => ledger.entries
 // otherwise put the same money back twice. Without a `refundId` it
 // restores every time, as a ledger from before #684 did; only a give
 // back of a whole hold, which a second run finds empty, omits it.
+// Only `kind`'s grants take money back.
 // -> the ledger, and how much went back (for a refund restored
 // before, how much it put back then).
 export const restoreCredit = async (stores, email, {
-  orderId, amount, refundId, now = new Date(),
+  orderId, amount, refundId, now = new Date(), kind = CREDIT,
 }) => {
+  const mine = ofKind(kind);
   let restored = 0;
   const ledger = await swapLedger(stores, email, (stored) => {
     let left = amount;
     const at = now.toISOString();
-    const done = refundId ? linesOf(stored, orderId, refundId) : [];
+    const done = refundId ? linesOf(stored, orderId, refundId, kind) : [];
 
     restored = -done.reduce((s, x) => s + x.amount, 0);
     if (done.length) return null;
@@ -271,7 +437,7 @@ export const restoreCredit = async (stores, email, {
       const held = spent.filter((x) => x.orderId === orderId)
         .reduce((s, x) => s + x.amount, 0);
 
-      if (left === 0 || held <= 0) return e;
+      if (left === 0 || held <= 0 || !mine(e)) return e;
 
       const give = Math.min(held, left);
 
@@ -291,8 +457,9 @@ export const restoreCredit = async (stores, email, {
   return { ledger, restored };
 };
 
-// Voids what is left of every live grant (#495), for abuse: `bin/nff
-// groups credit <email> --void`, logged. Each grant keeps
+// Voids what is left of every live grant of farm credit (#495), for
+// abuse: `bin/nff groups credit <email> --void`, logged. Gift card
+// money is paid for, so it is never voided. Each grant keeps
 // what was voided, when and why, so the books still show every dollar.
 // -> { ledger, voided, byGroup } in cents, `byGroup` holding only the
 // groups whose grants were voided.
@@ -308,7 +475,7 @@ export const voidCredit = async (stores, email, {
     byGroup = {};
 
     const entries = stored.entries.map((e) => {
-      const left = live(e, now) ? leftOf(e) : 0;
+      const left = kindOf(e) === CREDIT && live(e, now) ? leftOf(e) : 0;
 
       if (left <= 0) return e;
       voided += left;
@@ -346,7 +513,8 @@ export const sweepStrandedCredit = async (stores, {
   for (const { value: ledger } of await listLatest(
     stores.customers, "credit", { by }
   )) {
-    if (!ledger || !Array.isArray(ledger.entries)) continue;
+    // A ledger frozen for a move is swept where it lands.
+    if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo) continue;
 
     const since = new Map();
 
@@ -358,17 +526,22 @@ export const sweepStrandedCredit = async (stores, {
     }
 
     for (const [orderId, at] of since) {
-      const held = heldBy(ledger, orderId);
+      const kinds = [CREDIT, GIFT_CARD].filter((kind) =>
+        heldBy(ledger, orderId, kind) > 0);
 
-      if (held <= 0) continue;
+      if (!kinds.length) continue;
       if (now.getTime() - Date.parse(at) < STRANDED_MS) continue;
       if (await getOrder(stores, orderId)) continue;
 
-      // No refund, so no refund id: the whole hold goes back, and a
-      // second run finds nothing held.
-      const { restored } = await restoreCredit(stores, ledger.email, {
-        orderId, amount: held, now,
-      });
+      // No refund, so no refund id: the whole hold of each kind goes
+      // back, and a second run finds nothing held.
+      let restored = 0;
+
+      for (const kind of kinds) {
+        restored += (await restoreCredit(stores, ledger.email, {
+          orderId, amount: heldBy(ledger, orderId, kind), now, kind,
+        })).restored;
+      }
 
       if (restored > 0) out.push({ email: ledger.email, orderId, restored });
     }

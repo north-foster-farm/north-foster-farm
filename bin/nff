@@ -96,10 +96,12 @@ const USAGE = `Usage:
                                       unless --apply
   bin/nff customers rename <old> <new> [--apply]
                                       a customer's email changed: the
-                                      record, orders, links, the Resend
+                                      record, orders, links, credit
+                                      and gift card money, the Resend
                                       contact and the Square customer
-                                      move; sessions end. A dry run
-                                      unless --apply
+                                      move, and sessions end. A dry
+                                      run unless --apply. Run it again
+                                      to finish one cut short
   bin/nff customers merge <from> <into> [--apply]
                                       fold one account into another
                                       (#776): <from>'s orders, perks,
@@ -359,10 +361,12 @@ const USAGE = `Usage:
                                       round's reward, by the close of
                                       the next round (kept otherwise)
   bin/nff groups credit <email> [--void]
-                                      an account's credit: balance,
+                                      an account's credit and gift
+                                      card money: both balances,
                                       grants, spends, expiry. --void
-                                      voids what is left, for abuse,
-                                      logged in each group it came from
+                                      voids what is left of the
+                                      credit, for abuse, logged in each
+                                      group it came from
   bin/nff groups close <key>          close any round whose close has
                                       passed and settle rewards now;
                                       the jobs do this on their own
@@ -1465,7 +1469,7 @@ const run = async () => {
     }));
   case "customers rename":
     return out(await admin.renameCustomer(stores, rest[0], rest[1], {
-      apply: !!flags.apply,
+      apply: !!flags.apply, by: userInfo().username,
     }));
   case "customers merge":
     return out(await admin.mergeCustomer(stores, rest[0], rest[1], {
@@ -2382,7 +2386,8 @@ const run = async () => {
     return out(`${g.key} ${r.round}: the host ${r.choice.kind}s ${
       dollars(r.reward.amount)}; it lands when the next round closes.`);
   }
-  // A member's credit: the balance and every grant and spend.
+  // A member's credit and gift card money: both balances and every
+  // grant and spend.
   case "groups credit": {
     if (!rest[0]) throw new Error("groups credit <email> [--void]");
 
@@ -2398,13 +2403,26 @@ const run = async () => {
     }
 
     const ledger = await credit.getLedger(stores, rest[0]);
+    const gift = (e) => credit.kindOf(e) === credit.GIFT_CARD;
+    // Gift card money never expires. Farm credit says when it does.
+    const until = (e) => {
+      if (gift(e)) return "never expires";
 
-    out(`${ledger.email}  balance ${dollars(credit.balanceOf(ledger, now))}`);
+      return credit.live(e, now) ? `expires ${e.expiresAt.slice(0, 10)}`
+        : "expired";
+    };
+
+    const balance = (kind) => dollars(credit.balanceOf(ledger, now, kind));
+
+    out(`${ledger.email}  credit ${balance(credit.CREDIT)}  gift card ${
+      balance(credit.GIFT_CARD)}`);
+    // A move cut short: `customers rename` run again finishes it.
+    if (ledger.movingTo) out(`  moving to ${ledger.movingTo}`);
     for (const e of ledger.entries) {
       out(`  ${e.grantedAt.slice(0, 10)}  ${dollars(e.amount)}  ${
-        e.from.kind} of ${e.from.group} ${e.from.round}  ${
-        credit.live(e, now) ? `expires ${e.expiresAt.slice(0, 10)}`
-          : "expired"}  left ${dollars(credit.leftOf(e))}`);
+        gift(e) ? `gift card ${e.from.card}`
+          : `credit, ${e.from.kind} of ${e.from.group} ${e.from.round}`
+      }  ${until(e)}  left ${dollars(credit.leftOf(e))}`);
       for (const s of e.spent || []) {
         out(`      ${s.at.slice(0, 10)}  ${s.refund ? "back" : "spent"} ${
           dollars(Math.abs(s.amount))}  ${s.orderId}`);

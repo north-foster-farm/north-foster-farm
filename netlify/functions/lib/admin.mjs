@@ -296,6 +296,16 @@ const refuseVenmo = async (stores, email) => {
   }
 };
 
+// An order's change when its customer's address moves from `from` to
+// `to`: the customer's email, and the address whose credit the order
+// spent when that was `from`, so a later refund puts the credit back
+// on the ledger where it now is (QA on gift cards, step 1).
+const readdressed = (from, to) => (order) => ({
+  customer: { ...order.customer, email: to },
+  ...(order.creditFrom && normalizeEmail(order.creditFrom) === from
+    ? { creditFrom: to } : {}),
+});
+
 // Help messages moved under another address; one whose id the address
 // already holds keeps its own under the id with "~merged". One the
 // address already holds unchanged, under either id, is not written
@@ -526,13 +536,12 @@ export const mergeCustomer = async (stores, from, into, {
       after: { host: record.host }, now });
   }
   for (const order of orders) {
-    await amendOrder(stores, order.id, {
-      customer: { ...order.customer, email: target },
-    }, "customer merged", now);
+    await amendOrder(stores, order.id, readdressed(source, target),
+      "customer merged", now);
     await deleteByEmail(stores, source, order.id);
   }
   // The grants moved this run, which a rerun may make fewer.
-  report.credit = await mergeLedger(stores, source, target);
+  report.credit = await mergeLedger(stores, source, target, { by, now });
   await moveSupport(stores, support, target);
   await moveAuth(stores, auth, target);
   if (cart) await stores.customers.set(cartKey(target), cart);
@@ -560,13 +569,15 @@ export const mergeCustomer = async (stores, from, into, {
 
 // A customer's email changed, from the CLI (#238): the record, every
 // order and its index, support messages, unsubscribe and farm-news
-// links, the Resend contact and the Square customer move to the new
-// address; sessions end and waiting sign-in links are voided, so the
-// next sign-in is with the new one. Refuses when the new address has
-// a record, or while a Venmo payment for the old one is under way.
-// With `apply` false it only reports what it would do.
+// links, the ledger of credit and gift card money, the Resend contact
+// and the Square customer move to the new address. Sessions end and
+// waiting sign-in links are voided, so the next sign-in is with the
+// new one. Refuses when the new address has a record, or while a
+// Venmo payment for the old one is under way. With `apply` false it
+// only reports what it would do. `by` is who asked: the CLI's user,
+// or "customer" for the account page's change.
 export const renameCustomer = async (stores, from, to, {
-  apply = false, env = process.env, fetchImpl = globalThis.fetch,
+  apply = false, by = null, env = process.env, fetchImpl = globalThis.fetch,
   square = squareApi, news = newsApi, now = new Date(),
 } = {}) => {
   const old = normalizeEmail(from);
@@ -575,7 +586,7 @@ export const renameCustomer = async (stores, from, to, {
   if (!validEmail(next)) throw new Error(`"${to}" isn't an email address.`);
   if (old === next) throw new Error("The two addresses are the same.");
 
-  const customer = need(await getCustomer(stores, old), "customer");
+  need(await getCustomer(stores, old), "customer");
 
   if (await getCustomer(stores, next)) {
     throw new Error(`${next} already has an account. Nothing changed.`);
@@ -593,6 +604,7 @@ export const renameCustomer = async (stores, from, to, {
   const report = {
     apply, from: old, to: next,
     orders: orders.map((o) => o.id),
+    credit: (await getLedger(stores, old)).entries.length,
     supportMessages: support.length,
     sessionsEnded: count("session/"),
     signInLinksVoided: count("token/"),
@@ -618,11 +630,17 @@ export const renameCustomer = async (stores, from, to, {
     return report;
   }
 
-  await saveCustomer(stores, { ...customer, email: next });
+  // The ledger first: until the record moves, a rerun is allowed, and
+  // it finishes a move a crash cut short. The record is read again
+  // after it, so what moves is the record as it stands then, and a
+  // failure to read it stops the rename while a rerun can still run.
+  report.credit = await mergeLedger(stores, old, next, { by, now });
+  await saveCustomer(stores, {
+    ...need(await getCustomer(stores, old), "customer"), email: next,
+  });
   for (const order of orders) {
-    await amendOrder(stores, order.id, {
-      customer: { ...order.customer, email: next },
-    }, "email changed", now);
+    await amendOrder(stores, order.id, readdressed(old, next),
+      "email changed", now);
     await deleteByEmail(stores, old, order.id);
   }
   for (const { key } of support) {

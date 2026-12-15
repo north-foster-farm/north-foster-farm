@@ -17,7 +17,9 @@ import {
 } from "./lib/auth.mjs";
 import { getCart, saveCart } from "./lib/account.mjs";
 import { finishEmailChange } from "./lib/email-change.mjs";
-import { creditBalance } from "./lib/credit.mjs";
+import {
+  GIFT_CARD, balanceOf, creditExpiries, getLedger,
+} from "./lib/credit.mjs";
 import { buyingGroupOf, namedGroup } from "./lib/groups.mjs";
 import { finishInvite } from "./lib/invites.mjs";
 import { finishJoin } from "./lib/join.mjs";
@@ -280,13 +282,26 @@ export const handle = async (req, {
     // credit on the account page: the name as the farm set it, and
     // the balance in cents, read from the ledger now.
     // A group's host is its member here too (#772).
+    // Beside the credit (#1029): `giftCard`, the gift card money in
+    // cents, when there is some, and `creditExpires`, what is left of
+    // each live grant of credit and when it expires, soonest first,
+    // when anything is left.
+    const ledger = await getLedger(stores, session.email);
+    const credit = balanceOf(ledger, now);
+    const giftCard = balanceOf(ledger, now, GIFT_CARD);
+    const expires = creditExpiries(ledger, now);
+    const money = {
+      ...(giftCard > 0 ? { giftCard } : {}),
+      ...(expires.length ? { creditExpires: expires } : {}),
+    };
     const group = await buyingGroupOf(stores, session.customer,
       session.email);
     const member = group
       ? {
         key: group.key,
         name: (await namedGroup(stores, group)).name,
-        credit: await creditBalance(stores, session.email, now),
+        credit,
+        ...money,
       }
       : null;
 
@@ -296,7 +311,7 @@ export const handle = async (req, {
     // Credit is the account's (#495, decision 6): kept after leaving a
     // group, shown in the account's head and taken off any signed-in
     // order, as the order handler does.
-    const kept = member ? 0 : await creditBalance(stores, session.email, now);
+    const kept = member ? 0 : credit;
 
     // A live session asked for without its stamp gets the stamp back
     // (#985): a late 401 from another tab can clear it just after a
@@ -319,6 +334,7 @@ export const handle = async (req, {
       ...(member ? { member } : {}),
       ...(role ? { membership: true } : {}),
       ...(kept > 0 ? { credit: kept } : {}),
+      ...(member ? {} : money),
     }, restamp);
   }
 

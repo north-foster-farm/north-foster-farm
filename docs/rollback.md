@@ -305,6 +305,17 @@ outside the deploy stays.
   Before publishing an older deploy, search the release's commits for
   it (Rolling back, step 3); maintenance mode goes on first when a
   trailer says anything but `none`. See "The record-shape check".
+- **Gift card money on a credit ledger** (2026-12-15, #1029). Code
+  from before gift cards reads a gift card entry (`from.kind`
+  `"giftcard"`, `expiresAt: null`) as expired, and its spend sort
+  throws on the missing expiry, so farm credit breaks at checkout for
+  that account. Nothing writes such an entry until the card step
+  ships in the same release, so this applies from the first card
+  added to an account: rolling back past it then needs maintenance
+  mode until the site rolls forward. Older code also ignores
+  `movingTo`, the mark that freezes a ledger while it moves to a new
+  address, so roll back only with no rename or email change under
+  way.
 - **Webhooks.** PayPal, Square and Resend keep sending to the same
   URLs. An endpoint the older code lacks answers 404; PayPal retries,
   and Resend may disable an endpoint that keeps failing. After
