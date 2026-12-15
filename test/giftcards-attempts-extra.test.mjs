@@ -89,14 +89,15 @@ const member = async () => {
 
 describe("a balance that changed under a card order", () => {
   // The page priced each with the whole balance, then another order
-  // spent part of it.
+  // spent part of it. (2026-12-15: every case says "credit", criterion
+  // 1 of test/one-credit.test.mjs.)
   const CASES = [
     ["store credit", { credit: true }, 4_500, [["credit", 500]],
-      "Your store credit changed"],
+      "Your credit changed"],
     ["gift card money", { giftCard: true }, 2_500, [[GIFT_CARD, 1_000]],
-      "Your gift card balance changed"],
+      "Your credit changed"],
     ["both", { credit: true, giftCard: true }, 1_500,
-      [["credit", 500], [GIFT_CARD, 1_000]], "Your balances changed"],
+      [["credit", 500], [GIFT_CARD, 1_000]], "Your credit changed"],
   ];
 
   for (const [what, use, claimed, spends, opening] of CASES) {

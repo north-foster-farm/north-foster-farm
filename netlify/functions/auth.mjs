@@ -329,6 +329,9 @@ export const handle = async (req, {
       ...(role ? { membership: true } : {}),
       ...(kept > 0 ? { credit: kept } : {}),
       ...(member ? {} : money),
+      // Both kinds together, the one amount the customer reads as
+      // "credit" (2026-12-15), the member's included.
+      ...(credit + giftCard > 0 ? { creditTotal: credit + giftCard } : {}),
     }, restamp);
   }
 

@@ -24,6 +24,9 @@ import {
 import { pickupSchedule } from "./pickups.mjs";
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
 import {
+  balanceNote,
+} from "../../../assets/scripts/order/lib/balance-words.mjs";
+import {
   current, currentSkus, heldOf, indexCatalog,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
 import {
@@ -38,7 +41,7 @@ import {
 } from "./describe.mjs";
 import { now as clock } from "./clock.mjs";
 import {
-  currentOptIn, dueOn, keptFee, paymentsOf,
+  currentOptIn, dueOn, keptFee, paymentsOf, refundPlan,
 } from "./records.mjs";
 
 // How long a missed delivery is held for the customer to choose, from
@@ -373,8 +376,25 @@ const changedLines = (order, before) => {
     : [standing];
 };
 
+// The account's balances (#1029), above the total. The farm reads each
+// kind, store credit first, and a customer one row, "Credit", both
+// kinds together (2026-12-15: a customer read both rows too).
+const balanceItems = (t, farm) => {
+  if (farm) {
+    return [
+      t.credit ? `Store credit −${dollars(t.credit)}` : null,
+      t.giftCard ? `Gift card −${dollars(t.giftCard)}` : null,
+    ].filter(Boolean);
+  }
+
+  const used = (t.credit || 0) + (t.giftCard || 0);
+
+  return used ? [`Credit −${dollars(used)}`] : [];
+};
+
 // `total` follows the Total line: "(was $94, you paid $7 more)".
-const totalsBlock = (order, { total = "" } = {}) => {
+// `farm` is set for the farm's emails.
+const totalsBlock = (order, { total = "", farm = false } = {}) => {
   const t = order.totals;
   const items = [`Subtotal ${dollars(t.subtotal)}`];
 
@@ -389,9 +409,7 @@ const totalsBlock = (order, { total = "" } = {}) => {
     items.push(base ? `Delivery fee +${dollars(base)}` : "Delivery fee waived");
     if (t.areaFee) items.push(`Outside-area fee +${dollars(t.areaFee)}`);
   }
-  // The account's balances (#1029), above the total, store credit first.
-  if (t.credit) items.push(`Store credit −${dollars(t.credit)}`);
-  if (t.giftCard) items.push(`Gift card −${dollars(t.giftCard)}`);
+  items.push(...balanceItems(t, farm));
   items.push(`Total ${dollars(t.total)}${total ? ` ${total}` : ""}`);
 
   return list(items);
@@ -492,22 +510,18 @@ const confirmedOpening = (order) => {
 const beforeBalances = (order) => order.totals.total
   + (order.totals.credit || 0) + (order.totals.giftCard || 0);
 
-// What the account's balances paid (#1029, the copy deck's A6): an
-// order they cover says so, then one row each, gift card first, as
-// the record lists them.
+// What the account's credit paid (#1029, the copy deck's A6): an
+// order it covers says so, then one row, "Credit", both kinds together
+// (2026-12-15: a row for each kind, gift card first).
 const balancesPaid = (order) => {
   const t = order.totals;
-  const rows = [
-    t.giftCard ? `Gift card: ${dollars(t.giftCard)}` : null,
-    t.credit ? `Store credit: ${dollars(t.credit)}` : null,
-  ].filter(Boolean);
+  const used = (t.giftCard || 0) + (t.credit || 0);
 
-  if (!rows.length) return [];
+  if (!used) return [];
 
   return [
-    ...(t.total ? [] : [p("Your balance covers this order: " +
-      `${dollars((t.giftCard || 0) + (t.credit || 0))}, nothing to pay.`)]),
-    list(rows),
+    ...(t.total ? [] : [p(balanceNote(used, 0))]),
+    list([`Credit: ${dollars(used)}`]),
   ];
 };
 
@@ -604,8 +618,23 @@ export const quietNotice = (customer, {
 // order. `difference` (cents) is set when the items changed: what they
 // paid more, or what went back, and the new totals. `before` is the
 // edit's record of the order as it was, which marks each line.
+// What an order cost before credit came off: its total is the money
+// due once credit paid (2026-12-15: "was $0" for one credit paid).
+const costOf = (t) => t.total + (t.credit || 0) + (t.giftCard || 0);
+
+// What a lower order sent back, each on a line of its own: the credit,
+// then a refund of money, and its timing only then.
+const changeBack = ({ credit, money }) => [
+  ...credit ? [p(`We put ${dollars(credit)} back on your account as ` +
+    "credit.")] : [],
+  ...money && credit ? [p(`You were refunded ${dollars(money)}.`)] : [],
+  ...money ? [p("Most refunds arrive within a few business days.")] : [],
+];
+
+// `returned` is what the change sent back, { credit, money } (records
+// .mjs wentBack), all of a lower difference as money when not given.
 export const orderChanged = (order, {
-  orderUrl, links, difference = null, before = null,
+  orderUrl, links, difference = null, before = null, returned = null,
 } = {}) => {
   const title = "Your order is updated";
   const f = order.fulfilment;
@@ -617,19 +646,18 @@ export const orderChanged = (order, {
   ];
 
   if (difference !== null) {
-    const was = before ? [`was ${dollars(before.totals.total)}`] : [];
+    // What a lower order sent back: money, credit, or both.
+    const back = returned || { credit: 0, money: Math.max(0, -difference) };
+    const was = before ? [`was ${dollars(costOf(before.totals))}`] : [];
 
     if (difference > 0) {
       was.push(`you paid ${dollars(difference)} more`);
-    } else if (difference < 0) {
-      was.push(`you were refunded ${dollars(-difference)}`);
+    } else if (back.money && !back.credit) {
+      was.push(`you were refunded ${dollars(back.money)}`);
     }
     blocks.push(totalsBlock(order, {
       total: was.length ? `(${was.join(", ")})` : "",
-    }));
-    if (difference < 0) {
-      blocks.push(p("Most refunds arrive within a few business days."));
-    }
+    }), ...changeBack(back));
   }
   const idOf = (x) => (orderOccurrence(terms, x) || {}).id || null;
   const was = before && before.method && before.date
@@ -706,6 +734,37 @@ const missedOn = (date, now) => {
   return { late, day: late ? `on ${label(date)}` : "today" };
 };
 
+// What a cancel would send back, as refundPlan (records.mjs) splits it,
+// finishing "we'll ...": a refund, credit on the account, or, for both,
+// the sum, which `backApart` then spells out (2026-12-15: a refund of
+// the money due, which credit had brought to $0 or less).
+const sendsBack = ({ credit, money }, what = "") => {
+  if (!credit) return `refund ${dollars(money)}${what}`;
+  if (!money) {
+    return `put ${dollars(credit)} back on your account as credit${what}`;
+  }
+
+  return `send ${dollars(credit + money)} back${what}`;
+};
+
+// The end of a cancel's offer, ", and we'll ..." and " and ...", or
+// nothing when nothing would come back (an order nothing paid for).
+const andBack = (back, what = "") => (back.credit + back.money
+  ? `, and we'll ${sendsBack(back, what)}` : "");
+const thenBack = (back, what = "") => (back.credit + back.money
+  ? ` and ${sendsBack(back, what)}` : "");
+
+// A cancel that refunds money alone, everything that is left of it.
+const refundsAll = (back) => !back.credit && back.money > 0;
+
+// Both parts of a cancel that sends back money and credit, each on a
+// line of its own, so neither is taken for the other.
+const backApart = ({ credit, money }) => (credit && money
+  ? [p(`If you cancel, a refund of ${dollars(money)} goes back the way ` +
+      "you paid."),
+  p(`The other ${dollars(credit)} goes back on your account as credit.`)]
+  : []);
+
 export const missedDelivery = (order, {
   pickUrl, links, now = new Date(), schedule,
 } = {}) => {
@@ -716,7 +775,10 @@ export const missedDelivery = (order, {
   const next = deliveryOn(date, deliveryAfter(date, schedule));
   const hold = label((order.question && order.question.until)
     || addDays(date, HOLD_DAYS));
-  const items = dollars(order.totals.total - fee);
+  // What a cancel now sends back, by kind, after any refund or change
+  // (2026-12-15: what the order cost, earlier refunds aside).
+  const back = refundPlan(order);
+  const items = " for your items";
   const blocks = [
     p(`Hi ${firstName(order.customer)},`),
     p(`We came by ${day} with your order ` +
@@ -733,24 +795,30 @@ export const missedDelivery = (order, {
           `of ${dollars(fee)}`,
         "Have it ready for on-farm pickup or one of our pick-up days, at " +
           "no charge",
-        `Cancel it, and we'll refund ${items} for your items`,
+        `Cancel it${andBack(back, items)}`,
       ]),
+      ...backApart(back),
       p(`${late ? "That day's" : "Today's"} delivery fee of ${
         dollars(fee)} isn't refunded, ` +
         "whichever you choose."),
       p(`We'll hold your order until ${hold}. If you haven't chosen by ` +
-        `then, we'll cancel it and refund ${items} for your items.`)
+        `then, we'll cancel it${thenBack(back, items)}.`)
     );
   } else {
+    const all = refundsAll(back);
+
     blocks.push(
       p("Please choose what you'd like us to do:"),
       list([
         `Deliver it ${next}, at no extra charge`,
         "Have it ready for on-farm pickup or one of our pick-up days",
-        `Cancel it for a full refund of ${dollars(order.totals.total)}`,
+        all ? `Cancel it for a full refund of ${dollars(back.money)}`
+          : `Cancel it${andBack(back)}`,
       ]),
+      ...backApart(back),
       p(`We'll hold your order until ${hold}. If you haven't chosen by ` +
-        "then, we'll cancel it and refund it in full.")
+        `then, we'll cancel it${all ? " and refund it in full"
+          : thenBack(back)}.`)
     );
   }
   if (pickUrl) blocks.push(button("Reschedule or cancel", pickUrl));
@@ -781,14 +849,21 @@ export const movedDelivery = (order, {
   const why = a.cause === "weather"
     ? `The weather kept us from delivering your order ${day}`
     : `We weren't able to deliver your order ${day}`;
+  // What a cancel now sends back, by kind (2026-12-15: the order's
+  // total, earlier refunds aside).
+  const back = refundPlan(order);
+  const any = back.credit + back.money > 0;
+  const cancel = refundsAll(back)
+    ? `cancel for a full refund of ${dollars(back.money)}`
+    : `cancel${andBack(back)}`;
   const blocks = [
     p(`Hi ${firstName(order.customer)},`),
     p(`${why}, so we've moved your delivery to ${when}, ${
       dayAfter(date, 0)}. You don't need to do anything.`),
     p(`If ${next ? when : "that day"} doesn't work for you, you can ` +
       "choose another day, switch to on-farm pickup or one of our pick-up " +
-      `days, or cancel for a full refund of ${dollars(order.totals.total)}, ` +
-      "delivery fee included."),
+      `days, or ${cancel}${any ? ", delivery fee included" : ""}.`),
+    ...backApart(back),
   ];
 
   if (pickUrl) blocks.push(button("Reschedule or cancel", pickUrl));
@@ -823,11 +898,15 @@ export const CANCEL_REASONS = {
 // ended it: "farm", "customer" or "hold" (the seven-day hold after a
 // miss ran out, C8). `refunded`, in cents, is what this cancellation
 // sends back: the items only when a missed delivery kept its fee.
-// `refundedOn` (ISO) says it went back earlier instead. The farm's
-// `reason` (a CANCEL_REASONS key) or `reasonText` is its one line why.
+// `refundedOn` (ISO) says it went back earlier instead. `credited`,
+// in cents, is what went back to the account's balances, both kinds
+// named as one, credit (2026-12-15), and `refunded` then the money
+// alone; `creditLater` says the farm has yet to put it back. The
+// farm's `reason` (a CANCEL_REASONS key) or `reasonText` is its one
+// line why.
 export const orderCancelled = (order, {
   by = "farm", refunded = 0, refundedOn = null, reason = null,
-  reasonText = "", links,
+  reasonText = "", links, credited = 0, creditLater = false,
 } = {}) => {
   const title = "Your order is canceled";
   const blocks = [p(`Hi ${firstName(order.customer)},`)];
@@ -856,15 +935,23 @@ export const orderCancelled = (order, {
     if (why) blocks.push(p(why));
   }
 
+  if (credited > 0) {
+    blocks.push(p(`**${creditLater ? `${dollars(credited)} goes`
+      : `We put ${dollars(credited)}`} back on your account as credit.**`));
+  }
   if (refunded > 0) {
     blocks.push(p(refundedOn
       ? `**We refunded ${dollars(refunded)} on ${
         label(today(new Date(refundedOn), terms.timeZone))}.**`
       : `**A refund of ${dollars(refunded)} is on its way.**`));
-    if (fee) {
-      blocks.push(p(`The delivery fee of ${dollars(fee)} isn't refunded ` +
-        "because we made the trip."));
-    }
+  }
+  // A kept fee is explained whatever went back, money or credit
+  // (2026-12-15: only beside a refund of money).
+  if (fee && (refunded > 0 || credited > 0)) {
+    blocks.push(p(`The delivery fee of ${dollars(fee)} isn't refunded ` +
+      "because we made the trip."));
+  }
+  if (refunded > 0) {
     blocks.push(p("Most refunds arrive within a few business days."));
   }
   blocks.push(orderNumber(order), customerFooter(links));
@@ -891,25 +978,27 @@ const grantOpening = (entry, groupName) => {
 
   if (from.kind !== "farm") {
     return `Orders in ${groupName || "your group"} earned you ${amount} ` +
-      "in store credit.";
+      "in credit.";
   }
 
   const why = from.reason === "text" ? String(from.text || "").trim()
     : (Object.hasOwn(CREDIT_REASONS, from.reason)
       ? CREDIT_REASONS[from.reason] : "");
 
-  return `We added ${amount} in store credit to your account.${
+  return `We added ${amount} in credit to your account.${
     why ? ` ${why}` : ""}`;
 };
 
 // A store credit grant has landed on an account (#1029, A5): the
 // amount, and why. It never expires (2026-12-15). `entry` is the
 // ledger's grant, `name` the customer's first name, `groupName` the
-// name of the group whose orders earned it.
+// name of the group whose orders earned it. The customer reads it as
+// credit, the one balance (2026-12-15: "store credit", which paid for
+// products alone).
 export const creditGranted = (entry, {
   name = "", groupName = "", links = {},
 } = {}) => {
-  const title = "We added store credit to your account";
+  const title = "We added credit to your account";
   const blocks = [
     p(name ? `Hi ${name},` : "Hi,"),
     p(grantOpening(entry, groupName)),
@@ -917,8 +1006,8 @@ export const creditGranted = (entry, {
 
   if (links.order) blocks.push(button("Start an order", links.order));
   blocks.push(
-    p("Store credit pays for products, not the delivery fee or a gift " +
-      "card. At checkout, check \"Use store credit\"."),
+    p("Credit pays for products and delivery fees, not a gift card. " +
+      "At checkout, check \"Use credit\"."),
     customerFooter(links)
   );
 
@@ -1557,7 +1646,7 @@ export const farmOrderPlaced = (order, { squareUrl, links } = {}) => {
   blocks.push(
     orderNumber(order, { copyable: true }),
     lines(order, { prices: true }),
-    totalsBlock(order),
+    totalsBlock(order, { farm: true }),
     ...farmOrderType(order)
   );
   blocks.push(p(`Paid: **${paymentPhrase(order)}**`));
@@ -1589,7 +1678,7 @@ export const farmOrderChanged = (order, {
     ...(before ? removedGroup(order, before) : []),
     heading("Now"),
     lines(order, { prices: true }),
-    totalsBlock(order),
+    totalsBlock(order, { farm: true }),
     ...farmOrderType(order),
   ];
 

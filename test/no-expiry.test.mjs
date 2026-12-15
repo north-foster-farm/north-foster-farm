@@ -7,6 +7,10 @@
 // the browser shows is in e2e/giftcards-checkout.spec.mjs, "No expiry
 // 5".
 //
+// Later the same day the owner gave the customer one balance, "credit",
+// and let store credit pay fees: criteria 5 and 7 here read the new
+// words (test/one-credit.test.mjs).
+//
 // Written before the implementation, by a different agent. What each
 // test expects is the contract.
 //
@@ -301,15 +305,16 @@ test("5. Nothing the customer sees names an expiry for store credit. The " +
   "Membership tab, the order confirmation, the email for a grant from " +
   "the farm and the email for a round's settlement carry no expiry date " +
   "or expiry wording for store credit. `/api/me` no longer sends " +
-  "`creditExpires`.", async () => {
+  "`creditExpires`. (Later on 2026-12-15: the box reads \"Use credit " +
+  "($N)\" and the head \"Credit: $N\".)", async () => {
   // What the pages print, given what /api/me sent before this change.
   const grants = [{ amount: 1_200, expiresAt: "2027-01-01T04:59:00.000Z" }];
   const head = words.creditHead(4_500, grants, TZ);
 
   assert.equal(words.useCreditLabel(1_200, grants, TZ),
-    "Use store credit ($12)");
+    "Use credit ($12)");
   assert.equal(typeof head === "string" ? head
-    : Object.values(head).join(""), "Store credit: $45");
+    : Object.values(head).join(""), "Credit: $45");
 
   // The two grant emails: the farm's and a round's settlement's.
   const stores = testStores();
@@ -388,7 +393,8 @@ test("6. Nothing the farm sees names an expiry for store credit: the " +
 
 test("7. Gift card money is untouched: its balance, its spending and its " +
   "line \"Your gift card balance has no expiration date and carries no " +
-  "fees.\" are as before.", async () => {
+  "fees.\" are as before. (Later on 2026-12-15: the line reads \"Your " +
+  "credit has no expiration date and carries no fees.\")", async () => {
   const stores = testStores();
   const kind = credit.GIFT_CARD;
 
@@ -406,8 +412,7 @@ test("7. Gift card money is untouched: its balance, its spending and its " +
     kind), 3_200);
   assert.equal((await meAt(stores, PAT, at("2036-12-11"))).giftCard, 3_200);
 
-  // Store credit first, on products only; gift card money after it,
-  // the fees included.
+  // Store credit first, then gift card money, the fees included.
   assert.deepEqual(balancesUsed({
     products: 3_000, fees: 500, credit: 1_000, giftCard: 4_000,
     use: { credit: true, giftCard: true },
@@ -416,6 +421,6 @@ test("7. Gift card money is untouched: its balance, its spending and its " +
   const page = readFileSync(new URL("../layouts/account/single.html",
     import.meta.url), "utf8");
 
-  assert.ok(page.includes("Your gift card balance has no expiration date " +
-    "and carries no fees."));
+  assert.ok(page.includes("Your credit has no expiration date and carries " +
+    "no fees."));
 });

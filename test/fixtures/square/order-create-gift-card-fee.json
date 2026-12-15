@@ -15,7 +15,7 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_33",
+      "idempotency_key": "IDEMPOTENCY_KEY_34",
       "order": {
         "location_id": "LOCATION_ID_1",
         "reference_id": "NFF-2610-FIXT",
@@ -94,11 +94,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_15",
+      "id": "ORDER_ID_16",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_12",
+          "uid": "LINE_ITEM_UID_13",
           "quantity": "2",
           "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
           "base_price_money": {
@@ -127,16 +127,16 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_21",
-              "discount_uid": "APPLIED_DISCOUNT_UID_22",
+              "uid": "APPLIED_DISCOUNT_UID_25",
+              "discount_uid": "APPLIED_DISCOUNT_UID_26",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
               }
             },
             {
-              "uid": "APPLIED_DISCOUNT_UID_23",
-              "discount_uid": "APPLIED_DISCOUNT_UID_24",
+              "uid": "APPLIED_DISCOUNT_UID_27",
+              "discount_uid": "APPLIED_DISCOUNT_UID_28",
               "applied_money": {
                 "amount": 5500,
                 "currency": "USD"
@@ -156,7 +156,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_22",
+          "uid": "APPLIED_DISCOUNT_UID_26",
           "name": "Bulk discount ($50+)",
           "amount_money": {
             "amount": 500,
@@ -170,7 +170,7 @@
           "scope": "ORDER"
         },
         {
-          "uid": "APPLIED_DISCOUNT_UID_24",
+          "uid": "APPLIED_DISCOUNT_UID_28",
           "name": "Gift card",
           "amount_money": {
             "amount": 5500,
@@ -186,7 +186,7 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_11",
+          "uid": "FULFILLMENT_UID_12",
           "type": "DELIVERY",
           "state": "PROPOSED",
           "delivery_details": {
@@ -213,8 +213,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:27:37.273Z",
-      "updated_at": "2026-12-15T14:27:37.273Z",
+      "created_at": "2026-12-15T20:44:56.040Z",
+      "updated_at": "2026-12-15T20:44:56.040Z",
       "state": "OPEN",
       "version": 1,
       "reference_id": "NFF-2610-FIXT",

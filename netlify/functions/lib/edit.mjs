@@ -62,7 +62,8 @@ import { DECLINE_MESSAGES as PAYPAL_DECLINES } from "./paypal.mjs";
 import {
   amendOrder, answerQuestion, deleteCheckout, getCheckout, getCustomer,
   getOrder, keptFee, moneyPatch, paidTotal, paymentRef, paymentsOf,
-  questionOpen, refundedTotal, refundsOf, saveCheckout,
+  questionOpen, refundedTotal, refundsOf, saveCheckout, settledRefunds,
+  wentBack,
 } from "./records.mjs";
 import { mailLinks, orderUrlFor } from "./site.mjs";
 import * as squareApi from "./square.mjs";
@@ -560,6 +561,7 @@ export const applyEdit = async (stores, plan, {
     orderChanged(order, {
       orderUrl: orderUrlFor(env, id), links, difference: change.difference,
       before: editOf(order, key).before,
+      returned: wentBack(settledRefunds(order).filter((r) => r.edit === key)),
     }), { mail, env, now });
 
   if (by === "farm") return order;

@@ -83,14 +83,10 @@
     }
   }
 
-  // The gift card lines sit under Sign out's, each a line of its own
+  // That the credit never expires, a line of its own under Sign out's
   // (#1029).
-  .account-gift-card,
-  .account-gift-card-note {
+  .account-credit-note {
     margin: 0;
-  }
-
-  .account-gift-card-note {
     white-space: normal;
   }
 
@@ -137,11 +133,6 @@
 
     .account-signout[data-busy="true"] ~ .account-credit {
       visibility: hidden;
-    }
-
-    // The gift card money, a row of its own under Sign out's (#1029).
-    .account-gift-card {
-      flex-basis: 100%;
     }
   }
 

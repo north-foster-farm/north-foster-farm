@@ -106,7 +106,7 @@
               "email_address": "customer@example.com",
               "phone_number": "+15555550100"
             },
-            "canceled_at": "2026-12-15T14:27:31.195Z"
+            "canceled_at": "2026-12-15T20:44:38.898Z"
           }
         }
       ],
@@ -114,8 +114,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:27:29.880Z",
-      "updated_at": "2026-12-15T14:27:31.864Z",
+      "created_at": "2026-12-15T20:44:34.143Z",
+      "updated_at": "2026-12-15T20:44:41.277Z",
       "state": "CANCELED",
       "version": 3,
       "reference_id": "NFF-2610-FIXT",
@@ -135,7 +135,7 @@
         "amount": 5400,
         "currency": "USD"
       },
-      "closed_at": "2026-12-15T14:27:31.864Z",
+      "closed_at": "2026-12-15T20:44:41.277Z",
       "total_service_charge_money": {
         "amount": 0,
         "currency": "USD"

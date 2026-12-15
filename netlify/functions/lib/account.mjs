@@ -45,9 +45,9 @@ import * as paypalApi from "./paypal.mjs";
 import { pickupSchedule } from "./pickups.mjs";
 import {
   REMINDERS, amendOrder, answerQuestion, cartKey, cartOwner, dueOn,
-  getCartOf, getOrder, keptFee, ordersFor, paidByHand, paidTotal, paymentRef,
-  paymentsOf,
-  questionOpen, refundedTotal, reminderPrefs, saveCustomer, settledRefunds,
+  getCartOf, getOrder, keptFee, ordersFor, paidByHand, paymentRef,
+  paymentsOf, questionOpen, refundPlan, reminderPrefs, saveCustomer,
+  settledRefunds,
 } from "./records.mjs";
 import { mailLinks, orderUrlFor } from "./site.mjs";
 import * as squareApi from "./square.mjs";
@@ -304,13 +304,15 @@ export const cancelOrder = async (stores, customer, id, {
   // The packs will not ship; put them back for the next customer.
   await adjust(stores, order.lines, 1);
 
-  // What the farm will send back (T1a): everything not yet back, less
-  // a fee a missed delivery kept.
+  // What the farm will send back (T1a), as its refund will split it:
+  // everything not yet back, less a fee a missed delivery kept, the
+  // account's credit named apart (2026-12-15).
+  const back = refundPlan(current);
+
   await sendForOrder(stores, flagged, "orderCancelled",
     orderCancelled(flagged, {
-      by: "customer",
-      refunded: paidTotal(current) - refundedTotal(current) - keptFee(current),
-      links: mailLinks(env),
+      by: "customer", credited: back.credit, creditLater: true,
+      refunded: back.money, links: mailLinks(env),
     }), { mail, env, now });
   await notifyFarm(stores, await getOrder(stores, id), "farmRefundNeeded",
     farmRefundNeeded(order, customer, { links: mailLinks(env) }),

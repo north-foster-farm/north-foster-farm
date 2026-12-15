@@ -17,6 +17,7 @@ import { drawPickupDays, drawRounds } from "../order/pickup-days.js";
 import { label } from "../order/lib/zoned.mjs";
 import { forgetJoined, remember } from "../news/hide.js";
 import { drawBalancesHead } from "./balances-head.js";
+import { deletionCredit } from "../order/lib/balance-words.mjs";
 import { forget, showChick, signOut } from "../session/session.js";
 import { api } from "../utils/api.js";
 import {
@@ -952,16 +953,15 @@ class Account {
       })
     );
 
-    // The balances (#471, #608, #1029): store credit on Sign out's line
-    // for a buying group's member, and, as credit is the account's
-    // (#495, decision 6), for someone who left a group with some, and
-    // the gift card money on a line under it.
+    // The credit (#471, #608, #1029): both kinds as one amount on Sign
+    // out's line, a member's or, as credit is the account's (#495,
+    // decision 6), anyone's.
     const m = this.member;
 
     drawBalancesHead({
       ...this.held,
       credit: m ? m.credit || 0 : this.credit || 0,
-    }, { member: !!m });
+    });
   }
 
   renderAddress() {
@@ -1212,6 +1212,7 @@ class Account {
       () => {
         form.reset();
         this.deleteNote("");
+        this.drawDeleteCredit();
         address.textContent = this.customer.email;
         copied.textContent = "";
         copy.textContent = "Copy";
@@ -1244,6 +1245,25 @@ class Account {
       e.preventDefault();
       this.deleteDetails();
     });
+  }
+
+  // What deletion does to the account's credit (2026-12-15): as the
+  // page loaded it, then read afresh, as a gift card added since then
+  // changed it.
+  async drawDeleteCredit() {
+    const line = document.getElementById("delete-credit");
+    const draw = (held) => {
+      const text = deletionCredit(held.giftCard || 0, held.credit || 0);
+
+      line.textContent = text;
+      line.hidden = !text;
+    };
+
+    draw(this.held || {});
+
+    const { ok, data } = await api("/api/me");
+
+    if (ok && data && data.signedIn) draw(data.member || data);
   }
 
   // The line under the field: why Confirm did nothing, or why the
@@ -1450,9 +1470,11 @@ class Account {
       row("Delivery fee",
         t.deliveryFee ? `+${dollars(t.deliveryFee)}` : "Free");
     }
-    // The balances the order used (#1029), as the cart showed them.
-    if (t.credit) row("Store credit", `−${dollars(t.credit)}`);
-    if (t.giftCard) row("Gift card", `−${dollars(t.giftCard)}`);
+    // The credit the order used (#1029), both kinds in one row as the
+    // cart showed it (2026-12-15: a row for each).
+    const used = (t.credit || 0) + (t.giftCard || 0);
+
+    if (used) row("Credit", `−${dollars(used)}`);
     row("Total", dollars(t.total), "account-totals-total");
     if (order.payments.length) {
       row("Paid with", paidWithLine(order.payments));

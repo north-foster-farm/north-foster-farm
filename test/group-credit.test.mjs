@@ -63,15 +63,16 @@ describe("credit in the totals", () => {
     // More credit than the order: the order's worth, no more.
     assert.equal(at(9000).total, 0);
     assert.equal(at(9000).credit, 5500);
-    // On a delivery the credit covers the items, never the fee (fakes
-    // audit, 6426321360, C1): Square applies the credit discount to
-    // the items alone, so the fee is always money.
+    // On a delivery the credit covers the fee too (2026-12-15,
+    // criterion 4 of test/one-credit.test.mjs; it covered the items
+    // alone until then, the fakes audit's C1): Square gets the fee's
+    // charge lowered instead.
     const delivered = at(10_000, { method: "delivery",
       zipStatus: "approved" });
 
     assert.equal(delivered.deliveryFee, 500);
-    assert.equal(delivered.credit, 5500);
-    assert.equal(delivered.total, 500);
+    assert.equal(delivered.credit, 6000);
+    assert.equal(delivered.total, 0);
     // Never negative, never a fraction.
     assert.equal(at(-500).credit, undefined);
     assert.equal(at(1250.7).credit, 1250);
@@ -403,7 +404,8 @@ describe("whose credit, and when", () => {
       // A balance that changed is said as the copy deck says it (E,
       // 2026-12-15), for every checkout, not only a Venmo capture.
       assert.equal(second.status, 422);
-      assert.equal(data.errors.total, "Your store credit changed since " +
+      // (2026-12-15: "credit", criterion 1 of test/one-credit.test.mjs.)
+      assert.equal(data.errors.total, "Your credit changed since " +
         "this page loaded. Check the new total, then place your order " +
         "again.");
       assert.equal(data.totals.credit, undefined);
@@ -466,8 +468,10 @@ describe("whose credit, and when", () => {
 });
 
 // The fakes audit's C1 (6426321360): Square applies the credit
-// discount to the items alone, so credit never covers the delivery
-// fee, and a zero-pay Square refuses fails the order.
+// discount to the items alone, and a zero-pay Square refuses fails the
+// order. Since 2026-12-15 credit covers the delivery fee too, by a
+// lower fee charge (criteria 4 and 5 of test/one-credit.test.mjs).
+// Until then it never did, and the fee was money.
 describe("credit and the delivery fee", () => {
   const cfg = settings({
     SQUARE_ACCESS_TOKEN: "tok", SQUARE_LOCATION_ID: "LOC",
@@ -523,8 +527,8 @@ describe("credit and the delivery fee", () => {
       delivery: { address1: "1 Main St", town: "Foster", zip: "02825",
         cooler: "Porch" },
     },
-    claimedTotal: 500,
-    payment: { method: "card", sourceId: "cnon:tok" },
+    claimedTotal: 0,
+    payment: { method: "credit" },
     use: { credit: true },
     ...overrides,
   });
@@ -564,7 +568,8 @@ describe("credit and the delivery fee", () => {
       flags: { zipUnlisted: false, totalMismatch: false },
     }, "CUST", cfg);
     // $60 of items, the $5 tier, the $5 fee: credit of $100 covers the
-    // items' net, $55, and the fee is the money due.
+    // items' net, $55, as a discount, and the fee by leaving its charge
+    // off (2026-12-15: the fee was the money due).
     const t = computeTotals({
       lines: [{ sku: SKU, qty: 2 }], method: "delivery", index, money,
       zipStatus: "approved", credit: 10_000, use: { credit: true },
@@ -574,32 +579,34 @@ describe("credit and the delivery fee", () => {
       - t.discountAmount;
     const creditLine = o.discounts.find((d) => d.name === "Store credit");
 
-    assert.equal(t.credit, 5500);
-    assert.equal(t.total, 500);
+    assert.equal(t.credit, 6000);
+    assert.equal(t.total, 0);
     assert.ok(creditLine.amount_money.amount <= itemsNet);
     assert.equal(creditLine.amount_money.amount, 5500);
-    assert.deepEqual(o.service_charges.map((c) => [c.name,
-      c.amount_money.amount]), [["Delivery fee", 500]]);
-    // Square's total: items less every discount, plus the fee.
+    assert.deepEqual((o.service_charges || []).map((c) => [c.name,
+      c.amount_money.amount]), []);
+    // Square's total: items less every discount, and no fee left.
     const discounts = o.discounts.reduce((s, d) => s + d.amount_money.amount,
       0);
 
-    assert.equal(6000 - discounts + 500, t.total);
+    assert.equal(6000 - discounts, t.total);
   });
 
-  it("charges the fee by card on a delivery the credit covers", async () => {
-    const { stores, cookie } = await member(10_000);
-    const { square, calls } = fakeSquare();
-    const res = await send(stores, square, delivery(), cookie);
-    const data = await res.json();
+  // 2026-12-15: this charged the fee by card, which credit could not
+  // pay.
+  it("takes no card on a delivery the credit covers, fee and all",
+    async () => {
+      const { stores, cookie } = await member(10_000);
+      const { square, calls } = fakeSquare();
+      const res = await send(stores, square, delivery(), cookie);
+      const data = await res.json();
 
-    assert.equal(res.status, 200, JSON.stringify(data));
-    assert.equal(data.totals.credit, 5500);
-    assert.equal(data.totals.total, 500);
-    assert.deepEqual(calls.map((c) => c[0]), ["order", "payment"]);
-    assert.deepEqual(calls[1], ["payment", 500]);
-    assert.equal(await creditBalance(stores, EMAIL, now), 4500);
-  });
+      assert.equal(res.status, 200, JSON.stringify(data));
+      assert.equal(data.totals.credit, 6000);
+      assert.equal(data.totals.total, 0);
+      assert.deepEqual(calls.map((c) => c[0]), ["order", "zero"]);
+      assert.equal(await creditBalance(stores, EMAIL, now), 4000);
+    });
 
   // Credit is the account's (James, #495 decision 6): someone in no
   // group, as after leaving one, still spends it signed in.
@@ -614,19 +621,20 @@ describe("credit and the delivery fee", () => {
       const data = await res.json();
 
       assert.equal(res.status, 200, JSON.stringify(data));
-      assert.equal(data.totals.credit, 5500);
+      assert.equal(data.totals.credit, 6000);
       assert.equal((await getOrder(stores, data.orderId)).creditFrom, EMAIL);
-      assert.equal(await creditBalance(stores, EMAIL, now), 4500);
+      assert.equal(await creditBalance(stores, EMAIL, now), 4000);
 
       const out = await send(stores, square, delivery({
         idempotencyKey: "6f7c1e3a-9c9b-4b3a-8e9d-1a2b3c4d5e6f",
         claimedTotal: 6000, use: undefined,
+        payment: { method: "card", sourceId: "cnon:tok" },
       }));
       const signedOut = await out.json();
 
       assert.equal(out.status, 200, JSON.stringify(signedOut));
       assert.equal(signedOut.totals.credit, undefined);
-      assert.equal(await creditBalance(stores, EMAIL, now), 4500);
+      assert.equal(await creditBalance(stores, EMAIL, now), 4000);
     });
 
   it("fails the order, with nothing recorded, when the zero-pay fails",

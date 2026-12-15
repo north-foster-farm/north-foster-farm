@@ -15,7 +15,7 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_40",
+      "idempotency_key": "IDEMPOTENCY_KEY_41",
       "order": {
         "location_id": "LOCATION_ID_1",
         "reference_id": "NFF-2610-FIXT",

@@ -54,7 +54,6 @@ export const drawSums = (root, s, lastTotal) => {
   drawDiscount(root, s);
   drawFee(root, s);
   drawBalance(root, "[data-cart-credit]", s.credit);
-  drawBalance(root, "[data-cart-gift-card]", s.giftCard);
 
   const total = qs(root, "[data-total='total']");
 

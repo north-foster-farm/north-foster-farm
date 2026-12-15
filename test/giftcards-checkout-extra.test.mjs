@@ -83,7 +83,7 @@ describe("the request's use", () => {
       { use: { credit: "yes" } });
 
     assert.equal(status, 422);
-    assert.equal(data.errors.payment, "Choose which balance to use.");
+    assert.equal(data.errors.payment, "Choose whether to use your credit.");
   });
 
   it("asks a signed-out customer to sign in to use a balance", async () => {
@@ -91,7 +91,7 @@ describe("the request's use", () => {
       { use: { giftCard: true } });
 
     assert.equal(status, 422);
-    assert.equal(data.errors.payment, "Sign in to use your balance.");
+    assert.equal(data.errors.payment, "Sign in to use your credit.");
   });
 });
 
@@ -210,22 +210,26 @@ describe("the farm's own grants", () => {
 });
 
 describe("the page's sums and words", () => {
-  it("lets gift card money pay the fees, never store credit", () => {
+  // (2026-12-15: store credit pays the fees too, and first, criterion 4
+  // of test/one-credit.test.mjs.)
+  it("lets store credit pay the fees before gift card money", () => {
     const both = { credit: true, giftCard: true };
-
-    assert.deepEqual(balancesUsed({
+    const covered = balancesUsed({
       products: 5000, fees: 800, credit: 9000, giftCard: 9000, use: both,
-    }), { credit: 5000, giftCard: 800, fee: 800 });
-    assert.deepEqual(balancesUsed({
+    });
+    const none = balancesUsed({
       products: 5000, fees: 800, credit: 9000, giftCard: 9000, use: null,
-    }), { credit: 0, giftCard: 0, fee: 0 });
+    });
+
+    assert.deepEqual([covered.credit, covered.giftCard], [5800, 0]);
+    assert.deepEqual([none.credit, none.giftCard], [0, 0]);
   });
 
   it("says what a balance takes off and what is left to pay", () => {
     assert.equal(balanceNote(4200, 5200),
-      "$42 of your balance comes off. $52 to pay.");
+      "$42 of your credit comes off. $52 to pay.");
     assert.equal(balanceNote(5500, 0),
-      "Your balance covers this order: $55, nothing to pay.");
+      "Your credit covers this order: $55, nothing to pay.");
   });
 });
 
@@ -258,12 +262,14 @@ describe("after the reviews", () => {
       /gift card paid/);
   });
 
-  it("lists store credit, then gift card, then the money", () => {
+  // (2026-12-15: both kinds read "Credit", once, criterion 7 of
+  // test/one-credit.test.mjs.)
+  it("lists credit, then the money", () => {
     assert.equal(paidWithLine([
       { via: "square", method: "card", brand: "VISA", last4: "4242" },
       { via: "giftcard", method: "giftcard" },
       { via: "credit", method: "credit" },
-    ]), "Store credit, then Gift card, then Visa ending 4242");
+    ]), "Credit, then Visa ending 4242");
   });
 
   it("tells a covered pickup its time is set", () => {
@@ -301,7 +307,7 @@ describe("after the reviews", () => {
 
       assert.match(balanceMoved({
         use, claimed: 2500, total: 5500, plenty: () => 2500,
-      }), /^Your gift card balance changed since this page loaded\./);
+      }), /^Your credit changed since this page loaded\./);
       assert.equal(balanceMoved({
         use, claimed: 2500, total: 5500, plenty: () => 3000,
       }), null);

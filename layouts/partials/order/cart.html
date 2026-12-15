@@ -72,15 +72,11 @@
           <dt>Delivery fee</dt>
           <dd data-total="fee">+$0</dd>
         </div>
-        {{/* The account's balances while their boxes are checked
-             (#1029), above the total, styled as the discount row. Gift card
-             first, as the copy deck (C) lists them. */}}
-        <div class="order-cart-row order-cart-credit" data-cart-gift-card hidden>
-          <dt>Gift card</dt>
-          <dd data-total="gift-card">&minus;$0</dd>
-        </div>
+        {{/* The account's credit while its box is checked (#1029),
+             above the total, styled as the discount row: one row for
+             both kinds since 2026-12-15 (it was a row for each). */}}
         <div class="order-cart-row order-cart-credit" data-cart-credit hidden>
-          <dt>Store credit</dt>
+          <dt>Credit</dt>
           <dd data-total="credit">&minus;$0</dd>
         </div>
       </dl>

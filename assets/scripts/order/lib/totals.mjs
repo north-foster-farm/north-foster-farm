@@ -160,11 +160,12 @@ export const lockOn = (lock, day) =>
 // `giftCard` its gift card money (#1029), in cents, as much of each
 // as it holds: stored value, not a discount, so each comes off after
 // every discount, and only when `use` says the customer chose it
-// (`use.credit`, `use.giftCard`). Store credit covers the products,
-// gift card money what is left of them and then the fees
-// (balances.mjs), and `total` is then the money due. `credit`,
-// `giftCard` and `giftCardFee` (the gift card money that paid fees)
-// are on the totals only when above zero. The fees stay as charged.
+// (`use.credit`, `use.giftCard`). Store credit, then gift card money,
+// covers the products and then the fees (balances.mjs, 2026-12-15),
+// and `total` is then the money due. `credit`, `creditFee` (the store
+// credit that paid fees), `giftCard` and `giftCardFee` (the gift card
+// money that did) are on the totals only when above zero. The fees
+// stay as charged.
 // `perks` is the customer's perk types in force (#514, lib/perks.mjs),
 // which the caller has read from the signed-in account or the
 // customer's record. A perk that lifts the fee waives it as a pass
@@ -241,10 +242,9 @@ export const computeTotals = ({
           ? `${byGroup.label} (${byGroup.percent}%)`
           : (bulk.tier ? `Bulk discount ($${bulk.tier}+)` : null)));
   const owedBeforeCredit = subtotal - discountAmount + deliveryFee;
-  // Store credit covers the items, never the delivery fee: Square
-  // carries it as an order discount, which it applies to the items
-  // alone (fakes audit, 6426321360, C1). Gift card money on a fee
-  // lowers the fee's charge in Square instead (square-shapes.mjs).
+  // Square applies an order discount to the items alone (fakes audit,
+  // 6426321360, C1), so a balance spent on a fee lowers the fee's
+  // charge in Square instead (square-shapes.mjs).
   const used = balancesUsed({
     products: subtotal - discountAmount, fees: deliveryFee, credit,
     giftCard, use,

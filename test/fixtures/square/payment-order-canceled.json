@@ -39,8 +39,8 @@
     ],
     "payment": {
       "id": "PAYMENT_ID_7",
-      "created_at": "2026-12-15T14:26:57.733Z",
-      "updated_at": "2026-12-15T14:26:57.913Z",
+      "created_at": "2026-12-15T20:43:40.505Z",
+      "updated_at": "2026-12-15T20:43:40.679Z",
       "amount_money": {
         "amount": 6500,
         "currency": "USD"
@@ -65,15 +65,15 @@
         "avs_status": "AVS_ACCEPTED",
         "statement_description": "SQ *DEFAULT TEST ACCOUNT",
         "card_payment_timeline": {
-          "authorized_at": "2026-12-15T14:26:57.857Z",
-          "voided_at": "2026-12-15T14:26:57.913Z"
+          "authorized_at": "2026-12-15T20:43:40.629Z",
+          "voided_at": "2026-12-15T20:43:40.679Z"
         }
       },
       "location_id": "LOCATION_ID_1",
       "order_id": "ORDER_ID_3",
       "reference_id": "NFF-2610-FIXT",
       "risk_evaluation": {
-        "created_at": "2026-12-15T14:26:57.857Z",
+        "created_at": "2026-12-15T20:43:40.630Z",
         "risk_level": "NORMAL"
       },
       "buyer_email_address": "customer@example.com",
@@ -88,7 +88,7 @@
         "currency": "USD"
       },
       "delay_action": "CANCEL",
-      "delayed_until": "2026-12-22T14:26:57.733Z",
+      "delayed_until": "2026-12-22T20:43:40.505Z",
       "application_details": {
         "square_product": "ECOMMERCE_API",
         "application_id": "APPLICATION_ID_1"

@@ -512,10 +512,18 @@ balance_order() {
     --argjson current "$(jq -c .response.order "$OUT")")"
 }
 
-# More store credit than the products: the "Store credit" discount is
-# capped at them, and the delivery fee is charged whole.
+# More store credit than the products and the fee: the "Store credit"
+# discount is capped at the products, and the rest pays the delivery
+# fee, so its charge is left off and nothing is due (2026-12-15: store
+# credit paid the products alone, and the fee was charged whole).
 balance_order store-credit '{"credit": 10000, "use": {"credit": true}}'
 cancel_order order-cancel-store-credit "$ARGS"
+
+# Store credit on the products and part of the fee (2026-12-15): the
+# "Store credit" discount is the products' part, the delivery charge
+# lowered by the rest.
+balance_order store-credit-fee '{"credit": 5800, "use": {"credit": true}}'
+cancel_order order-cancel-store-credit-fee "$ARGS"
 
 # Gift card money on the products and part of the fee: the "Gift card"
 # discount is the products' part, the delivery charge lowered by the

@@ -276,7 +276,9 @@ const place = async (req, {
   const use = readUse(payload.use);
 
   if (!use) {
-    return json(422, { errors: { payment: "Choose which balance to use." } });
+    return json(422, {
+      errors: { payment: "Choose whether to use your credit." },
+    });
   }
   if (wantsBalance(use) && !session) {
     return json(422, { errors: { payment: NO_SESSION } });
@@ -605,7 +607,7 @@ const place = async (req, {
       await endCapture();
 
       return json(422, {
-        errors: { total: changedMessage(order, held) },
+        errors: { total: changedMessage() },
         totals: fresh.ok ? fresh.order.totals : order.totals,
       });
     }

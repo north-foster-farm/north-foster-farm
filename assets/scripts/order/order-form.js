@@ -1011,22 +1011,24 @@ export class OrderForm {
     return lockOf({ member: this.state.member, ...this.pricedOn() });
   }
 
-  // The balances the customer chose (#1029), from the boxes in Place
-  // your order (form/balances.js). A change to a paid order uses none.
+  // The balances the customer chose (#1029), from the credit box in
+  // Place your order (form/balances.js). A change to a paid order uses
+  // none.
   use() {
     return this.state.editing ? null : chosenBalances(this.form);
   }
 
-  // The order's `use`, only when a box is checked, so an order that
-  // uses no balance posts as it always has.
+  // The order's `use` while the credit box is shown, checked or not
+  // (2026-12-15: only when checked), so an order from an account with
+  // no credit posts as it always has.
   useField() {
     const use = this.use();
 
-    return use && (use.credit || use.giftCard) ? { use } : {};
+    return use ? { use } : {};
   }
 
-  // A box for each balance the account holds, none while a paid order
-  // is being changed.
+  // The one credit box while the account holds any, none while a paid
+  // order is being changed.
   renderBalances() {
     const s = this.state;
 

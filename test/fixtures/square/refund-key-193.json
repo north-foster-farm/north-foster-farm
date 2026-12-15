@@ -15,7 +15,7 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_47",
+      "idempotency_key": "IDEMPOTENCY_KEY_48",
       "payment_id": "PAYMENT_ID_16",
       "amount_money": {
         "amount": 100,
@@ -33,9 +33,9 @@
         "currency": "USD"
       },
       "payment_id": "PAYMENT_ID_16",
-      "order_id": "ORDER_ID_25",
-      "created_at": "2026-12-15T14:28:01.625Z",
-      "updated_at": "2026-12-15T14:28:01.671Z",
+      "order_id": "ORDER_ID_26",
+      "created_at": "2026-12-15T20:46:06.329Z",
+      "updated_at": "2026-12-15T20:46:06.377Z",
       "location_id": "LOCATION_ID_1",
       "reason": "Fixture key limit",
       "destination_type": "CARD"

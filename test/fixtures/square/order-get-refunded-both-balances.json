@@ -9,7 +9,7 @@
   "status": 200,
   "request": {
     "method": "GET",
-    "path": "/v2/orders/ORDER_ID_17",
+    "path": "/v2/orders/ORDER_ID_18",
     "headers": {
       "Square-Version": "2026-09-16"
     },
@@ -17,11 +17,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_17",
+      "id": "ORDER_ID_18",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_14",
+          "uid": "LINE_ITEM_UID_15",
           "quantity": "2",
           "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
           "base_price_money": {
@@ -50,24 +50,24 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_29",
-              "discount_uid": "APPLIED_DISCOUNT_UID_30",
+              "uid": "APPLIED_DISCOUNT_UID_33",
+              "discount_uid": "APPLIED_DISCOUNT_UID_34",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
               }
             },
             {
-              "uid": "APPLIED_DISCOUNT_UID_31",
-              "discount_uid": "APPLIED_DISCOUNT_UID_32",
+              "uid": "APPLIED_DISCOUNT_UID_35",
+              "discount_uid": "APPLIED_DISCOUNT_UID_36",
               "applied_money": {
                 "amount": 1500,
                 "currency": "USD"
               }
             },
             {
-              "uid": "APPLIED_DISCOUNT_UID_33",
-              "discount_uid": "APPLIED_DISCOUNT_UID_34",
+              "uid": "APPLIED_DISCOUNT_UID_37",
+              "discount_uid": "APPLIED_DISCOUNT_UID_38",
               "applied_money": {
                 "amount": 2000,
                 "currency": "USD"
@@ -87,7 +87,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_30",
+          "uid": "APPLIED_DISCOUNT_UID_34",
           "name": "Bulk discount ($50+)",
           "amount_money": {
             "amount": 500,
@@ -101,7 +101,7 @@
           "scope": "ORDER"
         },
         {
-          "uid": "APPLIED_DISCOUNT_UID_34",
+          "uid": "APPLIED_DISCOUNT_UID_38",
           "name": "Store credit",
           "amount_money": {
             "amount": 2000,
@@ -115,7 +115,7 @@
           "scope": "ORDER"
         },
         {
-          "uid": "APPLIED_DISCOUNT_UID_32",
+          "uid": "APPLIED_DISCOUNT_UID_36",
           "name": "Gift card",
           "amount_money": {
             "amount": 1500,
@@ -131,7 +131,7 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_13",
+          "uid": "FULFILLMENT_UID_14",
           "type": "DELIVERY",
           "state": "PROPOSED",
           "delivery_details": {
@@ -148,7 +148,7 @@
               }
             },
             "schedule_type": "SCHEDULED",
-            "placed_at": "2026-12-15T14:27:43.577Z",
+            "placed_at": "2026-12-15T20:45:05.934Z",
             "deliver_at": "2026-12-22T15:00:00.000Z",
             "note": "prefers text · cooler: yes · heard via Fixture recorder",
             "managed_delivery": false
@@ -159,8 +159,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:27:42.093Z",
-      "updated_at": "2026-12-15T14:27:47.114Z",
+      "created_at": "2026-12-15T20:45:04.116Z",
+      "updated_at": "2026-12-15T20:45:09.467Z",
       "state": "OPEN",
       "version": 7,
       "reference_id": "NFF-2610-FIXT",
@@ -184,8 +184,8 @@
         {
           "id": "PAYMENT_ID_14",
           "location_id": "LOCATION_ID_1",
-          "transaction_id": "ORDER_ID_17",
-          "created_at": "2026-12-15T14:27:43.320Z",
+          "transaction_id": "ORDER_ID_18",
+          "created_at": "2026-12-15T20:45:05.652Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 2500,

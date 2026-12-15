@@ -21,25 +21,24 @@
             {{/* The address in the headings' type, bold, and Sign out
                  under it as a quiet link, so the address has the width
                  (#303). On Sign out's line, after a dot, the credit
-                 balance (#471, #608): for a buying group's member and
-                 for anyone with credit, a member or not (#495,
-                 decision 6). No group's name here (James, #608): it
+                 (#471, #608): for anyone with credit, a member or not
+                 (#495, decision 6; since 2026-12-15 a member with none
+                 sees no line). No group's name here (James, #608): it
                  heads the Membership tab. main.js fills the credit and
                  marks the line, which draws the dot. */}}
             <div class="account-who">
               <p class="account-email" id="account-email"></p>
               <div class="account-under" id="account-under">
                 {{ partial "busy-button.html" (dict "label" "Sign out" "busy" "Signing out" "class" "account-signout" "plain" true "start" true "id" "account-signout" "type" "button" "error" true) }}
-                {{/* The store credit, whole as "Store credit: $N" (#1029);
-                     account/balances-head.js fills it. */}}
+                {{/* The store credit and the gift card money as one
+                     amount, whole as "Credit: $N" (#1029; since
+                     2026-12-15, when the gift card money had a line of
+                     its own). account/balances-head.js fills it. */}}
                 <span class="account-credit" id="account-credit" data-credit-balance hidden></span>
-                {{/* The gift card money, "Gift card: $50", a row of its
-                     own under Sign out's (#1029, the copy deck's section
-                     D, call G), and under it that it never expires (call
-                     H). account/balances-head.js fills both. */}}
-                <span class="account-credit account-gift-card" id="account-gift-card" data-gift-card-balance hidden></span>
               </div>
-              <p class="account-credit account-gift-card-note" id="account-gift-card-note" hidden>Your gift card balance has no expiration date and carries no fees.</p>
+              {{/* Under it, that the credit never expires (the copy
+                   deck's section D, call H). */}}
+              <p class="account-credit account-credit-note" id="account-credit-note" hidden>Your credit has no expiration date and carries no fees.</p>
             </div>
           </header>
 
@@ -72,11 +71,11 @@
             <p class="account-download" data-download-row hidden><button type="button" class="btn btn-sm btn-outline-primary" data-download="orders">Download all orders (CSV)</button></p>
             <p class="account-empty" id="orders-empty" hidden>No orders yet.</p>
             <div id="orders-list"></div>
-            {{/* #1029: add a gift card, and the balance once there is
-                 one (scripts/gift-cards/panel.js). */}}
+            {{/* #1029: add a gift card to the account's credit
+                 (scripts/gift-cards/panel.js). The head shows the
+                 credit (2026-12-15: this showed the gift card money). */}}
             <div class="gift-card-panel mt-5" data-gift-cards>
               <h2 class="h5">Gift cards</h2>
-              <p data-gift-balance-line hidden>Gift card balance: <span data-gift-card-balance></span></p>
               {{ partial "gift-card-add.html" (dict "id" "account") }}
             </div>
           </section>
@@ -374,11 +373,14 @@
             {{/* The full-screen takeover (#303). A modal <dialog>: the
                  page behind is inert, so focus stays inside, and Escape
                  or the close button shuts it while nothing is sending. */}}
-            <dialog class="account-delete-dialog" id="delete-dialog" aria-labelledby="delete-dialog-h" aria-describedby="delete-dialog-text">
+            <dialog class="account-delete-dialog" id="delete-dialog" aria-labelledby="delete-dialog-h" aria-describedby="delete-dialog-text delete-credit">
               <div class="account-delete-dialog-inner">
                 <button class="btn-close account-delete-close" type="button" aria-label="Close" data-delete-close></button>
                 <h2 class="h3" id="delete-dialog-h">Confirm account deletion</h2>
                 <p id="delete-dialog-text">Deleting your account is permanent. Enter your email address to confirm.</p>
+                {{/* What happens to the account's credit (2026-12-15),
+                     main.js fills it while there is some. */}}
+                <p id="delete-credit" hidden></p>
                 {{/* The address to copy and paste into the field (#346). */}}
                 <div class="account-delete-copy">
                   <span class="account-delete-address" id="delete-address"></span>

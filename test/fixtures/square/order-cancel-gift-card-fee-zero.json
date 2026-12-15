@@ -9,7 +9,7 @@
   "status": 200,
   "request": {
     "method": "PUT",
-    "path": "/v2/orders/ORDER_ID_16",
+    "path": "/v2/orders/ORDER_ID_17",
     "headers": {
       "Square-Version": "2026-09-16",
       "Content-Type": "application/json"
@@ -24,11 +24,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_16",
+      "id": "ORDER_ID_17",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_13",
+          "uid": "LINE_ITEM_UID_14",
           "quantity": "2",
           "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
           "base_price_money": {
@@ -57,16 +57,16 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_25",
-              "discount_uid": "APPLIED_DISCOUNT_UID_26",
+              "uid": "APPLIED_DISCOUNT_UID_29",
+              "discount_uid": "APPLIED_DISCOUNT_UID_30",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
               }
             },
             {
-              "uid": "APPLIED_DISCOUNT_UID_27",
-              "discount_uid": "APPLIED_DISCOUNT_UID_28",
+              "uid": "APPLIED_DISCOUNT_UID_31",
+              "discount_uid": "APPLIED_DISCOUNT_UID_32",
               "applied_money": {
                 "amount": 5500,
                 "currency": "USD"
@@ -86,7 +86,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_26",
+          "uid": "APPLIED_DISCOUNT_UID_30",
           "name": "Bulk discount ($50+)",
           "amount_money": {
             "amount": 500,
@@ -100,7 +100,7 @@
           "scope": "ORDER"
         },
         {
-          "uid": "APPLIED_DISCOUNT_UID_28",
+          "uid": "APPLIED_DISCOUNT_UID_32",
           "name": "Gift card",
           "amount_money": {
             "amount": 5500,
@@ -116,7 +116,7 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_12",
+          "uid": "FULFILLMENT_UID_13",
           "type": "DELIVERY",
           "state": "CANCELED",
           "delivery_details": {
@@ -135,7 +135,7 @@
             "schedule_type": "SCHEDULED",
             "deliver_at": "2026-12-22T15:00:00.000Z",
             "note": "prefers text · cooler: yes · gift card paid $5 of the fees · heard via Fixture recorder",
-            "canceled_at": "2026-12-15T14:27:40.922Z",
+            "canceled_at": "2026-12-15T20:45:02.436Z",
             "managed_delivery": false
           }
         }
@@ -144,8 +144,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:27:39.771Z",
-      "updated_at": "2026-12-15T14:27:41.512Z",
+      "created_at": "2026-12-15T20:45:00.602Z",
+      "updated_at": "2026-12-15T20:45:03.337Z",
       "state": "CANCELED",
       "version": 3,
       "reference_id": "NFF-2610-FIXT",
@@ -165,7 +165,7 @@
         "amount": 0,
         "currency": "USD"
       },
-      "closed_at": "2026-12-15T14:27:41.512Z",
+      "closed_at": "2026-12-15T20:45:03.337Z",
       "total_service_charge_money": {
         "amount": 0,
         "currency": "USD"

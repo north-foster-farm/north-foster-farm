@@ -55,10 +55,11 @@ test.describe("a member's credit (#471)", () => {
       await expect(page.locator("#account-app")).toBeVisible();
 
       // The head: the balance on the Sign out line, and no group's
-      // name (#608).
+      // name (#608). "Credit", the one name a customer reads (2026-12-15,
+      // e2e/one-credit.spec.mjs; this said "Store credit").
       const head = page.locator("#account-app .account-head");
 
-      await expect(head.getByText("Store credit: $100", { exact: true }))
+      await expect(head.getByText("Credit: $100", { exact: true }))
         .toBeVisible();
       await expect(head).not.toContainText(GYM, { useInnerText: true });
 
@@ -86,7 +87,7 @@ test.describe("a member's credit (#471)", () => {
 
       await expect(note).toBeVisible();
       await expect(note)
-        .toHaveText("Your balance covers this order: $55, nothing to pay.");
+        .toHaveText("Your credit covers this order: $55, nothing to pay.");
       await expect(page.locator("#pay-card-panel")).toBeHidden();
       await expect(order.submit).toBeVisible();
       await expect(order.submit).toBeEnabled();
@@ -111,7 +112,7 @@ test.describe("a member's credit (#471)", () => {
 
       // The balance on the account page follows.
       await page.goto("/account/");
-      await expect(head.getByText("Store credit: $45", { exact: true }))
+      await expect(head.getByText("Credit: $45", { exact: true }))
         .toBeVisible();
     });
 });

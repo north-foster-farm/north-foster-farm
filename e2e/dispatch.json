@@ -468,6 +468,7 @@
         "e2e/group-close-notice.spec.mjs",
         "e2e/group-code.spec.mjs",
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs",
         "e2e/group-delivery-removed.spec.mjs",
         "e2e/group-orders.spec.mjs",
@@ -589,6 +590,7 @@
         "e2e/group-close-notice.spec.mjs",
         "e2e/group-code.spec.mjs",
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs",
         "e2e/group-delivery-removed.spec.mjs",
         "e2e/group-orders.spec.mjs",
@@ -697,6 +699,7 @@
         "e2e/forms.spec.mjs",
         "e2e/group-code.spec.mjs",
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs",
         "e2e/keyboard.spec.mjs",
         "e2e/maintenance-bar.spec.mjs",
@@ -828,6 +831,7 @@
         "e2e/cancel-order.spec.mjs",
         "e2e/cart-sync.spec.mjs",
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs",
         "e2e/group-delivery-removed.spec.mjs",
         "e2e/history-download.spec.mjs",
@@ -878,6 +882,7 @@
         "e2e/cancel-order.spec.mjs",
         "e2e/cart-sync.spec.mjs",
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs",
         "e2e/history-download.spec.mjs",
         "e2e/keep-together.spec.mjs",
@@ -925,6 +930,7 @@
         "e2e/edit-order.spec.mjs",
         "e2e/email-change.spec.mjs",
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs",
         "e2e/header-chick.spec.mjs",
         "e2e/history-download.spec.mjs",
@@ -1700,6 +1706,7 @@
       ],
       "specs": [
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs"
       ]
     },
@@ -1709,6 +1716,14 @@
       ],
       "specs": [
         "e2e/giftcards-checkout.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/one-credit.spec.mjs"
+      ],
+      "specs": [
+        "e2e/one-credit.spec.mjs"
       ]
     },
     {
@@ -2036,6 +2051,7 @@
         "e2e/group-close-notice.spec.mjs",
         "e2e/group-code.spec.mjs",
         "e2e/giftcards-checkout.spec.mjs",
+        "e2e/one-credit.spec.mjs",
         "e2e/group-credit.spec.mjs",
         "e2e/group-orders.spec.mjs",
         "e2e/host-member.spec.mjs",

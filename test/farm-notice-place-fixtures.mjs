@@ -123,12 +123,15 @@ export const customerEmails = () => {
       { by: "customer", refunded: 6200, links }));
   }
 
-  const moved = order("delivery");
+  // A missed or moved delivery is told before any refund: the
+  // record's refund is for the cancel emails above (2026-12-15).
+  const unrefunded = { ...order("delivery"), refunds: [] };
+  const moved = { ...unrefunded };
 
   moved.attempted = { date: "2026-10-01" };
   keep("deliveryReminder/delivery", deliveryReminder(order("delivery"),
     { orderUrl, settingsUrl: "https://x/account/#settings", links }));
-  keep("missedDelivery/delivery", missedDelivery(order("delivery"),
+  keep("missedDelivery/delivery", missedDelivery(unrefunded,
     { pickUrl, links, now }));
   keep("movedDelivery/delivery", movedDelivery(moved,
     { pickUrl, links, now }));

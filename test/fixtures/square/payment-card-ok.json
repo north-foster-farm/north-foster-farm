@@ -32,8 +32,8 @@
   "response": {
     "payment": {
       "id": "PAYMENT_ID_1",
-      "created_at": "2026-12-15T14:26:21.103Z",
-      "updated_at": "2026-12-15T14:26:21.326Z",
+      "created_at": "2026-12-15T20:43:01.724Z",
+      "updated_at": "2026-12-15T20:43:01.951Z",
       "amount_money": {
         "amount": 5500,
         "currency": "USD"
@@ -58,15 +58,15 @@
         "avs_status": "AVS_ACCEPTED",
         "statement_description": "SQ *DEFAULT TEST ACCOUNT",
         "card_payment_timeline": {
-          "authorized_at": "2026-12-15T14:26:21.226Z",
-          "captured_at": "2026-12-15T14:26:21.326Z"
+          "authorized_at": "2026-12-15T20:43:01.847Z",
+          "captured_at": "2026-12-15T20:43:01.951Z"
         }
       },
       "location_id": "LOCATION_ID_1",
       "order_id": "ORDER_ID_1",
       "reference_id": "NFF-2610-FIXT",
       "risk_evaluation": {
-        "created_at": "2026-12-15T14:26:21.226Z",
+        "created_at": "2026-12-15T20:43:01.847Z",
         "risk_level": "NORMAL"
       },
       "buyer_email_address": "customer@example.com",
@@ -83,7 +83,7 @@
       "receipt_number": "RECEIPT_NUMBER_1",
       "receipt_url": "https://squareupsandbox.com/receipt/preview/PAYMENT_ID_1",
       "delay_action": "CANCEL",
-      "delayed_until": "2026-12-22T14:26:21.103Z",
+      "delayed_until": "2026-12-22T20:43:01.724Z",
       "application_details": {
         "square_product": "ECOMMERCE_API",
         "application_id": "APPLICATION_ID_1"

@@ -31,6 +31,12 @@
 // labeled with its amount, and the cart rows [data-cart-gift-card] and
 // [data-cart-credit]. The account page has [data-gift-card-balance]
 // and [data-credit-balance].
+//
+// Later on 2026-12-15 the owner gave the customer one balance,
+// "credit" (e2e/one-credit.spec.mjs): one box, [data-use-credit], one
+// cart row, [data-cart-credit], and one line in the account's head,
+// [data-credit-balance]. Criteria 9, 10 and 11 and "No expiry 5" here
+// read those.
 
 import {
   OrderPage, expect, test, unfoldCart, uniqueEmail,
@@ -74,16 +80,8 @@ const cartRow = (label, n) => new RegExp(
     dollars(n).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\s*$`
 );
 
-// Whether one box is wholly above the other.
-const stacked = (a, b) => a.y + a.height <= b.y || b.y + b.height <= a.y;
-
-// Whether either balance line holds the other, in the page.
-const nested = (root) => {
-  const gift = root.querySelector("[data-gift-card-balance]");
-  const store = root.querySelector("[data-credit-balance]");
-
-  return gift.contains(store) || store.contains(gift);
-};
+// The holder's credit: both kinds together.
+const HELD = CREDIT + GIFT;
 
 test.describe("checkout chooses a balance (#1029, step 2)", () => {
   test.skip(!backOffice().ready, BACK_OFFICE_MISSING);
@@ -123,25 +121,21 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   test("9. The order page shows a checkbox for each balance the " +
     "signed-in customer holds, unchecked, each with its amount and no " +
     "expiry date (2026-12-15: store credit never expires). A customer " +
-    "with no balance sees neither.", async ({
+    "with no balance sees neither. (Later on 2026-12-15: one box for " +
+    "both, \"Use credit ($N)\".)", async ({
     page, context, browser, baseURL, stockScope,
   }) => {
     await signIn(page, context, holder);
 
     const order = new OrderPage(page);
-    const gift = page.locator(GIFT_BOX);
     const store = page.locator(CREDIT_BOX);
 
     await order.open({ whole: 3 });
-    await expect(gift).toBeVisible();
     await expect(store).toBeVisible();
-    await expect(gift).not.toBeChecked();
     await expect(store).not.toBeChecked();
-    // The labels in the copy deck's words (2026-12-15, C).
-    await expect.poll(() => labelOf(gift))
-      .toBe(`Use gift card balance (${dollars(GIFT)})`);
+    await expect(page.locator(GIFT_BOX)).toBeHidden();
     await expect.poll(() => labelOf(store))
-      .toBe(`Use store credit (${dollars(CREDIT)})`);
+      .toBe(`Use credit (${dollars(HELD)})`);
 
     // Signed in with nothing held: the form is filled from the account,
     // and neither box is there. A browser of its own, as a second
@@ -162,7 +156,8 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   });
 
   test("10. Checking a box redraws the cart with a row for that balance " +
-    "and a lower total. Unchecking it restores them.",
+    "and a lower total. Unchecking it restores them. (Later on " +
+    "2026-12-15: one box and one row, \"Credit\".)",
   async ({ page, context, browser, baseURL, stockScope }) => {
     await signIn(page, context, holder);
 
@@ -172,24 +167,19 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     await unfoldCart(order);
 
     const before = (await order.total.textContent()).trim();
+    const check = page.locator(CREDIT_BOX);
+    const line = order.cart.locator("[data-cart-credit]");
 
-    for (const [box, row, label, amount] of [
-      [CREDIT_BOX, "[data-cart-credit]", "Store credit", CREDIT],
-      [GIFT_BOX, "[data-cart-gift-card]", "Gift card", GIFT],
-    ]) {
-      const check = page.locator(box);
-      const line = order.cart.locator(row);
+    await expect(line).toBeHidden();
+    await check.check();
+    await expect(line).toBeVisible();
+    await expect(line).toHaveText(cartRow("Credit", HELD));
+    await expect(order.cart.locator("[data-cart-gift-card]")).toBeHidden();
+    await expect(order.total).toHaveText(dollars(cents(before) - HELD));
 
-      await expect(line).toBeHidden();
-      await check.check();
-      await expect(line).toBeVisible();
-      await expect(line).toHaveText(cartRow(label, amount));
-      await expect(order.total).toHaveText(dollars(cents(before) - amount));
-
-      await check.uncheck();
-      await expect(line).toBeHidden();
-      await expect(order.total).toHaveText(before);
-    }
+    await check.uncheck();
+    await expect(line).toBeHidden();
+    await expect(order.total).toHaveText(before);
 
     // A delivery and gift card money enough for it: the total goes
     // down by the products and by the fee as well.
@@ -212,39 +202,31 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
 
     const fee = cents((await theirs.fee.textContent()).trim());
     const owed = cents((await theirs.total.textContent()).trim());
-    const giftLine = theirs.cart.locator("[data-cart-gift-card]");
+    const giftLine = theirs.cart.locator("[data-cart-credit]");
 
     // The fee is in the total, and the gift card money takes it all.
     expect(fee).toBeGreaterThan(0);
-    await fresh.locator(GIFT_BOX).check();
-    await expect(giftLine).toHaveText(cartRow("Gift card", owed));
+    await fresh.locator(CREDIT_BOX).check();
+    await expect(giftLine).toHaveText(cartRow("Credit", owed));
     await expect(theirs.total).toHaveText("$0");
     await own.close();
   });
 
   test("11. The account page shows the gift card balance and the store " +
     "credit as two lines, and neither shows an expiry date (2026-12-15: " +
-    "store credit never expires).",
+    "store credit never expires). (Later on 2026-12-15: one line for " +
+    "both, \"Credit: $N\".)",
   async ({ page, context }) => {
     await signIn(page, context, holder);
 
     const gift = page.locator("#account-under [data-gift-card-balance]");
     const store = page.locator("#account-app [data-credit-balance]");
 
-    await expect(gift).toBeVisible();
     await expect(store).toBeVisible();
-    // The head's lines in the copy deck's words (2026-12-15, D). Neither
-    // carries a date, and the gift card's no-expiry sentence sits under
-    // its line, outside it.
-    await expect(gift).toHaveText(`Gift card: ${dollars(GIFT)}`);
-    await expect(store).toHaveText(`Store credit: ${dollars(CREDIT)}`);
-    await expect(gift).not.toHaveText(WRITTEN);
-
-    // Two lines: one above the other, neither inside the other.
-    const boxes = [await gift.boundingBox(), await store.boundingBox()];
-
-    expect(stacked(...boxes), JSON.stringify(boxes)).toBe(true);
-    expect(await page.locator("#account-app").evaluate(nested)).toBe(false);
+    await expect(gift).toBeHidden();
+    // The head's one line, with no date in it.
+    await expect(store).toHaveText(`Credit: ${dollars(HELD)}`);
+    await expect(store).not.toHaveText(WRITTEN);
   });
 
   // The owner's decision of 2026-12-15, criterion 5 of
@@ -257,7 +239,7 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     // The account head and the Membership tab (the holder is a member).
     const store = page.locator("#account-app [data-credit-balance]");
 
-    await expect(store).toHaveText(`Store credit: ${dollars(CREDIT)}`);
+    await expect(store).toHaveText(`Credit: ${dollars(HELD)}`);
     await expect(store).not.toHaveText(WRITTEN);
     await expect(page.locator("#account-under")).not.toContainText(EXPIRY);
     await expect(page.locator("#acct-membership")).not.toContainText(EXPIRY);
@@ -269,7 +251,7 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     await order.open({ whole: 3 });
     await unfoldCart(order);
     await expect.poll(() => labelOf(box))
-      .toBe(`Use store credit (${dollars(CREDIT)})`);
+      .toBe(`Use credit (${dollars(HELD)})`);
     await box.check();
     await expect(order.cart.locator("[data-cart-credit]")).toBeVisible();
     await expect(order.cart).not.toContainText(EXPIRY);

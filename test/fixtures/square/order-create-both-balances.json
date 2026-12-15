@@ -15,7 +15,7 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_35",
+      "idempotency_key": "IDEMPOTENCY_KEY_36",
       "order": {
         "location_id": "LOCATION_ID_1",
         "reference_id": "NFF-2610-FIXT",
@@ -102,11 +102,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_17",
+      "id": "ORDER_ID_18",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_14",
+          "uid": "LINE_ITEM_UID_15",
           "quantity": "2",
           "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
           "base_price_money": {
@@ -135,24 +135,24 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_29",
-              "discount_uid": "APPLIED_DISCOUNT_UID_30",
+              "uid": "APPLIED_DISCOUNT_UID_33",
+              "discount_uid": "APPLIED_DISCOUNT_UID_34",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
               }
             },
             {
-              "uid": "APPLIED_DISCOUNT_UID_31",
-              "discount_uid": "APPLIED_DISCOUNT_UID_32",
+              "uid": "APPLIED_DISCOUNT_UID_35",
+              "discount_uid": "APPLIED_DISCOUNT_UID_36",
               "applied_money": {
                 "amount": 1500,
                 "currency": "USD"
               }
             },
             {
-              "uid": "APPLIED_DISCOUNT_UID_33",
-              "discount_uid": "APPLIED_DISCOUNT_UID_34",
+              "uid": "APPLIED_DISCOUNT_UID_37",
+              "discount_uid": "APPLIED_DISCOUNT_UID_38",
               "applied_money": {
                 "amount": 2000,
                 "currency": "USD"
@@ -172,7 +172,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_30",
+          "uid": "APPLIED_DISCOUNT_UID_34",
           "name": "Bulk discount ($50+)",
           "amount_money": {
             "amount": 500,
@@ -186,7 +186,7 @@
           "scope": "ORDER"
         },
         {
-          "uid": "APPLIED_DISCOUNT_UID_34",
+          "uid": "APPLIED_DISCOUNT_UID_38",
           "name": "Store credit",
           "amount_money": {
             "amount": 2000,
@@ -200,7 +200,7 @@
           "scope": "ORDER"
         },
         {
-          "uid": "APPLIED_DISCOUNT_UID_32",
+          "uid": "APPLIED_DISCOUNT_UID_36",
           "name": "Gift card",
           "amount_money": {
             "amount": 1500,
@@ -216,7 +216,7 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_13",
+          "uid": "FULFILLMENT_UID_14",
           "type": "DELIVERY",
           "state": "PROPOSED",
           "delivery_details": {
@@ -243,8 +243,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:27:42.093Z",
-      "updated_at": "2026-12-15T14:27:42.093Z",
+      "created_at": "2026-12-15T20:45:04.116Z",
+      "updated_at": "2026-12-15T20:45:04.116Z",
       "state": "OPEN",
       "version": 1,
       "reference_id": "NFF-2610-FIXT",

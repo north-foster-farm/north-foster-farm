@@ -23,20 +23,17 @@ const KINDS = [[CREDIT, "credit"], [GIFT_CARD, "giftCard"]];
 
 const amountOf = (order, field) => (order.totals && order.totals[field]) || 0;
 
-// The refusals a customer can act on (the copy deck, E).
-export const NO_SESSION = "Sign in to use your balance.";
-export const MOVING = "We're moving your balance to your new email " +
+// The refusals a customer can act on (the copy deck, E). The customer
+// reads both kinds as one, "credit" (2026-12-15: these said "your
+// balance", and a changed balance named its kind or "balances").
+export const NO_SESSION = "Sign in to use your credit.";
+export const MOVING = "We're moving your credit to your new email " +
   "address, so we couldn't use it just now. Try again in a minute.";
 // A ledger closed with its account's deletion (#1029). Draft wording.
 export const CLOSING = "Your account is being deleted, so we couldn't " +
   "take this order. Nothing was charged.";
-const CHANGED = {
-  credit: "Your store credit changed",
-  giftCard: "Your gift card balance changed",
-  both: "Your balances changed",
-};
-const AGAIN = " since this page loaded. Check the new total, then place " +
-  "your order again.";
+const CHANGED = "Your credit changed since this page loaded. Check the " +
+  "new total, then place your order again.";
 
 // The request's `use`, held to its shape: absent, or an object whose
 // `credit` and `giftCard` are each a boolean or absent, and nothing
@@ -75,26 +72,20 @@ export const available = async (stores, email, { reservedId, now }) => {
 };
 
 // The words for a balance that fell short of the order since the page
-// priced it: `fresh` is what available() reads now.
-const changedOf = (fields) =>
-  `${CHANGED[fields.length === 1 ? fields[0] : "both"]}${AGAIN}`;
-
-export const changedMessage = (order, fresh) => changedOf(KINDS
-  .map(([, field]) => field)
-  .filter((field) => fresh[field] < amountOf(order, field)));
+// priced it, whichever kind it was.
+export const changedMessage = () => CHANGED;
 
 // A balance that changed since the page priced the order, as the total
 // the page claimed shows it: the ledger gives less than the page took
 // off (`total` is above `claimed`), and with every balance plentiful
 // the claim would stand (`plenty()`, the total then, is at or below
-// it). -> the words naming the kinds the customer chose, or null for
-// a total that changed for another reason.
+// it). -> the words, or null for a total that changed for another
+// reason.
 export const balanceMoved = ({ use, claimed, total, plenty }) => {
   if (!wantsBalance(use) || !Number.isInteger(claimed)) return null;
   if (claimed >= total || plenty() > claimed) return null;
 
-  return changedOf(KINDS.map(([, field]) => field)
-    .filter((field) => use[field]));
+  return CHANGED;
 };
 
 // Enough of each balance for any order, to price one as if nothing

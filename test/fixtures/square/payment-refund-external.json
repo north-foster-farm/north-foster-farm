@@ -37,8 +37,8 @@
   "response": {
     "payment": {
       "id": "PAYMENT_ID_12",
-      "created_at": "2026-12-15T14:27:18.725Z",
-      "updated_at": "2026-12-15T14:27:18.820Z",
+      "created_at": "2026-12-15T20:44:12.390Z",
+      "updated_at": "2026-12-15T20:44:12.485Z",
       "amount_money": {
         "amount": 5500,
         "currency": "USD"

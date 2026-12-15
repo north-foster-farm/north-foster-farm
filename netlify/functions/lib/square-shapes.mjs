@@ -130,6 +130,15 @@ const stateFor = (zip) => {
   return zip.startsWith("0") ? "RI" : undefined;
 };
 
+// A balance that paid fees lowered the charges Square holds (#1029,
+// docs/gift-cards.md): the note says so, each kind by its name, so the
+// fee the farm sees matches the one the customer was charged. Store
+// credit pays fees since 2026-12-15.
+const feeNotes = (t) => [
+  ["store credit", t.creditFee], ["gift card", t.giftCardFee],
+].filter(([, cents]) => cents > 0)
+  .map(([kind, cents]) => `${kind} paid ${dollars(cents)} of the fees`);
+
 const staffNote = (order) => {
   const bits = [];
   const f = order.fulfilment;
@@ -159,13 +168,7 @@ const staffNote = (order) => {
     bits.unshift(`changed; pack ${order.lines
       .map((l) => `${l.qty} × ${l.label || l.name}`).join(", ")}`);
   }
-  // Gift card money that paid fees lowered the charges Square holds
-  // (#1029, docs/gift-cards.md): the note says so, so the fee the
-  // farm sees matches the one the customer was charged.
-  if (order.totals && order.totals.giftCardFee > 0) {
-    bits.push(`gift card paid ${dollars(order.totals.giftCardFee)} of the ` +
-      "fees");
-  }
+  bits.push(...feeNotes(order.totals || {}));
   if (order.notes) bits.push(`notes: ${order.notes}`);
   if (order.source) bits.push(`heard via ${order.source}`);
   // A buying group's order (#471) says so first, with its round, so
@@ -263,13 +266,14 @@ export const orderMetadata = (order) => ({
 // The order's service charges, [name, cents]. Two lines when the
 // address is outside the published towns, so the receipt explains the
 // extra $3 on its own. A fee a pass waived (#182) still goes as the
-// delivery, at $0, with no discount line. Gift card money spent on the
-// fees (#1029, `giftCardFee`) comes off the delivery fee first, then
-// the outside-area fee, and a charge it brings to zero is left off.
+// delivery, at $0, with no discount line. Store credit and gift card
+// money spent on the fees (#1029, `creditFee` and `giftCardFee`, the
+// first since 2026-12-15) come off the delivery fee first, then the
+// outside-area fee, and a charge they bring to zero is left off.
 const feeCharges = (t) => {
   const area = t.areaFee || 0;
   const base = t.deliveryFee - area;
-  const paid = t.giftCardFee || 0;
+  const paid = (t.creditFee || 0) + (t.giftCardFee || 0);
   const offBase = Math.min(paid, base);
 
   return [
@@ -344,12 +348,12 @@ export const buildOrder = (order, customerId, cfg) => {
   // card money (#1029) was counted as a sale when the card was sold,
   // so Square's books carry each as a discount of its own, named,
   // beside any other: the order's total in Square is then the money
-  // charged. Square applies no discount to a service charge, so gift
-  // card money spent on the fees lowers their charges instead
-  // (feeCharges), and only what it spent on the products is the "Gift
-  // card" discount.
+  // charged. Square applies no discount to a service charge, so a
+  // balance spent on the fees lowers their charges instead
+  // (feeCharges), and only what each kind spent on the products is its
+  // discount.
   const balances = [
-    ["Store credit", t.credit || 0],
+    ["Store credit", (t.credit || 0) - (t.creditFee || 0)],
     ["Gift card", (t.giftCard || 0) - (t.giftCardFee || 0)],
   ].filter(([, cents]) => cents > 0);
 

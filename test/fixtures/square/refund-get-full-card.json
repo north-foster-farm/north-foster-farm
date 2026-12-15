@@ -25,8 +25,8 @@
       },
       "payment_id": "PAYMENT_ID_11",
       "order_id": "ORDER_ID_7",
-      "created_at": "2026-12-15T14:27:14.636Z",
-      "updated_at": "2026-12-15T14:27:15.404Z",
+      "created_at": "2026-12-15T20:43:59.603Z",
+      "updated_at": "2026-12-15T20:44:00.933Z",
       "location_id": "LOCATION_ID_1",
       "reason": "Fixture full refund",
       "destination_type": "CARD"

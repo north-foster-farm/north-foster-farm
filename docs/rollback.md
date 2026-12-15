@@ -859,6 +859,16 @@ outside the deploy stays.
   at a time (`lib/attempts.mjs`): older code never reads them, and
   the jobs delete them a day on, a step older code lacks, so after a
   rollback they stay until deleted by hand.
+- **Store credit on fees** (2026-12-15). An order whose store credit
+  paid part of a fee holds `totals.creditFee`, the part of
+  `totals.credit` that went to the fees, and its Square order has the
+  fee charges lowered by it. Older code ignores the field: it reads
+  `totals.credit` whole as the "Store credit" discount and charges the
+  fees whole, so any Square order it builds from such a record owes
+  more than the customer was charged. Refunds
+  and the ledger are unaffected, as `totals.credit` is still what
+  store credit paid. Roll back with no such order still open, or
+  change those orders by hand.
 - **Gift cards** (2026-12-15, #1029). The orders store gains
   `giftcard/<number>`, `giftcard-code/<sha256>`, `giftcard-seq/<year>`,
   `giftcard-open/<number>` and `giftcard-sale/<Square order id>`, the

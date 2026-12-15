@@ -112,14 +112,16 @@ export const sendKept = async (made, {
   }, { env });
 };
 
-// A2: an account's note that a card was added, with its new balance.
-// A failure is logged and swallowed: the card is added all the same.
+// A2: an account's note that a card was added, with its new credit,
+// both kinds together (2026-12-15: the gift card money alone). A
+// failure is logged and swallowed: the card is added all the same.
 export const tellAdded = async (stores, email, { number, amount }, {
   env = process.env, mail = sendMail, now = new Date(),
 } = {}) => {
   try {
     const customer = await getCustomer(stores, email);
-    const balance = await creditBalance(stores, email, now, GIFT_CARD);
+    const balance = await creditBalance(stores, email, now)
+      + await creditBalance(stores, email, now, GIFT_CARD);
 
     await mail({
       to: email, idempotencyKey: `giftcard-${number}-added`,

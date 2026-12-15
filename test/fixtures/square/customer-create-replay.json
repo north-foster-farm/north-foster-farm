@@ -26,8 +26,8 @@
   "response": {
     "customer": {
       "id": "CUSTOMER_ID_1",
-      "created_at": "2026-12-15T14:26:15.935Z",
-      "updated_at": "2026-12-15T14:26:15Z",
+      "created_at": "2026-12-15T20:42:55.143Z",
+      "updated_at": "2026-12-15T20:42:55Z",
       "given_name": "Given",
       "family_name": "Family",
       "email_address": "customer@example.com",

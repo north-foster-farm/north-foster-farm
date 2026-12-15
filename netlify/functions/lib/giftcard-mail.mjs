@@ -21,12 +21,14 @@ export const NO_EXPIRY = "This gift card has no expiration date and " +
   "carries no fees. Any balance left after a purchase stays available for " +
   "later use.";
 
-// Where the value sits on an account (the deck's call H).
-const NO_EXPIRY_BALANCE = "Your gift card balance has no expiration date " +
-  "and carries no fees.";
+// Where the value sits on an account (the deck's call H): its credit,
+// the one balance a customer reads (2026-12-15: "Your gift card
+// balance" and "Use gift card balance").
+const NO_EXPIRY_BALANCE = "Your credit has no expiration date and " +
+  "carries no fees.";
 
-const USE_IT = "Check \"Use gift card balance\" at checkout. It pays for " +
-  "products and the delivery fee.";
+const USE_IT = "Check \"Use credit\" at checkout. It pays for products " +
+  "and delivery fees.";
 
 // The page that adds a card, the code in the link's fragment, which
 // never reaches the server's request log.
@@ -72,8 +74,7 @@ export const giftCard = (card, code, { links = {} } = {}) => {
     button("Add this gift card to your account", redeemUrl(links.site, code)),
     p("Your email address is your account with us. Sign in any time with a " +
       "link we email you. There's no password."),
-    p(`Once the card is added, check "Use gift card balance" at checkout. ` +
-      "It pays for products and the delivery fee."),
+    p(`Once the card is added, it's credit on your account. ${USE_IT}`),
     ...details(code, [`Value: ${value}`, `Card number: ${card.number}`]),
     row([["Contact us", contactUrl(links)]]),
   );
@@ -82,7 +83,7 @@ export const giftCard = (card, code, { links = {} } = {}) => {
 };
 
 // A2, to the account a card was added to. `balance` is the account's
-// gift card balance after it.
+// credit after it, both kinds (2026-12-15: its gift card money).
 export const giftCardAdded = ({ name, amount, number, balance }, {
   links = {},
 } = {}) => {
@@ -92,7 +93,7 @@ export const giftCardAdded = ({ name, amount, number, balance }, {
     "to your account.";
   const blocks = [
     p(first ? `${first}, ${added}` : `We${added.slice(2)}`),
-    p(`**Your gift card balance is now ${dollars(balance)}.**`),
+    p(`**Your credit is now ${dollars(balance)}.**`),
     button("Start an order", links.order),
     p(USE_IT),
     p(NO_EXPIRY_BALANCE),
@@ -168,30 +169,33 @@ const cardsOf = (made, links) => {
   ];
 };
 
-// A4, an account's gift card balance on new cards when the account is
-// deleted, `made` [{ card, code }]: one card, in the deck's words, or
-// as many as it took at no more than one card's cap (draft wording:
-// one button for the email, each code as text, amounts with a
+// A4, the part of an account's credit that came from gift cards, on
+// new cards when the account is deleted, `made` [{ card, code }]: one
+// card, or as many as it took at no more than one card's cap (draft
+// wording: one button for the email, each code as text, amounts with a
 // thousands comma), with the store credit that ended with it
-// (`credit`, cents).
+// (`credit`, cents). The customer reads one balance, "credit"
+// (2026-12-15: this said "gift card balance" and "store credit").
 export const giftCardBalance = (made, {
   links = {}, name = "", credit = 0,
 } = {}) => {
   const one = made.length === 1;
   const sum = made.reduce((s, m) => s + cardBalance(m.card), 0);
   const total = one ? dollars(sum) : amount(sum);
-  const title = "Your gift card balance";
+  const title = one ? "Your credit on a new gift card"
+    : "Your credit on new gift cards";
   const blocks = [
     hi(firstName(name)),
-    p(`We deleted your account, as you asked. ${one
-      ? `**Your gift card balance of ${total} is now on a new gift card, ` +
-        "and its code is below.**"
-      : `**Your gift card balance of ${total} is now on ${made.length} new ` +
-        `gift cards, and their codes are below.** One card holds at most ${
-          amount(CAPS.max * 100)}.`}`),
+    p("We deleted your account, as you asked. The credit that came from " +
+      `gift cards keeps its value: ${one
+        ? `**a balance of ${total} is now on a new gift card, and its code ` +
+          "is below.**"
+        : `**a balance of ${total} is now on ${made.length} new gift ` +
+          `cards, and their codes are below.** One card holds at most ${
+            amount(CAPS.max * 100)}.`}`),
     ...(credit > 0
-      ? [p(`Your store credit of ${one ? dollars(credit) : amount(credit)} ` +
-        "ended with the account.")]
+      ? [p(`The other ${one ? dollars(credit) : amount(credit)} of your ` +
+        "credit ended with the account.")]
       : []),
     ...cardsOf(made, links),
   ];
@@ -212,16 +216,19 @@ const KEPT_BECAUSE = {
 // A deletion the jobs dropped because something now refuses it (lib/
 // giftcard-reissue.mjs dropDeletion, `wait`): the cards its balance
 // went on, `made` [{ card, code }], as A4 carries them, and the account
-// kept. Draft wording.
+// kept. Draft wording, the customer's one name for the money "credit"
+// (2026-12-15: "Your gift card balance").
 export const giftCardKept = (made, {
   links = {}, name = "", wait = "open",
 } = {}) => {
   const [because, until] = KEPT_BECAUSE[wait] || KEPT_BECAUSE.open;
-  const title = "Your gift card balance";
+  const one = made.length === 1;
+  const title = one ? "Your credit on a gift card"
+    : "Your credit on gift cards";
   const blocks = [
     hi(firstName(name)),
-    p(`We couldn't delete your account because ${because}. Your gift ` +
-      `card balance is on the ${made.length === 1 ? "card" : "cards"} ` +
+    p(`We couldn't delete your account because ${because}. The credit ` +
+      `that came from gift cards is on the ${one ? "card" : "cards"} ` +
       `below. Your account is still here. You can ask again once ${
         until}.`),
     ...cardsOf(made, links),

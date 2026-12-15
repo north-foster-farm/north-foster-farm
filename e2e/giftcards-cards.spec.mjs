@@ -42,8 +42,9 @@ import {
 test.describe.configure({ retries: 0 });
 
 const SIGN_IN = "Your secure sign-in link to North Foster Farm";
-const NO_EXPIRY = "Your gift card balance has no expiration date and " +
-  "carries no fees.";
+// The account's one balance is "credit" (2026-12-15,
+// e2e/one-credit.spec.mjs; this said "Your gift card balance").
+const NO_EXPIRY = "Your credit has no expiration date and carries no fees.";
 const REDEEM_PAGE = "/gift-cards/redeem/";
 
 const normal = (code) => String(code).replace(/[\s-]/g, "").toUpperCase();
@@ -188,15 +189,17 @@ test.describe("gift cards, step 3 (#1029)", () => {
 
     await panel.locator("[data-gift-code]").fill(card.code);
     await panel.locator("[data-gift-add]").click();
-    await expect(panel.locator("[data-gift-card-balance]"))
-      .toHaveText(dollars(4500));
+    // The new balance is the account's credit (2026-12-15: this read
+    // the panel's gift card balance).
+    await expect(panel.locator("[data-gift-result]"))
+      .toContainText("Your credit is now $45.");
     await expect.poll(() => giftCardOf(page)).toBe(4500);
 
     // The account's head, on Sign out's line, in the deck's form (its
     // section D, call G), and the no-expiry line under it (call H).
     await page.goto("/account/");
     await expect(page.locator("#account-under"))
-      .toContainText("Gift card: $45");
+      .toContainText("Credit: $45");
     await expect(page.getByText(NO_EXPIRY, { exact: true })).toBeVisible();
   });
 });

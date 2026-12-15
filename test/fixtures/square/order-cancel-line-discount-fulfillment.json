@@ -111,7 +111,7 @@
               "email_address": "customer@example.com",
               "phone_number": "+15555550100"
             },
-            "canceled_at": "2026-12-15T14:27:31.195Z"
+            "canceled_at": "2026-12-15T20:44:38.898Z"
           }
         }
       ],
@@ -119,8 +119,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:27:29.880Z",
-      "updated_at": "2026-12-15T14:27:31.189Z",
+      "created_at": "2026-12-15T20:44:34.143Z",
+      "updated_at": "2026-12-15T20:44:38.890Z",
       "state": "OPEN",
       "version": 2,
       "reference_id": "NFF-2610-FIXT",

@@ -454,7 +454,10 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
     });
 
     assert.match(text, /balance of \$734\.56 is now on 2 new gift cards/);
-    assert.match(text, /store credit of \$1,200 ended/);
+    // (2026-12-15: the rest is credit too, with no second name,
+    // criterion 1 of test/one-credit.test.mjs.)
+    assert.match(text, /\$1,200\b/);
+    assert.doesNotMatch(text, /store credit|your balance|balances/i);
     assert.match(text, /at most \$500\./);
     assert.equal((html.match(/redeem\//g) || []).length, 1, "one button");
     assert.equal(html.includes("#AAAA"), false, "no code in a link");

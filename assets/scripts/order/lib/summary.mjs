@@ -155,6 +155,12 @@ export const itemGroups = (lines, index) => {
   return groups;
 };
 
+const creditCell = (totals) => {
+  const used = (totals.credit || 0) + (totals.giftCard || 0);
+
+  return used ? `−${dollars(used)}` : null;
+};
+
 export const summarize = ({ totals, method, money, count, lines, index }) => ({
   count,
   countText: plural(count),
@@ -167,9 +173,9 @@ export const summarize = ({ totals, method, money, count, lines, index }) => ({
     }
     : null,
   fee: feeCell(totals, method),
-  // The account's balances in use (#1029): "−$12", or null.
-  credit: totals.credit ? `−${dollars(totals.credit)}` : null,
-  giftCard: totals.giftCard ? `−${dollars(totals.giftCard)}` : null,
+  // The account's credit in use (#1029), both kinds in one cell since
+  // 2026-12-15: "−$12", or null.
+  credit: creditCell(totals),
   total: dollars(totals.total),
   eligible: meetsMinimum(totals, money),
   badges: badges(totals, money),

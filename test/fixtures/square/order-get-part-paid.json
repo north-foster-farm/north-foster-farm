@@ -106,8 +106,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:26:58.932Z",
-      "updated_at": "2026-12-15T14:27:01.945Z",
+      "created_at": "2026-12-15T20:43:42.214Z",
+      "updated_at": "2026-12-15T20:43:46.358Z",
       "state": "OPEN",
       "version": 5,
       "reference_id": "NFF-2610-FIXT",
@@ -132,7 +132,7 @@
           "id": "PAYMENT_ID_8",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_4",
-          "created_at": "2026-12-15T14:27:00.129Z",
+          "created_at": "2026-12-15T20:43:44.195Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 5600,
@@ -159,7 +159,7 @@
           "id": "PAYMENT_ID_9",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_4",
-          "created_at": "2026-12-15T14:27:01.676Z",
+          "created_at": "2026-12-15T20:43:46.072Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 5400,

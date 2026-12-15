@@ -139,8 +139,8 @@
             },
             "schedule_type": "SCHEDULED",
             "deliver_at": "2026-12-22T15:00:00.000Z",
-            "note": "prefers text · cooler: yes · heard via Fixture recorder",
-            "canceled_at": "2026-12-15T14:27:36.059Z",
+            "note": "prefers text · cooler: yes · store credit paid $5 of the fees · heard via Fixture recorder",
+            "canceled_at": "2026-12-15T20:44:49.209Z",
             "managed_delivery": false
           }
         }
@@ -149,8 +149,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T14:27:34.833Z",
-      "updated_at": "2026-12-15T14:27:36.051Z",
+      "created_at": "2026-12-15T20:44:46.823Z",
+      "updated_at": "2026-12-15T20:44:49.201Z",
       "state": "OPEN",
       "version": 2,
       "reference_id": "NFF-2610-FIXT",
@@ -167,42 +167,16 @@
         "currency": "USD"
       },
       "total_money": {
-        "amount": 500,
+        "amount": 0,
         "currency": "USD"
       },
-      "service_charges": [
-        {
-          "uid": "SERVICE_CHARGE_UID_3",
-          "name": "Delivery fee",
-          "amount_money": {
-            "amount": 500,
-            "currency": "USD"
-          },
-          "applied_money": {
-            "amount": 500,
-            "currency": "USD"
-          },
-          "calculation_phase": "SUBTOTAL_PHASE",
-          "taxable": false,
-          "total_money": {
-            "amount": 500,
-            "currency": "USD"
-          },
-          "total_tax_money": {
-            "amount": 0,
-            "currency": "USD"
-          },
-          "type": "CUSTOM",
-          "treatment_type": "LINE_ITEM_TREATMENT"
-        }
-      ],
       "total_service_charge_money": {
-        "amount": 500,
+        "amount": 0,
         "currency": "USD"
       },
       "net_amounts": {
         "total_money": {
-          "amount": 500,
+          "amount": 0,
           "currency": "USD"
         },
         "tax_money": {
@@ -218,7 +192,7 @@
           "currency": "USD"
         },
         "service_charge_money": {
-          "amount": 500,
+          "amount": 0,
           "currency": "USD"
         },
         "card_surcharge_money": {
@@ -231,7 +205,7 @@
       },
       "customer_id": "CUSTOMER_ID_1",
       "net_amount_due_money": {
-        "amount": 500,
+        "amount": 0,
         "currency": "USD"
       },
       "total_card_surcharge_money": {

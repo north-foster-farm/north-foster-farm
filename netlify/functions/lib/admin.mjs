@@ -40,10 +40,11 @@ import {
 import * as paypalApi from "./paypal.mjs";
 import {
   OPEN, allCustomers, allOrders, amendOrder, answerQuestion, cartKey,
-  deleteByEmail, deleteCustomer, deleteOrder, dueOn, getCartOf, getCustomer,
-  getOrder, keptFee,
+  creditRefunded, deleteByEmail, deleteCustomer, deleteOrder, dueOn,
+  getCartOf, getCustomer, getOrder, keptFee,
   listCheckouts, moveStatus, ordersFor, paidByHand, paidTotal, paymentRef,
-  paymentsOf, questionOpen, refundedTotal, refundsOf, saveCustomer,
+  paymentsOf, questionOpen, refundPlan, refundedTotal, refundsOf,
+  saveCustomer,
   setStatus, settledRefunds, supportKey,
 } from "./records.mjs";
 import { balancePaid } from "./balance-spend.mjs";
@@ -859,7 +860,7 @@ export const refundOrder = async (stores, id, {
 
   const payments = paymentsOf(order);
   const kept = keptFee(order);
-  const left = paidTotal(order) - refundedTotal(order) - kept;
+  const { left } = refundPlan(order);
 
   if (!payments.length) throw new Error("This order has no payment to refund.");
   if (left <= 0 && kept && refundedTotal(order) < paidTotal(order)) {
@@ -896,7 +897,7 @@ export const refundOrder = async (stores, id, {
   try {
     return await refundPayments(stores, order, {
       now, env, reason, square, paypal, fetchImpl, base, source, edit,
-      cents, payments, stamp,
+      cents, stamp,
     });
   } finally {
     const held = await stores.orders.get(refundingKey(id));
@@ -922,30 +923,18 @@ const refunding = async (stores, id, now) => {
     < REFUNDING_MS;
 };
 
-// The calls refundOrder makes, newest payment first, each recorded as
-// it is made. -> the order.
+// The calls refundOrder makes, as refundPlan (records.mjs) splits the
+// refund, newest payment first, each recorded as it is made. -> the
+// order.
 const refundPayments = async (stores, order, {
   now, env, reason, square, paypal, fetchImpl, base, source, edit, cents,
-  payments, stamp,
+  stamp,
 }) => {
   const { id } = order;
-  // What each payment still holds: its amount less the refunds out of
-  // it. A refund from before refunds named their payment came out of
-  // the first.
-  const refunds = settledRefunds(order);
-  const outOf = (r) => r.payment || paymentRef(payments[0]);
-  const holds = (p) => p.amount - refunds
-    .filter((r) => outOf(r) === paymentRef(p))
-    .reduce((s, r) => s + (r.amount || 0), 0);
-  let owed = cents;
   let saved = order;
 
-  for (let i = payments.length - 1; i >= 0 && owed > 0; i -= 1) {
-    const p = payments[i];
-    const take = Math.min(owed, holds(p));
-
-    if (take <= 0) continue;
-
+  for (const { index: i, payment: p, take } of
+    refundPlan(order, cents).parts) {
     const key = `${base || `refund-${id}-${stamp}`}-${i}`;
     let refund;
 
@@ -992,18 +981,16 @@ const refundPayments = async (stores, order, {
           console.error(`Square could not note the refund: ${error.message}`);
         }
       }
-    } else if (p.squarePaymentId) {
+    } else {
+      // A Square payment: refundPlan leaves out any it can't refund.
       refund = await square.refundPayment({
         squarePaymentId: p.squarePaymentId, amount: take, key, reason,
       }, { env, fetchImpl });
-    } else {
-      continue;
     }
 
     saved = await recordRefund(stores, order, {
       ...refund, amount: take, payment: paymentRef(p), edit,
     }, source, now, { env });
-    owed -= take;
   }
 
   return saved;
@@ -1090,6 +1077,24 @@ const cancelHolders = async (stores, order, {
   }), "square.out_of_sync", now);
 };
 
+// What a cancel's email says went back (T1a): what went back just now,
+// or else what went back before, dated. The account's balances that
+// went back are `credited`, and `refunded` is then the money alone
+// (2026-12-15: one sum for both).
+const cancelMoney = (order, cancelled) => {
+  const earlier = settledRefunds(order);
+  const justNow = refundedTotal(cancelled) - refundedTotal(order);
+  const credited = justNow ? creditRefunded(cancelled) - creditRefunded(order)
+    : creditRefunded(order);
+
+  return {
+    refunded: (justNow || refundedTotal(order)) - credited,
+    credited,
+    refundedOn: justNow || !earlier.length ? null
+      : earlier[earlier.length - 1].at,
+  };
+};
+
 // A cancel, the farm's or the customer's: any status but fulfilled,
 // which it refuses.
 // Stock goes back, the fulfillment is cancelled in Square, the money
@@ -1155,14 +1160,9 @@ export const cancelOrder = async (stores, id, {
   // the money (T1a): what went back just now, or else what went back
   // before, dated.
   if (!order.cancelRequested) {
-    const earlier = settledRefunds(order);
-    const justNow = refundedTotal(cancelled) - refundedTotal(order);
-
     await sendForOrder(stores, cancelled, "orderCancelled",
       orderCancelled(cancelled, {
-        refunded: justNow || refundedTotal(order),
-        refundedOn: justNow || !earlier.length ? null
-          : earlier[earlier.length - 1].at,
+        ...cancelMoney(order, cancelled),
         by: ["customer", "hold"].includes(source) ? source : "farm",
         reason, reasonText, links: mailLinks(env),
       }), { mail, env, now });

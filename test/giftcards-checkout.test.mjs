@@ -9,6 +9,10 @@
 // there. Criteria 9, 10 and 11 need a browser and are in
 // e2e/giftcards-checkout.criteria.mjs.
 //
+// Later on 2026-12-15 the owner made the two one balance for the
+// customer, "credit", and let store credit pay the fees too. Criteria
+// 2, 3, 12, 13, 14, 15 and 20 here follow test/one-credit.test.mjs.
+//
 // The name keeps this file out of `npm test`, which runs *.test.mjs,
 // until the feature is built: the implementer renames it to
 // giftcards-checkout.test.mjs then. Written before the implementation,
@@ -281,7 +285,8 @@ test("1. `computeTotals` applies store credit only when `use.credit` is " +
 test("2. With both, store credit comes off first, on products after " +
   "discounts only. Gift card money then covers what is left of the " +
   "products, then the delivery fee and the area fee, and the total " +
-  "never goes below zero.", () => {
+  "never goes below zero. (2026-12-15: store credit pays the fees too, " +
+  "criterion 4 of test/one-credit.test.mjs.)", () => {
   // [what, store credit held, gift card money held, the way, and the
   // totals' credit, giftCard, giftCardFee and total]. $55 of products,
   // a $5 fee delivered, and $5 plus the $3 area fee outside the towns.
@@ -296,8 +301,8 @@ test("2. With both, store credit comes off first, on products after " +
     ["a delivery, the products and part of the fee", 0, 5_800, DELIVERED,
       [undefined, 5_800, 300, 200]],
     ["both and a fee", 3_000, 9_000, DELIVERED, [3_000, 3_000, 500, 0]],
-    ["store credit stops at the products, gift card takes the fee",
-      9_000, 2_500, DELIVERED, [5_500, 500, 500, 0]],
+    ["store credit takes the fee too, the gift card money is left",
+      9_000, 2_500, DELIVERED, [6_000, undefined, undefined, 0]],
     ["the area fee too", 3_000, 9_000, OUTSIDE, [3_000, 3_300, 800, 0]],
     ["part of the fees", 3_000, 2_700, OUTSIDE, [3_000, 2_700, 200, 600]],
   ];
@@ -311,7 +316,7 @@ test("2. With both, store credit comes off first, on products after " +
     // The fees stay what they are. The balances pay them.
     assert.equal(t.deliveryFee, { onfarm: 0, approved: 500,
       unlisted: 800 }[way.zipStatus || "onfarm"], what);
-    assert.ok((t.credit || 0) <= products, what);
+    assert.ok((t.credit || 0) <= products + t.deliveryFee, what);
     assert.ok(t.total >= 0, what);
     assert.equal(t.total, products + t.deliveryFee - (t.credit || 0)
       - (t.giftCard || 0), what);
@@ -322,7 +327,8 @@ test("2. With both, store credit comes off first, on products after " +
 
 test("3. `POST /api/orders` refuses `use` without a session with \"Sign " +
   "in to use your balance.\" and applies nothing for a session whose " +
-  "request has no `use`.", async () => {
+  "request has no `use`. (Later on 2026-12-15: \"Sign in to use your " +
+  "credit.\")", async () => {
   const { stores, cookie } = await account({ owned: 1_000, gift: 2_500 });
 
   // Signed out, with the group's code, so the order is otherwise one
@@ -335,7 +341,7 @@ test("3. `POST /api/orders` refuses `use` without a session with \"Sign " +
 
     assert.equal(status, 422, JSON.stringify(data));
     assert.deepEqual(data.errors,
-      { payment: "Sign in to use your balance." });
+      { payment: "Sign in to use your credit." });
     assert.deepEqual(calls, [], JSON.stringify(use));
   }
 
@@ -646,16 +652,18 @@ const reaches = (entry, target) => {
 test("12. One `paidWith`, shared by the order page and the account " +
   "page, names a gift card payment and a store credit payment, and says " +
   "nothing about a card for an order with no card payment (#732, " +
-  "Credit and family orders read \"paid with Card\").", async () => {
+  "Credit and family orders read \"paid with Card\"). (2026-12-15: both " +
+  "name themselves \"Credit\", criterion 7 of test/one-credit.test.mjs.)",
+async () => {
   const shared = join(root, "assets/scripts/order/lib/paid-with.mjs");
   const { paidWith } = await import(
     "../assets/scripts/order/lib/paid-with.mjs"
   );
 
   assert.equal(paidWith({ via: "giftcard", method: "giftcard" }),
-    "Gift card");
+    "Credit");
   assert.equal(paidWith({ via: "credit", method: "credit" }),
-    "Store credit");
+    "Credit");
   assert.doesNotMatch(paidWith({ via: "family", method: "family" }),
     /card/i);
   // Card, wallet and Venmo payments read as they do today.
@@ -750,9 +758,11 @@ async () => {
     return { confirmation, notice };
   };
   // Each email's lines in the copy deck's words (2026-12-15, A6 and
-  // A7): the confirmation's opening, then one row per balance, gift
-  // card first. The notice's balances sit above the total, store
-  // credit first, and its Paid line keeps the record's order.
+  // A7): the confirmation's opening, then one row for both kinds,
+  // "Credit" (2026-12-15, criterion 7 of test/one-credit.test.mjs; this
+  // was a row per balance, gift card first). The notice's balances sit
+  // above the total, store credit first, and its Paid line keeps the
+  // record's order.
 
   // $20 by card, $25 of gift card money and $10 of store credit.
   const part = await placed({ owned: 1_000, gift: 2_500, claimedTotal: 2_000 });
@@ -760,8 +770,7 @@ async () => {
   holds("confirmation", part.confirmation, [
     "Thanks, Pat. Your payment of $20 came through and your order is " +
       "confirmed.",
-    "Gift card: $25",
-    "Store credit: $10",
+    "Credit: $35",
   ]);
   holds("farm notice", part.notice, [
     "Store credit −$10", "Gift card −$25", "Total $20",
@@ -779,9 +788,8 @@ async () => {
 
   holds("confirmation", whole.confirmation, [
     "Thanks, Pat. Your order is confirmed.",
-    "Your balance covers this order: $55, nothing to pay.",
-    "Gift card: $35",
-    "Store credit: $20",
+    "Your credit covers this order: $55, nothing to pay.",
+    "Credit: $55",
   ]);
   holds("farm notice", whole.notice, [
     "Store credit −$20", "Gift card −$35", "Total $0",
@@ -797,7 +805,9 @@ async () => {
 // The grant email in the copy deck's words (2026-12-15, A5): its
 // subject, and a farm grant's `from` beside the sentence it prints.
 // The four keys are `CREDIT_REASONS`, and "text" is the farm's own.
-const GRANTED = "We added store credit to your account";
+// (2026-12-15: the customer reads "credit", criterion 1 of
+// test/one-credit.test.mjs. These said "store credit".)
+const GRANTED = "We added credit to your account";
 const FARM_GRANTS = [
   [{ kind: "farm", reason: "late" },
     "It's our thanks for your patience with a late order."],
@@ -838,7 +848,7 @@ async () => {
   assert.deepEqual([message.to].flat(), [EMAIL]);
   assert.equal(message.subject, GRANTED);
   holds("grant email", message, [
-    "Orders in The Village Family Fitness earned you $12 in store credit.",
+    "Orders in The Village Family Fitness earned you $12 in credit.",
   ]);
 
   // A grant from the farm opens on its reason, by key or typed.
@@ -852,7 +862,7 @@ async () => {
     assert.equal(await tellGrants(own, EMAIL, { now, mail: farm.mail }), 1);
     assert.equal(farm.sent.length, 1, JSON.stringify(from));
     holds(JSON.stringify(from), farm.sent[0], [
-      `We added $10 in store credit to your account. ${why}`,
+      `We added $10 in credit to your account. ${why}`,
     ]);
   }
 
@@ -929,7 +939,7 @@ test("15. `bin/nff credit grant` adds a store credit grant, logs it, " +
   assert.equal(keyed.mails.length, 1, keyed.output);
   assert.match(keyed.mails[0], amount(1_200));
   assert.ok(runs(shown(keyed.mails[0].split("\n")), [
-    "We added $12 in store credit to your account. It's our thanks " +
+    "We added $12 in credit to your account. It's our thanks " +
       "for your patience with a late order.",
   ]), keyed.mails[0]);
 
@@ -942,7 +952,7 @@ test("15. `bin/nff credit grant` adds a store credit grant, logs it, " +
   assert.equal(typed.logged.length, 1, typed.output);
   assert.equal(typed.mails.length, 1, typed.output);
   assert.ok(runs(shown(typed.mails[0].split("\n")), [
-    "We added $12 in store credit to your account. Thanks for the eggs.",
+    "We added $12 in credit to your account. Thanks for the eggs.",
   ]), typed.mails[0]);
 
   // An unknown key is refused with the keys listed, and a grant with
@@ -1358,7 +1368,7 @@ test("20. Store credit granted when a round settles is told to its " +
   "grant made before this change, which has no `toldAt` field at all, " +
   "is never emailed.", async () => {
   const told = (message) => holds("settlement", message, [
-    "Orders in The Village Family Fitness earned you $40 in store credit.",
+    "Orders in The Village Family Fitness earned you $40 in credit.",
   ]);
 
   const hour = (n) => new Date(SETTLES.getTime() + n * 3_600_000);

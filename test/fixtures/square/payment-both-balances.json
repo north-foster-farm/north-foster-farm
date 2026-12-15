@@ -15,12 +15,12 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_36",
+      "idempotency_key": "IDEMPOTENCY_KEY_37",
       "amount_money": {
         "amount": 2500,
         "currency": "USD"
       },
-      "order_id": "ORDER_ID_17",
+      "order_id": "ORDER_ID_18",
       "location_id": "LOCATION_ID_1",
       "customer_id": "CUSTOMER_ID_1",
       "buyer_email_address": "customer@example.com",
@@ -32,8 +32,8 @@
   "response": {
     "payment": {
       "id": "PAYMENT_ID_14",
-      "created_at": "2026-12-15T14:27:43.320Z",
-      "updated_at": "2026-12-15T14:27:43.547Z",
+      "created_at": "2026-12-15T20:45:05.652Z",
+      "updated_at": "2026-12-15T20:45:05.896Z",
       "amount_money": {
         "amount": 2500,
         "currency": "USD"
@@ -58,15 +58,15 @@
         "avs_status": "AVS_ACCEPTED",
         "statement_description": "SQ *DEFAULT TEST ACCOUNT",
         "card_payment_timeline": {
-          "authorized_at": "2026-12-15T14:27:43.442Z",
-          "captured_at": "2026-12-15T14:27:43.547Z"
+          "authorized_at": "2026-12-15T20:45:05.780Z",
+          "captured_at": "2026-12-15T20:45:05.896Z"
         }
       },
       "location_id": "LOCATION_ID_1",
-      "order_id": "ORDER_ID_17",
+      "order_id": "ORDER_ID_18",
       "reference_id": "NFF-2610-FIXT",
       "risk_evaluation": {
-        "created_at": "2026-12-15T14:27:43.443Z",
+        "created_at": "2026-12-15T20:45:05.780Z",
         "risk_level": "NORMAL"
       },
       "buyer_email_address": "customer@example.com",
@@ -83,7 +83,7 @@
       "receipt_number": "RECEIPT_NUMBER_6",
       "receipt_url": "https://squareupsandbox.com/receipt/preview/PAYMENT_ID_14",
       "delay_action": "CANCEL",
-      "delayed_until": "2026-12-22T14:27:43.320Z",
+      "delayed_until": "2026-12-22T20:45:05.652Z",
       "application_details": {
         "square_product": "ECOMMERCE_API",
         "application_id": "APPLICATION_ID_1"

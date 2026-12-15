@@ -208,6 +208,21 @@ export const settledRefunds = (order) => refundsOf(order)
 export const paidTotal = (order) => sum(paymentsOf(order));
 export const refundedTotal = (order) => sum(settledRefunds(order));
 
+// The account's balances among them (#1029), store credit and gift
+// card money alike: what the customer reads as credit (2026-12-15).
+const onCredit = (x) => x.via === "credit" || x.via === "giftcard";
+
+export const creditPaid = (order) => sum(paymentsOf(order).filter(onCredit));
+export const creditRefunded = (order) =>
+  sum(settledRefunds(order).filter(onCredit));
+
+// What went back in `refunds`: to the account as credit, and as money
+// to a card or Venmo. -> { credit, money }
+export const wentBack = (refunds) => ({
+  credit: sum(refunds.filter(onCredit)),
+  money: sum(refunds.filter((r) => !onCredit(r))),
+});
+
 // What the customer still owes on the order: the total less what has
 // been paid (#181), a record from the invoice era included, so money
 // recorded on one counts once. A refund never makes an order owe
@@ -241,6 +256,52 @@ const BALANCES = ["credit", "giftcard"];
 export const paymentRef = (payment) =>
   (payment && (payment.paypalCaptureId || payment.squarePaymentId
     || (BALANCES.includes(payment.via) ? payment.via : null))) || null;
+
+// Whether a refund can go back out of a payment: a balance, money the
+// farm took by hand, a Venmo capture or a Square payment.
+const refundable = (p) => onCredit(p) || paidByHand(p)
+  || (p.via === "venmo" && !!p.paypalCaptureId) || !!p.squarePaymentId;
+
+// What a payment still holds: its amount less the refunds out of it. A
+// refund from before refunds named their payment came out of the first.
+const holdsOf = (order) => {
+  const payments = paymentsOf(order);
+  const refunds = settledRefunds(order);
+  const outOf = (r) => r.payment || paymentRef(payments[0]);
+
+  return (p) => p.amount - sum(refunds
+    .filter((r) => outOf(r) === paymentRef(p)));
+};
+
+// The one rule for what a refund sends back, and where, so the refund
+// and every email about it agree (2026-12-15). `left` is everything
+// paid and not yet back, less a fee a missed delivery kept. A refund of
+// `cents`, `left` unless given, comes out of the newest payment first,
+// each up to what it still holds: store credit and gift card money go
+// back on the account as `credit`, the rest as `money`. -> { left,
+// parts: [{ index, payment, take }], credit, money }
+export const refundPlan = (order, cents) => {
+  const payments = paymentsOf(order);
+  const holds = holdsOf(order);
+  const left = paidTotal(order) - refundedTotal(order) - keptFee(order);
+  const parts = [];
+  let owed = Math.max(0, cents === undefined ? left : cents);
+
+  for (let index = payments.length - 1; index >= 0 && owed > 0;
+    index -= 1) {
+    const payment = payments[index];
+    const take = refundable(payment) ? Math.min(owed, holds(payment)) : 0;
+
+    if (take > 0) {
+      parts.push({ index, payment, take });
+      owed -= take;
+    }
+  }
+
+  const back = wentBack(parts.map((x) => ({ ...x.payment, amount: x.take })));
+
+  return { left, parts, ...back };
+};
 
 // The fields that hold money, in the list shape, for an amendOrder
 // patch: an old record is rewritten the new way the first time its

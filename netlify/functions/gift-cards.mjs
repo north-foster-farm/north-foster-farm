@@ -45,11 +45,14 @@ export const INVALID = "That code isn't valid. Check it against the card " +
   "and try again.";
 export const TOO_MANY = "You've tried too many gift card codes. Wait an " +
   "hour, then try again.";
-const OVER_CAP = `This card would take your gift card balance past $${
-  CAPS.accountMax}, the most an account can hold. The card keeps its ` +
-  "value, so add it once you've spent some of your balance.";
+// The customer reads one balance, "credit", and the cap names gift
+// cards alone (2026-12-15: these said "your gift card balance" and
+// "your balance").
+const OVER_CAP = `An account can hold up to $${CAPS.accountMax} from ` +
+  "gift cards, and this card would go past that. The card keeps its " +
+  "value. Add it once you've used enough of your credit to make room.";
 // A draft of the deck's E line for a balance being moved, for adding.
-const MOVING = "We're moving your balance to your new email address, so " +
+const MOVING = "We're moving your credit to your new email address, so " +
   "we couldn't add the card just now. Try again in a minute.";
 // A draft, for an account being deleted while a card is added to it.
 const CLOSING = "Your account is being deleted, so we couldn't add the " +

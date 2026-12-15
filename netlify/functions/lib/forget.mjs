@@ -236,11 +236,13 @@ export const SQUARE_DOWN = "We couldn't reach our payment system to " +
   "delete your payment profile, so nothing was deleted. Please try " +
   "again in a few minutes.";
 
-// A gift card balance that could not go on its new card (#1029): the
-// account stays, and a second try finishes it. Draft wording.
-export const GIFT_CARD_DOWN = "We couldn't move your gift card balance " +
-  "to a new card just now, so your account is still here. Please try " +
-  "again in a few minutes.";
+// Gift card money that could not go on its new card (#1029): the
+// account stays, and a second try finishes it. Draft wording, the
+// customer's one name for it "credit" (2026-12-15: "your gift card
+// balance").
+export const GIFT_CARD_DOWN = "We couldn't put the credit that came " +
+  "from gift cards on a new gift card just now, so your account is " +
+  "still here. Please try again in a few minutes.";
 
 // An order still being paid for holds some of the balance (#1029):
 // the account stays until it settles. Draft wording.

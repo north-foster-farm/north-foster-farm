@@ -322,22 +322,27 @@ const UNPAID = "order-get-line-discount";
 // delivery (#514).
 const WHOLE = "order-get-discount-fee-zero";
 
+// The recordings of one kind of balance, by whether a delivery charge
+// is left or the balance paid the whole fee.
+const ONE_KIND = {
+  "Store credit": ["order-get-store-credit-fee", "order-get-store-credit"],
+  "Gift card": ["order-get-gift-card-fee", "order-get-gift-card-fee-zero"],
+};
+
 // An order a balance paid some of (#1029) starts from the recording of
-// one with the same balances: store credit, gift card money with a
-// delivery charge left, gift card money that paid the whole fee, or
-// both (bin/fixtures/record, sandbox, 2026-12-15). -> its name, or
-// null for an order no balance paid.
+// one with the same balances: one kind with a delivery charge left,
+// one kind that paid the whole fee, or both (bin/fixtures/record,
+// sandbox, 2026-12-15; store credit with a charge left since it pays
+// fees, the same day). -> its name, or null for an order no balance
+// paid.
 const balanceTemplate = (built) => {
-  const names = (built.discounts || []).map((d) => d.name);
-  const credit = names.includes("Store credit");
-  const gift = names.includes("Gift card");
+  const kinds = (built.discounts || []).map((d) => d.name)
+    .filter((name) => Object.hasOwn(ONE_KIND, name));
 
-  if (credit && gift) return "order-get-both-balances";
-  if (credit) return "order-get-store-credit";
-  if (!gift) return null;
+  if (kinds.length > 1) return "order-get-both-balances";
+  if (!kinds.length) return null;
 
-  return built.service_charges
-    ? "order-get-gift-card-fee" : "order-get-gift-card-fee-zero";
+  return ONE_KIND[kinds[0]][built.service_charges ? 0 : 1];
 };
 
 // The recorded discount of this name in the balance's recording, if

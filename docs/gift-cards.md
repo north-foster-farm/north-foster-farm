@@ -12,26 +12,34 @@ whole-dollar amount, and pays for it with the rest of the order. A
 card goes to its recipient by email on the day the buyer picks, or
 the farm prints it and packs it with the order. The buyer gets a
 numbered receipt. The card is a code. Whoever holds the code adds it
-to an account, and its value becomes that account's gift card
-balance. At checkout the customer chooses whether to use the gift
-card balance, the store credit, both or neither. Neither balance
-expires, and gift card money carries no fee.
+to an account, and its value joins that account's credit. At
+checkout the customer chooses whether to use the credit. Credit
+never expires, and gift card money carries no fee. (2026-12-15:
+this said the value became a gift card balance, chosen at checkout
+apart from the store credit.)
 
 The farm issues, looks up, redeems, replaces and voids cards from
 `bin/nff giftcards`, prints blank cards to hand out at a market, and
 reads a register of every card sold, spent and outstanding.
 
-## Two balances, one ledger
+## One balance for the customer, two kinds in the ledger
 
-| | Gift card balance | Store credit |
+The customer reads one amount, "credit": the store credit and the
+gift card money added together, on every page, email and PDF they
+get. "Gift card" names only the card itself. The ledger, the farm's
+commands, the farm's notice, the gift card report and Square keep
+the two kinds apart (James, 2026-12-15: until then the customer read
+two balances, "Gift card balance" and "Store credit").
+
+| | Gift card money | Store credit |
 | --- | --- | --- |
 | Comes from | A card someone paid for | A grant from the farm |
 | Expires | Never | Never |
 | Ledger entry | `from.kind: "giftcard"`, `expiresAt: null` | Any other `from.kind`, `expiresAt: null` |
-| Covers | Products, then the delivery fee | Products |
+| Covers | Products, then the delivery fee, then the outside-area fee | The same, and first (2026-12-15: products only) |
 | Voided for abuse | Never | `groups credit --void` |
 | On account deletion | Reissued as a new card | Given up |
-| In Square | Order discount "Gift card", and a lower delivery charge | Order discount "Store credit" |
+| In Square | Order discount "Gift card", and lower fee charges | Order discount "Store credit", and lower fee charges (2026-12-15: the discount alone) |
 
 Both live in the ledger `lib/credit.mjs` already keeps, one record
 per account under `credit/<address hash>` in the customers store. An
@@ -241,35 +249,50 @@ again." (2026-12-15: the copy deck added the second sentence.)
 `POST /api/gift-cards/balance` needs no session and answers a valid
 code with the card's number and balance.
 
-The account page shows both balances and the same add field.
+The account page shows the credit and the same add field. After a
+card is added, the field says how much was added and the account's
+new credit: "We added $50 from gift card No. 2026-001. Your credit
+is now $95." When the page can't read the account, it says only how
+much was added. (2026-12-15: the page showed both balances, and the
+answer the new gift card balance.) The refusal at the cap names gift
+cards alone: "An account can hold up to $500 from gift cards, and
+this card would go past that. The card keeps its value. Add it once
+you've used enough of your credit to make room."
 
-## Paying with a balance
+## Paying with credit
 
 Nothing applies by itself. The order page's Place your order pane
-shows a signed-in customer each balance they hold, with a checkbox:
+shows a signed-in customer with credit one checkbox, "Use credit
+($95)", for both kinds together, unchecked at first, and none to a
+customer with no credit. Checked, the cart shows one row, "Credit",
+above the total, and the request carries `use: { credit: true,
+giftCard: true }`. Unchecked, both are false. (2026-12-15: a box and
+a row for each balance, "Use gift card balance ($50)" and "Use store
+credit ($12)".) The server reads each flag as it did.
 
-- "Use gift card balance ($50)"
-- "Use store credit ($12)"
-
-Both start unchecked. The cart shows a row for each one in use,
-above the total. The request carries `use: { credit, giftCard }`.
-
-Store credit comes off first. It covers products after discounts and
-never a fee, as the credit ledger has always worked. Gift card money
-then covers what is left of the products, then the delivery fee and
-the area fee. Neither pays for a gift card in the cart.
+Store credit comes off first, oldest grant first, then gift card
+money. Both cover the same things: the products after discounts,
+then the delivery fee, then the outside-area fee, so store credit
+pays a fee when it is more than the products. Neither pays for a
+gift card in the cart. (2026-12-15: store credit covered the
+products alone.)
 
 On the order record, `totals.credit` and `totals.giftCard` hold what
-each paid, `totals.giftCardFee` the part of the gift card money that
-went to fees, and `payments` lists them after the money payment:
-money, then `{ via: "giftcard" }`, then `{ via: "credit" }`. An
-order that both cover in full takes no card.
+each kind paid, `totals.giftCardFee` the part of the gift card money
+that went to fees, and `totals.creditFee` the part of the store
+credit that did, each fee field only when above zero (`creditFee`
+added 2026-12-15). `payments` lists them after the money payment:
+money, then `{ via: "giftcard" }`, then `{ via: "credit" }`. An order
+that credit covers in full takes no card. The customer's
+confirmation and the account's order view show one row, "Credit",
+with the sum of both kinds. The farm's notice names each.
 
-Square gets each as a named order discount on the products. Square
-applies no discount to a service charge, so gift card money spent on
-fees lowers the charges Square is sent: the "Delivery fee" charge
-first, then the "Outside-area fee" charge, and a charge brought to
-zero is left off the order. A note on the order says so. Square's
+Square gets each kind's share of the products as a named order
+discount, "Store credit" and "Gift card". Square applies no discount
+to a service charge, so credit of either kind spent on fees lowers
+the charges Square is sent: the "Delivery fee" charge first, then the
+"Outside-area fee" charge, and a charge brought to zero is left off
+the order. A note on the order says what each kind paid of the fees. Square's
 total then equals the money due. The sale of the card was already
 counted as a sale in Square, so taking the value off at redemption
 keeps the money from being counted twice, as James worked out for
@@ -281,9 +304,29 @@ sale, every dollar redeemed and what is still owed.
 
 A refund walks an order's payments newest first, as it does today:
 store credit goes back first, then gift card money, then the card or
-Venmo payment. Each goes back to the ledger entries it came from. A
-change to a paid order counts no balance: more to pay is paid in
-money.
+Venmo payment. Each goes back to the ledger entries it came from,
+each kind to its own, the part that paid fees included. The
+customer's cancel email names all of it credit: "We put $35 back on
+your account as credit." and, for the money, "A refund of $25 is on
+its way." (2026-12-15: one refund line for both.) A change to a paid
+order counts no balance: more to pay is paid in money.
+
+One function, `refundPlan` in `lib/records.mjs`, decides what a
+refund sends back and where, and `refundOrder` and every email about
+it use it, so they cannot drift (2026-12-15). Every email that says
+what goes back (a missed or moved delivery, a change, a cancel) names
+money to a card or Venmo a refund and money to the account credit,
+on lines of their own, and works from what the order cost, never
+from the money due after credit. A missed delivery with the fee kept
+on an order credit paid reads "Cancel it, and we'll put $55 back on
+your account as credit for your items". A change that lowers it
+reads "Total $60 (was $90)" and "We put $30 back on your account
+as credit.", and "Most refunds arrive within a few business days."
+only beside a refund of money. A kept fee is explained whatever went
+back. The missed and moved emails state what a cancel returns after
+any earlier refund or change, and an order nothing paid for is
+offered the cancel with no amount. (2026-12-15: these worked from the
+money due, "refund -$5", then from what the order cost.)
 
 A card bought on the site is refunded with its order, as "Buying a
 card" says. `giftcards void <number>` stops any card.
@@ -294,9 +337,13 @@ card" says. `giftcards void <number>` stops any card.
   Today it is left behind.
 - **Merge:** as today, every entry moves.
 - **Deletion:** store credit is given up and the ledger is deleted.
-  Gift card balance is reissued first on new cards, emailed to the
+  Gift card money is reissued first on new cards, emailed to the
   address before the account goes, so nothing paid for is lost. The
-  page says so before the customer confirms. The steps
+  deletion dialog says so before the customer confirms, naming only
+  the parts above zero: "We'll email you a gift card for $50 of your
+  credit. The other $45 will be deleted with your account.", or "$45
+  of your credit will be deleted with your account." with no gift
+  card money (2026-12-15: added). The steps
   (`lib/giftcard-reissue.mjs`), so that no money is made or lost:
   1. A move into the address still under way lands, and one out of it
      goes where it was going.
@@ -376,21 +423,28 @@ Every word is a draft for James, shown in the staging library.
 | --- | --- | --- |
 | Your gift card | Recipient | On the send day, card PDF attached |
 | Gift card added | Account | When a card is added to it |
-| Store credit granted | Account | When a grant lands, with its amount |
-| Your gift card balance | Account | At deletion, with the reissued card |
-| Your gift card balance (kept) | Account | When the jobs drop a stopped deletion, with its cards: "We couldn't delete your account because an order is in progress. Your gift card balance is on the card below. Your account is still here. You can ask again once the order is done." "The cards below" for several. For a return: "because a return is in progress", "once the return is settled". For a payment still settling: "because a payment is still settling", "once the payment has settled". (a draft) |
+| We added credit to your account | Account | When a store credit grant lands, with its amount |
+| Your credit on a new gift card | Account | At deletion, with the reissued card ("on new gift cards" for several) |
+| Your credit on a gift card | Account | When the jobs drop a stopped deletion, with its cards ("on gift cards" for several): "We couldn't delete your account because an order is in progress. The credit that came from gift cards is on the card below. Your account is still here. You can ask again once the order is done." "The cards below" for several. For a return: "because a return is in progress", "once the return is settled". For a payment still settling: "because a payment is still settling", "once the payment has settled". (a draft) |
+
+(2026-12-15: the last three were "Store credit granted", "Your gift
+card balance" and "Your gift card balance (kept)", and the last said
+"Your gift card balance is on the card below".)
 
 A card's sale rides on the order's own email: the confirmation lists
 each card and carries its receipt, and the farm's notice lists each
 card and carries a printed card's PDF.
 
-The order confirmation, the farm's order notice and the packing slip
-gain a line for each balance used. The account page's head names
-each balance, "Store credit: $45" and "Gift card: $50". An order the
-balances cover in full reads "Your balance covers this order: $55,
-nothing to pay." The farm's notice says "from store credit" and
-"from a gift card". "Your payment of $0 came through"
-goes.
+The order confirmation and the packing slip gain one line for the
+credit used, both kinds together: "Credit: $35" and "Paid by card
+and credit." The farm's order notice gains a line for each kind,
+"Store credit −$10" and "Gift card −$25", and says "from store
+credit" and "from a gift card". The account page's head shows one
+line, "Credit: $95", and none while both kinds are zero. An order
+credit covers in full reads "Your credit covers this order: $55,
+nothing to pay." "Your payment of $0 came through" goes. (2026-12-15:
+the customer read a line for each balance, "Store credit: $45" and
+"Gift card: $50", and "Your balance covers this order".)
 
 ## The farm's commands
 
@@ -462,7 +516,7 @@ Set in `data/gift-cards.json`, so a change is a data change.
 | --- | --- |
 | One card | $1 to $500, whole dollars |
 | Preset amounts | $25, $50, $75, $100 |
-| Gift card balance on one account | $500 |
+| Gift card money on one account | $500 (store credit is not counted) |
 
 A card that would take an account past its cap is refused, and the
 card keeps its value. Both sit far under FinCEN's $2,000 a day.
@@ -537,13 +591,13 @@ the build, then review by qa and security.
 1. `computeTotals` applies store credit only when `use.credit` is
    true and gift card money only when `use.giftCard` is true. With
    neither, the total is the same as for a customer with no balance.
-2. With both, store credit comes off first, on products after
-   discounts only. Gift card money then covers what is left of the
-   products, then the delivery fee and the area fee, and the total
-   never goes below zero.
+2. With both, store credit comes off first, then gift card money,
+   and each covers the products after discounts, then the delivery
+   fee, then the area fee. The total never goes below zero.
+   (2026-12-15: store credit covered products only.)
 3. `POST /api/orders` refuses `use` without a session with "Sign in
-   to use your balance." and applies nothing for a session whose
-   request has no `use`.
+   to use your credit." and applies nothing for a session whose
+   request has no `use`. (2026-12-15: "your balance".)
 4. A paid order records `totals.credit` and `totals.giftCard`, and
    its payments in the order money, gift card, store credit, each with
    its amount.
@@ -553,26 +607,33 @@ the build, then review by qa and security.
    both kinds in full. A retry under the same key spends neither
    twice.
 7. The Square order carries an order discount named "Store credit"
-   for credit and one named "Gift card" for the gift card money spent
-   on products. Gift card money spent on fees lowers the delivery
-   charge, then the outside-area charge, by that amount, and Square's
-   total equals the money due.
+   for the store credit and one named "Gift card" for the gift card
+   money spent on products. Either kind spent on fees lowers the
+   delivery charge, then the outside-area charge, by that amount, and
+   Square's total equals the money due. (2026-12-15: gift card money
+   alone paid fees.)
 8. A full refund returns the store credit, then the gift card money,
    then the money payment, each to where it came from. A partial
    refund takes them in that order.
-9. The order page shows a checkbox for each balance the signed-in
-   customer holds, unchecked, each with its amount and no expiry date
-   (2026-12-15). A customer with no balance sees neither.
-10. Checking a box redraws the cart with a row for that balance and
-    a lower total. Unchecking it restores them.
-11. The account page shows the gift card balance and the store credit
-    as two lines, and neither shows an expiry date (2026-12-15).
+9. The order page shows one checkbox, "Use credit ($95)", unchecked,
+   for a signed-in customer who holds either kind, with both kinds'
+   sum and no expiry date. A customer with no credit sees none.
+   (2026-12-15: a checkbox for each balance.)
+10. Checking the box redraws the cart with one "Credit" row and a
+    lower total. Unchecking it restores them. (2026-12-15: a row for
+    each balance.)
+11. The account page shows one line, "Credit: $95", both kinds
+    together, with no expiry date, and none while both are zero.
+    (2026-12-15: the gift card balance and the store credit as two
+    lines.)
 12. One `paidWith`, shared by the order page and the account page,
     names a gift card payment and a store credit payment, and says
     nothing about a card for an order with no card payment (#732,
     Credit and family orders read "paid with Card").
-13. The order confirmation and the farm's order notice list each
-    balance used, and no email says a payment of $0 came through.
+13. The order confirmation shows one "Credit" line for both kinds,
+    the farm's order notice lists each kind used, and no email says a
+    payment of $0 came through. (2026-12-15: the confirmation listed
+    each balance.)
 14. A store credit grant sends its account one email that states the
     amount. A grant already told sends none. (2026-12-15: it names no
     expiry.)
@@ -676,14 +737,18 @@ the build, then review by qa and security.
 | --- | --- |
 | Ledger kinds | `"credit"` (the default) and `"giftcard"` |
 | Gift card grant | `grantGiftCard(stores, email, { amount, card, now, reissued })`, entry `giftcard/<card number>`. `from.card` is the number, never the code |
-| Totals | `computeTotals({ ..., credit, giftCard, use })`, result `credit`, `giftCard`, `total` |
-| Order request | `use: { credit, giftCard }` |
-| Refusal with no session | 422, `errors.payment`: "Sign in to use your balance." |
+| Totals | `computeTotals({ ..., credit, giftCard, use })`, result `credit`, `creditFee`, `giftCard`, `giftCardFee`, `total` |
+| Order request | `use: { credit, giftCard }`, both set by the page's one box |
+| Refusal with no session | 422, `errors.payment`: "Sign in to use your credit." (2026-12-15: "your balance") |
+| A balance changed since the page loaded | 422, `errors.total`: "Your credit changed since this page loaded. Check the new total, then place your order again." (2026-12-15: it named the kind) |
+| The account's credit | `/api/me` `creditTotal`, beside each kind's `credit` and `giftCard` (added 2026-12-15) |
 | Payments on the record | `{ via: "giftcard" }`, `{ via: "credit" }` |
 | A covered order's `payment.via` | `"giftcard"` if gift card money paid any part, else `"credit"` |
 | The order answer's `payment` | The money payment when there is one |
-| Paid with | `paidWith` in `assets/scripts/order/lib/paid-with.mjs`: "Gift card", "Store credit" |
+| Paid with | `paidWith` in `assets/scripts/order/lib/paid-with.mjs`: "Credit" for both kinds (2026-12-15: "Gift card", "Store credit") |
+| Customer words | `assets/scripts/order/lib/balance-words.mjs`: `useCreditLabel`, `creditHead`, `balanceNote`, `deletionCredit` |
 | Gift card money on fees | `totals.giftCardFee`, only when above zero |
+| Store credit on fees | `totals.creditFee`, only when above zero (added 2026-12-15) |
 | A card in the cart | a line `{ giftCard: { amount, by, to, email, message, on } }`, `fulfilment.method: "email"` for an order of emailed cards only |
 | Grant email | `creditGranted`, sent by `tellGrants` in `lib/credit-notice.mjs`, entry marked `toldAt` |
 | Farm grant | `from: { kind: "farm", reason }`, log event `credit.grant` |
@@ -694,7 +759,7 @@ the build, then review by qa and security.
 | CLI | `bin/giftcards.mjs`, log events `giftcard.issue`, `.redeem`, `.claim`, `.resend`, `.void`, `.activate`, `.print`; a customer's own add logs `giftcard.add`; a claim let go logs `giftcard.released`, a deletion's cards `giftcard.reissue` |
 | Emails | `giftCard`, `giftCardAdded`, `giftCardReissued` (A3), `giftCardBalance` (A4), `giftCardKept` (A4 dropped). The sale rides on the order's own confirmation and farm notice |
 | Caps | `data/gift-cards.json`: `min`, `max`, `presets`, `accountMax`, in dollars |
-| Page hooks | `[data-use-gift-card]`, `[data-use-credit]`, `[data-cart-gift-card]`, `[data-cart-credit]`, `[data-gift-card-balance]`, `[data-credit-balance]`, `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]` |
+| Page hooks | `[data-use-credit]`, `[data-cart-credit]`, `[data-credit-balance]`, `[data-gift-card-balance]` (a card's own balance, on the redeem page), `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]`, `#delete-credit` (2026-12-15: `[data-use-gift-card]` and `[data-cart-gift-card]` went with the second box and row) |
 | Test seeding | `giftCardGrant { email, amount, card }`, `giftCardIssue { amount }`, `giftCardDelete { number }` |
 
 The card's own record is what makes a grant happen once: the ledger
@@ -719,7 +784,8 @@ James, 2026-12-15, in chat and on this document's pull request:
 - A gift card is bought in the cart, with a dialog to set it up, and
   travels by email or printed with the order.
 - Using a card needs an account.
-- Gift card money can pay the delivery fee. Store credit cannot.
+- Gift card money can pay the delivery fee, and so can store credit
+  (later the same day: store credit could not).
 - Refund order: store credit, then gift card money, then money.
 - Caps: a card is any whole dollar from $1 to $500, an account's
   gift card balance tops out at $500, and there is none per buyer
@@ -730,10 +796,14 @@ James, 2026-12-15, in chat and on this document's pull request:
   them afterward.
 - A lost card that was never added to an account is replaced with a
   new code.
-- The promotional balance is called store credit, on the site, in
-  email and in Square.
+- The promotional balance is called store credit in the ledger, the
+  farm's commands and Square (later the same day: on the site and in
+  email too).
 - Store credit never expires, like gift card money (later the same
   day).
+- The customer sees one balance, called credit, the two kinds added
+  together, with one choice at checkout. The back end keeps the two
+  kinds apart (later the same day).
 - Gift cards ship with the release now waiting.
 
 Open, for the accountant: whether a card's sale belongs on the books
