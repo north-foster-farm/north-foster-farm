@@ -1,6 +1,6 @@
 {
-  "version": "2026-v9",
-  "date": "2026-10-21",
+  "version": "2026-v10",
+  "date": "2026-12-15",
   "groups": [
     {
       "key": "eggs",
@@ -407,7 +407,7 @@
           "restockSeason": "spring"
         },
         {
-          "sku": "NFF-CHK-FET-0075-0125",
+          "sku": "NFF-CHK-FET-10-14",
           "label": "Feet",
           "name": "Feet, 1.0 – 1.4 lbs",
           "price": 5,

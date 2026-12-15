@@ -41,11 +41,20 @@ const squareName = (group, item, lineName) => (item.grade
   ? lineName : item.name);
 
 // A SKU as the catalog knows it now: an old one, from a past order's
-// Reorder link or a saved cart, through the renames in
-// data/skuAliases.json (docs/sku-map.csv, #267). Never an order-edit
-// shim: an order holding an old SKU can't be changed.
+// Reorder link, a saved cart, a paid order or a stock count, through
+// the renames in data/skuAliases.json (docs/sku-map.csv, #267). An
+// order holding a renamed SKU is changed under its new one, and one
+// holding a SKU no rename leads to still can't be (2026-12-15, #287:
+// this said an order holding any old SKU can't be changed).
 export const current = (sku, aliases = {}) =>
   (Object.hasOwn(aliases, sku) ? aliases[sku] : sku);
+
+// Lines with each SKU as the catalog knows it now, and nothing else
+// changed: no merge, no quantity read. For a paid order's lines and an
+// edit's, which the validator reads as they come (#287).
+export const currentSkus = (lines, aliases) => lines.map((line) =>
+  (line && typeof line.sku === "string"
+    ? { ...line, sku: current(line.sku, aliases) } : line));
 
 // A saved cart's lines with each SKU as the catalog knows it now (a
 // renamed one merged into any line already under its new name), and

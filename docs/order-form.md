@@ -36,24 +36,32 @@ ZIP rule exists once. `npm test` covers it.
 
 ### The catalog
 
-`data/catalog.json` is price list 2026-v9 (its `version`, with its
-`date`, 2026-10-21; James, 6305650920): 37 SKUs in 11 render groups,
+`data/catalog.json` is price list 2026-v10 (its `version`, with its
+`date`, 2026-12-15; James, 6305650920; v10 renames the feet, below):
+37 SKUs in 11 render groups,
 every item in one array with an `inStock` flag. The identifier is the
 SKU. One sold by weight carries its tier's bounds in tenths of a
 pound, two digits each, inclusive: `NFF-CHK-WHL-20-24` is
 "2.0 – 2.4 lbs", and an "and up" tier tops out at `99`. Eggs and
 sausage carry no bounds (`NFF-CHK-EGG-LG`, `NFF-CHK-SAUMPL`). The
-SKUs took this form on 2026-10-21 (#267, #287); `docs/sku-map.csv`
-lists each old SKU with its new one and the date, and
-`test/sku.test.mjs` holds the catalog to both. Past orders still name
-the old SKUs: the order page maps an old one in a Reorder link
-(`?add=`) or a saved cart to its new one through
-`data/skuAliases.json`, a copy of the map the test keeps equal to it,
-and a SKU it can't name gets "Some items from that order have changed.
-Please add them again.", never the SKU itself. That is all the
-aliasing there is: an order holding a SKU the catalog doesn't know
-can't be changed (`canChange` is false), only cancelled, so a save
-can never drop and refund the line. **From 1 January 2027
+SKUs took this form on 2026-10-21 (#267, #287), and the feet's,
+`NFF-CHK-FET-10-14` for "Feet, 1.0 – 1.4 lbs", on 2026-12-15 (James,
+#287; Square's variation carries it too). Every SKU sold by weight
+now meets the tier rule. `docs/sku-map.csv` lists each old SKU with
+its new one and the date, and `test/sku.test.mjs` holds the catalog
+to both. Past orders still name the old SKUs, and every reader maps an
+old one to its new one through `data/skuAliases.json`, a copy of the
+map the test keeps equal to it: the order page in a Reorder link
+(`?add=`), a saved cart and a paid order being changed, the functions
+in an order's change (`canChange`, `planEdit`, `farmEdit`), its
+emails, and the store's stock counts, so a count kept under an old SKU
+counts for the new one and the next write moves it to the new key
+(2026-12-15, #287: this said an order holding an old SKU can't be
+changed). A Reorder link's SKU the page can't name gets "Some items
+from that order have changed. Please add them again.", never the SKU
+itself. An order holding a SKU no rename leads to can't be changed
+(`canChange` is false), only cancelled, so a save can never drop and
+refund the line. **From 1 January 2027
 a SKU never changes** (James, 6305014532): moving a tier boundary is a
 new variation with a new SKU, a row in the map, and the old one
 `archived`. `squareVariationId` is null
@@ -1324,9 +1332,10 @@ Flags that take a value accept both `--reason "..."` and
   farm can't keep is cancelled and refunded.
 - **No Google Sheet.** Square is the system of record; the function log
   is the fallback record.
-- **Catalog version 2026-v9 today, keyed by SKU** (2026-11-01, #494:
-  this said 2026-v8; v9 archived the Cornish hens and ground chicken,
-  as under the restock types above). The spec's 2026-v5 list of
+- **Catalog version 2026-v10 today, keyed by SKU** (2026-12-15, #287:
+  this said 2026-v9; v10 renames the feet. 2026-11-01, #494: it said
+  2026-v8; v9 archived the Cornish hens and ground chicken, as under
+  the restock types above). The spec's 2026-v5 list of
   31 keyed by `group.item` is superseded. Its 20 in-stock items are the
   same 20; v6 adds Medium and Pullet eggs, Cornish Hens, Ground Chicken
   and splits the sausage flavors. 2026-v7 (#275, 2026-10-20) changes
@@ -1342,8 +1351,10 @@ Flags that take a value accept both `--reason "..."` and
   (6305330408), Feet reads "Feet, 1 lb avg." until real
   weights set its tier (since 2026-10-26: "Feet, 1.0 – 1.4 lbs", named
   like Livers, Necks and Backs, James's pick before go-live; the SKU
-  stays), and Ground Chicken, never sold, and Cornish
+  stayed until 2026-v10), and Ground Chicken, never sold, and Cornish
   Hens, discontinued, are archived (6305037316).
+  2026-v10 (#287, 2026-12-15) renames the feet's SKU to
+  `NFF-CHK-FET-10-14`, its tier, before the SKUs freeze.
 - **Stock set as of 17 September 2026** is the 2026-v3 flyer's 20 line
   items. The August home-page update lists Cornish hens and sweet
   Italian sausage as on hand, and the processor receipts show 133 packs

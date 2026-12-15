@@ -40,8 +40,9 @@
 // hidden from the people waiting for it, and nobody would know why.
 
 import catalog from "../../../data/catalog.json" with { type: "json" };
+import aliases from "../../../data/skuAliases.json" with { type: "json" };
 import {
-  archived, indexCatalog, uncounted,
+  archived, current, indexCatalog, uncounted,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
 import terms from "../../../data/delivery.json" with { type: "json" };
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
@@ -60,8 +61,25 @@ const index = indexCatalog(catalog);
 
 export const COUNTS = "counts";
 
+// Counts with each SKU as the catalog knows it now (#287). A count kept
+// under a renamed SKU is the new SKU's, unless the new one has its own,
+// which is newer. The store's counts are read and written through this,
+// so the next write after a rename moves the count to its new key, and
+// no release step has to.
+const currentCounts = (counts) => {
+  const out = {};
+
+  for (const [sku, n] of Object.entries(counts || {})) {
+    const now = current(sku, aliases);
+
+    if (now === sku || !Object.hasOwn(counts, now)) out[now] = n;
+  }
+
+  return out;
+};
+
 export const getCounts = async (stores) =>
-  (await stores.stock.get(COUNTS)) || {};
+  currentCounts(await stores.stock.get(COUNTS));
 
 export const SNAPSHOT = "square";
 export const SNAPSHOT_MS = 15_000;
@@ -159,10 +177,13 @@ export const liveCounts = async (stores, {
   return counts;
 };
 
-export const setCounts = (stores, counts) => stores.stock.set(COUNTS, counts);
+export const setCounts = (stores, counts) =>
+  stores.stock.set(COUNTS, currentCounts(counts));
 
-// A null count clears it: the SKU goes back to flag only.
-export const setCount = async (stores, sku, n) => {
+// A null count clears it: the SKU goes back to flag only. A renamed SKU
+// sets its new one's (#287).
+export const setCount = async (stores, given, n) => {
+  const sku = current(given, aliases);
   const counts = await getCounts(stores);
 
   if (n === null || n === undefined) {
@@ -182,8 +203,10 @@ export const adjust = async (stores, lines, sign) => {
   let touched = false;
 
   for (const line of lines || []) {
-    if (Object.hasOwn(counts, line.sku)) {
-      counts[line.sku] += sign * line.qty;
+    const sku = current(line.sku, aliases);
+
+    if (Object.hasOwn(counts, sku)) {
+      counts[sku] += sign * line.qty;
       touched = true;
     }
   }

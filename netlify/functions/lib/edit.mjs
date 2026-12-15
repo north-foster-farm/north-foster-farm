@@ -22,6 +22,7 @@
 // same edit and never charges or refunds twice.
 
 import catalog from "../../../data/catalog.json" with { type: "json" };
+import aliases from "../../../data/skuAliases.json" with { type: "json" };
 import terms from "./terms.mjs";
 import discountCodes from "../../../data/discount-codes.json" with {
   type: "json",
@@ -30,7 +31,9 @@ import {
   dollars, lockOn,
 } from "../../../assets/scripts/order/lib/totals.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
-import { indexCatalog } from "../../../assets/scripts/order/lib/catalog.mjs";
+import {
+  currentSkus, indexCatalog,
+} from "../../../assets/scripts/order/lib/catalog.mjs";
 import {
   fieldError,
 } from "../../../assets/scripts/utils/field-errors.mjs";
@@ -39,7 +42,7 @@ import {
   CONTACT, phoneOk, validateOrder,
 } from "../../../assets/scripts/order/lib/validate.mjs";
 import {
-  applyChange, canChange, planChange, publicOrder,
+  applyChange, canChange, knownLines, planChange, publicOrder,
 } from "./account.mjs";
 import { refundOrder } from "./admin.mjs";
 import { attemptKey, CheckoutError, METHODS } from "./checkout.mjs";
@@ -177,10 +180,18 @@ const heldPrices = (catalog, order) => {
 // already has at the prices it was placed at, so a catalog price that
 // moved since shows no difference (the farm's change, #307). -> { ok,
 // order, next, change } or a failure shaped like the order endpoint's.
-export const planEdit = async (stores, order, body, {
+//
+// An order placed before a rename holds the old SKU (#287). The change
+// reads its lines, and the body's, as the catalog knows them now
+// (data/skuAliases.json), so the line stays, saved under its new SKU,
+// and the plan keeps the record as it was.
+export const planEdit = async (stores, record, asked, {
   now, index: catalog, terms, codes, group, validate, schedule, env,
   hold = false, farm = false, stockScope = null,
 }) => {
+  const order = { ...record, lines: currentSkus(record.lines, aliases) };
+  const body = Array.isArray(asked && asked.lines)
+    ? { ...asked, lines: currentSkus(asked.lines, aliases) } : asked;
   const index = hold ? heldPrices(catalog, order) : catalog;
 
   // A buying group's order (#471), or a member's, is offered the
@@ -269,7 +280,7 @@ export const planEdit = async (stores, order, body, {
     return fail(422, { order: "Nothing has changed." });
   }
 
-  return { ok: true, order, next, change };
+  return { ok: true, order: record, next, change };
 };
 
 // The record as it becomes. Every way is booked as it stands (W11d):
@@ -822,7 +833,7 @@ export const farmEdit = async (stores, id, body, {
   if (order.status !== "paid" || order.cancelRequested) {
     return fail(409, { order: "This order can't be changed any more." });
   }
-  if (!order.lines.every((l) => index.has(l.sku))) {
+  if (!knownLines(order)) {
     return fail(409, { order: "This order holds an item the catalog no " +
       "longer has, so it can't be changed." });
   }

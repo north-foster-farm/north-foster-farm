@@ -8,9 +8,12 @@ import { randomBytes } from "node:crypto";
 
 import avatars from "../../../data/avatars.json" with { type: "json" };
 import catalog from "../../../data/catalog.json" with { type: "json" };
+import aliases from "../../../data/skuAliases.json" with { type: "json" };
 import terms from "./terms.mjs";
 import { cartOf } from "../../../assets/scripts/order/lib/cart-sync.mjs";
-import { indexCatalog } from "../../../assets/scripts/order/lib/catalog.mjs";
+import {
+  current, indexCatalog,
+} from "../../../assets/scripts/order/lib/catalog.mjs";
 import {
   fieldError,
 } from "../../../assets/scripts/utils/field-errors.mjs";
@@ -219,13 +222,19 @@ const siteGone = (order) => {
   return isScheduled(f) && !orderOccurrence(terms, f);
 };
 
+// Whether the catalog knows every line of the order, a renamed SKU
+// under its new one (data/skuAliases.json, #287).
+export const knownLines = (order) => (order.lines || [])
+  .every((l) => index.has(current(l.sku, aliases)));
+
 // A change replays the order's lines through the catalog, so an order
-// holding a SKU the catalog doesn't know (one placed before the SKUs
-// were renamed, #267) can't be changed: saving would drop that line
-// and refund it. Cancelling, and calling the farm, still can.
+// holding a SKU the catalog doesn't know, and no rename leads to, can't
+// be changed: saving would drop that line and refund it. Cancelling,
+// and calling the farm, still can. (2026-12-15, #287: a renamed SKU
+// counted as unknown here, which locked out orders placed before the
+// feet's rename.)
 export const canChange = (order, now) => actionable(order, now)
-  && (order.lines || []).every((l) => index.has(l.sku))
-  && !siteGone(order);
+  && knownLines(order) && !siteGone(order);
 
 export const listOrders = async (stores, customer, { now = clock() } = {}) =>
   ({

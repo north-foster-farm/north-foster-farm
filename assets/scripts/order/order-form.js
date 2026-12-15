@@ -1577,10 +1577,11 @@ export class OrderForm {
     }
 
     for (const line of payload.lines || []) {
-      // A saved cart may predate a rename; a paid order being changed
-      // never does (its SKUs are all known, or it can't be changed).
-      const sku = this.state.editing
-        ? line.sku : current(line.sku, this.aliases);
+      // A saved cart or a paid order being changed may predate a
+      // rename, so either shows its line under the new SKU (2026-12-15,
+      // #287: a paid order skipped the aliases, which hid the feet's
+      // line from an order placed under their old SKU).
+      const sku = current(line.sku, this.aliases);
       const input = qs(this.form, `[data-qty="${CSS.escape(sku)}"]`);
 
       if (input) this.setQty(input, line.qty);
