@@ -32,7 +32,6 @@
 // [data-cart-credit]. The account page has [data-gift-card-balance]
 // and [data-credit-balance].
 
-import { yearEnd } from "../netlify/functions/lib/credit.mjs";
 import {
   OrderPage, expect, test, unfoldCart, uniqueEmail,
 } from "./support/order.mjs";
@@ -43,7 +42,6 @@ import { followLink } from "./support/request-error.mjs";
 import { scopeCookie } from "./support/stock.mjs";
 
 const GROUP = "vff";
-const TZ = "America/New_York";
 // $10 of store credit and a $25 gift card, and for the delivery a
 // $100 gift card, more than the order and its fee.
 const CREDIT = 1_000;
@@ -55,11 +53,9 @@ const CREDIT_BOX = "input[type=checkbox][data-use-credit]";
 const WRITTEN = new RegExp("\\b(?:January|February|March|April|May|June|" +
   "July|August|September|October|November|December) \\d{1,2}, \\d{4}\\b");
 
-// The store credit granted now expires at the year's end (December's,
-// at the next year's), written out in the farm's zone.
-const expiry = () => new Intl.DateTimeFormat("en-US", {
-  month: "long", day: "numeric", year: "numeric", timeZone: TZ,
-}).format(new Date(yearEnd(new Date(), TZ)));
+// Words that name an expiry: "expires", "expired", "expiry". The gift
+// card's "no expiration date" is not one of them.
+const EXPIRY = /\bexpir(?:es|ed|y)\b/i;
 
 // What a checkbox's labels say, as one line.
 const labelOf = (box) => box.evaluate((el) => [...el.labels]
@@ -125,9 +121,9 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   };
 
   test("9. The order page shows a checkbox for each balance the " +
-    "signed-in customer holds, unchecked, each with its amount, and store " +
-    "credit with its soonest expiry date. A customer with no balance " +
-    "sees neither.", async ({
+    "signed-in customer holds, unchecked, each with its amount and no " +
+    "expiry date (2026-12-15: store credit never expires). A customer " +
+    "with no balance sees neither.", async ({
     page, context, browser, baseURL, stockScope,
   }) => {
     await signIn(page, context, holder);
@@ -145,7 +141,7 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     await expect.poll(() => labelOf(gift))
       .toBe(`Use gift card balance (${dollars(GIFT)})`);
     await expect.poll(() => labelOf(store))
-      .toBe(`Use store credit (${dollars(CREDIT)}, expires ${expiry()})`);
+      .toBe(`Use store credit (${dollars(CREDIT)})`);
 
     // Signed in with nothing held: the form is filled from the account,
     // and neither box is there. A browser of its own, as a second
@@ -227,7 +223,8 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   });
 
   test("11. The account page shows the gift card balance and the store " +
-    "credit as two lines, and only store credit shows an expiry date.",
+    "credit as two lines, and neither shows an expiry date (2026-12-15: " +
+    "store credit never expires).",
   async ({ page, context }) => {
     await signIn(page, context, holder);
 
@@ -236,12 +233,11 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
 
     await expect(gift).toBeVisible();
     await expect(store).toBeVisible();
-    // The head's lines in the copy deck's words (2026-12-15, D). The
-    // gift card line carries no date, and its no-expiry sentence sits
-    // under it, outside the line.
+    // The head's lines in the copy deck's words (2026-12-15, D). Neither
+    // carries a date, and the gift card's no-expiry sentence sits under
+    // its line, outside it.
     await expect(gift).toHaveText(`Gift card: ${dollars(GIFT)}`);
-    await expect(store)
-      .toHaveText(`Store credit: ${dollars(CREDIT)}, expires ${expiry()}`);
+    await expect(store).toHaveText(`Store credit: ${dollars(CREDIT)}`);
     await expect(gift).not.toHaveText(WRITTEN);
 
     // Two lines: one above the other, neither inside the other.
@@ -249,5 +245,34 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
 
     expect(stacked(...boxes), JSON.stringify(boxes)).toBe(true);
     expect(await page.locator("#account-app").evaluate(nested)).toBe(false);
+  });
+
+  // The owner's decision of 2026-12-15, criterion 5 of
+  // test/no-expiry.test.mjs: store credit never expires, like gift card
+  // money. The emails and /api/me are unit tests there.
+  test("No expiry 5. Nothing the customer sees names an expiry for " +
+    "store credit.", async ({ page, context }) => {
+    await signIn(page, context, holder);
+
+    // The account head and the Membership tab (the holder is a member).
+    const store = page.locator("#account-app [data-credit-balance]");
+
+    await expect(store).toHaveText(`Store credit: ${dollars(CREDIT)}`);
+    await expect(store).not.toHaveText(WRITTEN);
+    await expect(page.locator("#account-under")).not.toContainText(EXPIRY);
+    await expect(page.locator("#acct-membership")).not.toContainText(EXPIRY);
+
+    // The order page's box and the cart it redraws.
+    const order = new OrderPage(page);
+    const box = page.locator(CREDIT_BOX);
+
+    await order.open({ whole: 3 });
+    await unfoldCart(order);
+    await expect.poll(() => labelOf(box))
+      .toBe(`Use store credit (${dollars(CREDIT)})`);
+    await box.check();
+    await expect(order.cart.locator("[data-cart-credit]")).toBeVisible();
+    await expect(order.cart).not.toContainText(EXPIRY);
+    expect(await labelOf(box)).not.toMatch(EXPIRY);
   });
 });

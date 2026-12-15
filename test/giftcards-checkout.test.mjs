@@ -75,8 +75,6 @@ import { reply } from "./recorded.mjs";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TZ = terms.timeZone;
 const ny = (iso, h = 9, m = 0) => instant(iso, h, m, TZ);
-// Store credit granted on this day runs to December 31, 2026, so
-// nothing expires while a test runs.
 const now = ny("2026-11-02");
 const index = indexCatalog(catalog);
 const { money } = terms;
@@ -98,12 +96,6 @@ const KEYS = [
   "2f7c1e3a-9c9b-4b3a-8e9d-1a2b3c4d5e6f",
 ];
 const BOTH = { credit: true, giftCard: true };
-
-// "December 31, 2026": a date as the emails and pages write it out,
-// in the farm's zone.
-const written = (iso) => new Intl.DateTimeFormat("en-US", {
-  month: "long", day: "numeric", year: "numeric", timeZone: TZ,
-}).format(new Date(iso));
 
 // A signed-in account holding `owned` cents of store credit and `gift`
 // cents of gift card money, a member of the group whose round the
@@ -821,7 +813,8 @@ const FARM_GRANTS = [
 ];
 
 test("14. A store credit grant sends its account one email that states " +
-  "the amount and the expiry date. A grant already told sends none.",
+  "the amount. A grant already told sends none. (2026-12-15: store " +
+  "credit never expires, so the email names no expiry.)",
 async () => {
   const { tellGrants } = await import(
     "../netlify/functions/lib/credit-notice.mjs"
@@ -841,14 +834,11 @@ async () => {
   assert.equal(sent.length, 1);
 
   const [message] = sent;
-  const expires = written(credit.yearEnd(now, TZ));
 
-  assert.equal(expires, "December 31, 2026");
   assert.deepEqual([message.to].flat(), [EMAIL]);
   assert.equal(message.subject, GRANTED);
   holds("grant email", message, [
     "Orders in The Village Family Fitness earned you $12 in store credit.",
-    "It expires on December 31, 2026.",
   ]);
 
   // A grant from the farm opens on its reason, by key or typed.
@@ -863,7 +853,6 @@ async () => {
     assert.equal(farm.sent.length, 1, JSON.stringify(from));
     holds(JSON.stringify(from), farm.sent[0], [
       `We added $10 in store credit to your account. ${why}`,
-      "It expires on December 31, 2026.",
     ]);
   }
 
@@ -895,14 +884,12 @@ const REASON_KEYS = ["late", "mistake", "short", "thanks"];
 
 // One run of `bin/nff credit grant GRANTEE ...args`: its exit, its
 // output, its `credit.grant` log lines and the mail it wrote to the
-// account. The CLI reads the real clock and its stores are memory's,
-// gone when it exits: the expiry is the year's end on either side of
-// the run, and the grant is read from its log line and its email.
+// account. Its stores are memory's, gone when it exits: the grant is
+// read from its log line and its email.
 const grantBy = (args) => {
   const outbox = mkdtempSync(join(tmpdir(), "nff-credit-grant-"));
 
   try {
-    const before = written(credit.yearEnd(new Date(), TZ));
     const run = spawnSync(process.execPath, [
       join(root, "bin/nff"), "credit", "grant", GRANTEE, ...args,
     ], {
@@ -912,8 +899,7 @@ const grantBy = (args) => {
     const output = `${run.stdout}${run.stderr}`;
 
     return {
-      status: run.status, output, before,
-      after: written(credit.yearEnd(new Date(), TZ)),
+      status: run.status, output,
       logged: jsonLines(output).filter((l) => l.event === "credit.grant"),
       mails: readdirSync(outbox).filter((f) => f.endsWith(".txt"))
         .map((f) => readFileSync(join(outbox, f), "utf8"))
@@ -924,8 +910,9 @@ const grantBy = (args) => {
   }
 };
 
-test("15. `bin/nff credit grant` adds a store credit grant with the " +
-  "year-end expiry, logs it, and sends that email.", () => {
+test("15. `bin/nff credit grant` adds a store credit grant, logs it, " +
+  "and sends that email. (2026-12-15: store credit never expires, so " +
+  "the grant has no year-end expiry.)", () => {
   // A reason by key (2026-12-15): `--reason late`.
   const keyed = grantBy(["--amount", "12", "--reason", "late"]);
 
@@ -937,12 +924,10 @@ test("15. `bin/nff credit grant` adds a store credit grant with the " +
   assert.ok(JSON.stringify(keyed.logged[0]).includes(maskEmail(GRANTEE)));
   assert.ok(!JSON.stringify(keyed.logged[0]).includes(GRANTEE));
 
-  // The email: one, to the account, with the amount, the key's
-  // sentence and the expiry.
+  // The email: one, to the account, with the amount and the key's
+  // sentence.
   assert.equal(keyed.mails.length, 1, keyed.output);
   assert.match(keyed.mails[0], amount(1_200));
-  assert.ok(keyed.mails[0].includes(keyed.before)
-    || keyed.mails[0].includes(keyed.after), keyed.mails[0]);
   assert.ok(runs(shown(keyed.mails[0].split("\n")), [
     "We added $12 in store credit to your account. It's our thanks " +
       "for your patience with a late order.",
@@ -1368,14 +1353,12 @@ const jobsMail = () => {
 };
 
 test("20. Store credit granted when a round settles is told to its " +
-  "customer once, with its amount and the date it expires, by the " +
-  "settlement itself or by the next jobs run when the send failed. A " +
+  "customer once, with its amount, by the settlement itself or by the " +
+  "next jobs run when the send failed. A " +
   "grant made before this change, which has no `toldAt` field at all, " +
   "is never emailed.", async () => {
-  const expires = written(credit.yearEnd(SETTLES, TZ));
   const told = (message) => holds("settlement", message, [
     "Orders in The Village Family Fitness earned you $40 in store credit.",
-    `It expires on ${expires}.`,
   ]);
 
   const hour = (n) => new Date(SETTLES.getTime() + n * 3_600_000);

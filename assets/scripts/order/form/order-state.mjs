@@ -30,12 +30,10 @@ const BLANK = {
   // checked (#1029), and the server reads the ledger again.
   // `ownCredit` is what /api/me says is the account's, a member's or
   // kept after leaving a group (#495). `giftCard` is its gift card
-  // money, and `creditExpires` its store credit's grants, [{ amount,
-  // expiresAt }], soonest first, from /api/me.
+  // money, from /api/me.
   credit: 0,
   ownCredit: 0,
   giftCard: 0,
-  creditExpires: null,
   // A buying group (#471): what /api/group said its code unlocks
   // (the name, the lock, its place and series), and the code itself
   // when one was typed or linked, so the order carries it; null for

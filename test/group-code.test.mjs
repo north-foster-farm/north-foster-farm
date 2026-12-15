@@ -388,12 +388,9 @@ describe("GET /api/me for a member", () => {
 
     const data = await (await me(stores, session)).json();
 
-    // A November grant runs to 11:59 PM on 31 December, New York time.
+    // Store credit never expires (2026-12-15): no `creditExpires`.
     assert.deepEqual(data.member, {
       key: "vff", name: "The Village Family Fitness", credit: 4500,
-      creditExpires: [
-        { amount: 4500, expiresAt: "2027-01-01T04:59:00.000Z" },
-      ],
     });
 
     await setGroupName(stores, "vff", "VFF Buying Club", { now });

@@ -77,42 +77,6 @@ describe("a ledger holding gift card money", () => {
     assert.deepEqual(await both(stores, PAT), { credit: 600, giftCard: 2_500 });
   });
 
-  it("sorts no expiry after every expiry", () => {
-    const entries = [
-      { expiresAt: null }, { expiresAt: "2027-01-01T04:59:00.000Z" },
-      { expiresAt: null }, { expiresAt: "2026-01-01T04:59:00.000Z" },
-    ];
-
-    assert.deepEqual([...entries].sort(credit.bySoonest)
-      .map((e) => e.expiresAt), [
-      "2026-01-01T04:59:00.000Z", "2027-01-01T04:59:00.000Z", null, null,
-    ]);
-  });
-
-  it("lists only store credit with something left as expiring",
-    async () => {
-      const stores = testStores();
-
-      await seed(stores);
-      await credit.grantCredit(stores, PAT, {
-        amount: 300, from: { ...HOST, round: "2026-11-15" },
-        now: ny("2026-11-16"), timeZone: TZ,
-      });
-      await credit.spendCredit(stores, PAT, {
-        orderId: "NFF-2611-AAAA", amount: 1_100, now: NOW,
-      });
-
-      assert.deepEqual(credit.creditExpiries(
-        await credit.getLedger(stores, PAT), NOW), [
-        { amount: 200, expiresAt: "2027-01-01T04:59:00.000Z" },
-      ]);
-    });
-
-  it("treats store credit with no expiry on it as expired", () => {
-    assert.equal(credit.live({ from: HOST, expiresAt: null }, NOW), false);
-    assert.equal(credit.live({ from: HOST }, NOW), false);
-  });
-
   it("refuses gift card money through grantCredit", async () => {
     await assert.rejects(credit.grantCredit(testStores(), PAT, {
       amount: 2_500, from: { kind: "giftcard", card: CARD }, now: NOW,

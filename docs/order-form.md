@@ -925,16 +925,16 @@ store (`lib/credit.mjs`, #471): grants, each with its spends. Since
 2026-12-15 it holds two balances (#1029). An entry whose `from.kind`
 is `"giftcard"` is gift card money, granted once per card by
 `grantGiftCard`, with `expiresAt: null`. Every other entry, those
-from before included, is store credit and expires at the year's end.
-Each ledger function takes a `kind`, store credit by default, and
-touches that kind alone. A void takes store credit only, and a refund
-or the stranded sweep puts each kind back where it came from.
-`/api/me` reports `giftCard` beside `credit`, with `creditExpires`
-for the store credit. A rename, an email change or a merge moves the
-ledger to the new address (`mergeLedger`, logged as `credit.moved`):
-it freezes the old ledger with `movingTo` and `movingSince`, so every
-other write to it is refused and it reads as empty, copies it, then
-deletes it. A failed write to the new address unfreezes it, and a
+from before included, is store credit, which never expires either
+(2026-12-15: it ran to the year's end until then) and is spent
+oldest grant first. Each ledger function takes a `kind`, store credit
+by default, and touches that kind alone. A void takes store credit
+only, and a refund or the stranded sweep puts each kind back where it
+came from. `/api/me` reports `giftCard` beside `credit`. A rename, an
+email change or a merge moves the ledger to the new address
+(`mergeLedger`, logged as `credit.moved`): it freezes the old ledger
+with `movingTo` and `movingSince`, so every other write to it is
+refused and it reads as empty, copies it, then deletes it. A failed write to the new address unfreezes it, and a
 rerun finishes a move cut short. The jobs raise
 `credit.moving_stuck` for one frozen over an hour. Every order whose
 customer or `creditFrom` named the old address moves with it, found

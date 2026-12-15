@@ -2,11 +2,11 @@
 // credit and gift card money, each only when the customer chose it
 // (`use`). Nothing applies by itself. Money is integer cents.
 //
-// Store credit comes off first, so the value that expires goes
-// first, and it covers the products after discounts, never a fee
-// (Square carries it as an order discount, which reaches the items
-// alone). Gift card money then covers what is left of the products,
-// then the fees, and the order never owes less than nothing.
+// Store credit comes off first, and it covers the products after
+// discounts, never a fee (Square carries it as an order discount,
+// which reaches the items alone). Gift card money then covers what is
+// left of the products, then the fees, and the order never owes less
+// than nothing.
 
 // A held balance as a count of cents: anything else is none.
 const cents = (value) => Math.max(0, Math.floor(Number(value) || 0));
@@ -26,12 +26,6 @@ export const balancesUsed = ({ products, fees, credit, giftCard, use }) => {
   return { credit: byCredit, giftCard: byGift,
     fee: Math.max(0, byGift - rest) };
 };
-
-// A day written out in the farm's zone, as the pages and the emails
-// give an expiry: "December 31, 2026".
-export const writtenDate = (iso, timeZone) => new Intl.DateTimeFormat(
-  "en-US", { month: "long", day: "numeric", year: "numeric", timeZone }
-).format(new Date(iso));
 
 // The totals' fields for what the balances paid, each only when above
 // zero, so an order that used none reads as it always has.

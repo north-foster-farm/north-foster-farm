@@ -349,7 +349,6 @@ export class OrderForm {
 
     this.update({ ownCredit: Number(held.credit) || 0 });
     this.update({ giftCard: Number(held.giftCard) || 0 });
-    this.update({ creditExpires: held.creditExpires || [] });
     if (!this.state.editing) {
       this.update({ credit: this.state.ownCredit });
       this.refresh();
@@ -1032,12 +1031,8 @@ export class OrderForm {
     const s = this.state;
 
     drawBalances(this.form, {
-      held: {
-        credit: s.credit, giftCard: s.giftCard,
-        creditExpires: s.creditExpires,
-      },
+      held: { credit: s.credit, giftCard: s.giftCard },
       shown: s.signedIn && !s.editing,
-      timeZone: s.terms.timeZone,
     });
   }
 

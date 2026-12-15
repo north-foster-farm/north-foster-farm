@@ -424,7 +424,7 @@ const PAID = "2026-10-06T13:00:00.000Z";
 // A store credit grant as the ledger holds it (#1029).
 const GRANT = (from) => ({
   id: "grant", amount: 1200, from, grantedAt: "2026-11-02T14:00:00.000Z",
-  expiresAt: "2027-01-01T04:59:59.999Z",
+  expiresAt: null,
 });
 
 export const library = [

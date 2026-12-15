@@ -1,14 +1,14 @@
 // The host reward and credit (#471): a round closed once, the reward
 // on real money only and only from $300, rounded down with the
 // leftover kept, never worked out again; the host's choice; the
-// shares by spend; credit granted once and gone at the year's end.
+// shares by spend; credit granted once, never expiring (2026-12-15).
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
   balanceOf, creditBalance, getLedger, grantCredit, restoreCredit,
-  spendCredit, sweepStrandedCredit, yearEnd,
+  spendCredit, sweepStrandedCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import {
   groupOf, setGroupHost,
@@ -353,54 +353,15 @@ describe("credit", () => {
     const ledger = await getLedger(stores, "host@x.com");
 
     assert.equal(ledger.entries.length, 1);
-    assert.equal(ledger.entries[0].expiresAt,
-      ny("2026-12-31", 23, 59).toISOString());
+    assert.equal(ledger.entries[0].expiresAt, null);
     await assert.rejects(grantCredit(stores, "host@x.com",
       { amount: 0, from, now, timeZone: tz }), /above zero/);
   });
 
-  it("expires at the end of the year it was granted", async () => {
-    const stores = testStores();
-
-    await grantCredit(stores, "m@x.com", { amount: 1_000, from,
-      now: ny("2026-11-29"), timeZone: tz });
-    assert.equal(yearEnd(ny("2026-11-29"), tz),
-      ny("2026-12-31", 23, 59).toISOString());
-    assert.equal(await creditBalance(stores, "m@x.com", ny("2026-12-31", 23)),
-      1_000);
-    assert.equal(await creditBalance(stores, "m@x.com", ny("2027-01-01", 0)),
-      0);
-  });
-
-  it("runs to the end of the next year when granted in December", async () => {
-    // James, 2026-10-26: credit granted in December 2026 expires at
-    // the end of 2027. The round of 2026-12-06 settles at the close of
-    // 2026-12-20, in December.
-    const stores = testStores();
-    const december = { ...from, round: "2026-12-06" };
-
-    await grantCredit(stores, "m@x.com", { amount: 1_000, from: december,
-      now: ny("2026-12-20", 23, 59), timeZone: tz });
-    assert.equal(yearEnd(ny("2026-12-20"), tz),
-      ny("2027-12-31", 23, 59).toISOString());
-    assert.equal(yearEnd(ny("2026-12-01", 0, 0), tz),
-      ny("2027-12-31", 23, 59).toISOString());
-    assert.equal(yearEnd(ny("2026-11-30", 23, 59), tz),
-      ny("2026-12-31", 23, 59).toISOString());
-    assert.equal(await creditBalance(stores, "m@x.com", ny("2027-06-01")),
-      1_000);
-    assert.equal(await creditBalance(stores, "m@x.com", ny("2027-12-31", 23)),
-      1_000);
-    assert.equal(await creditBalance(stores, "m@x.com", ny("2028-01-01", 0)),
-      0);
-  });
-
-  it("is spent soonest-expiring first, once per order, and comes back",
+  it("is spent oldest first, once per order, and comes back",
     async () => {
       const stores = testStores();
 
-      // Granted in November, so it ends with 2026 (a December grant
-      // would run to the end of 2027).
       await grantCredit(stores, "m@x.com", { amount: 1_000, from,
         now: ny("2026-11-20"), timeZone: tz });
 
@@ -410,35 +371,38 @@ describe("credit", () => {
       await assert.rejects(spendCredit(stores, "m@x.com",
         { orderId: "O1", amount: 1_500, now }), /less credit/);
 
-      // A grant in the new year; the first has expired by then.
+      // A grant in the new year; the first still counts.
       await grantCredit(stores, "m@x.com", { amount: 2_000,
         from: { ...from, round: "2027-01-10" }, now: ny("2027-01-12"),
         timeZone: tz });
 
       const later = ny("2027-01-20");
 
-      assert.equal(await creditBalance(stores, "m@x.com", later), 2_000);
+      assert.equal(await creditBalance(stores, "m@x.com", later), 3_000);
 
       const spent = await spendCredit(stores, "m@x.com",
         { orderId: "O1", amount: 1_500, now: later });
 
-      assert.equal(balanceOf(spent, later), 500);
+      assert.equal(balanceOf(spent, later), 1_500);
+      // The older grant first: all of it, then $5 of the newer.
+      assert.deepEqual(spent.entries.map((e) => e.spent
+        .reduce((sum, x) => sum + x.amount, 0)), [1_000, 500]);
       // Once: the retry leaves it.
       await spendCredit(stores, "m@x.com", { orderId: "O1", amount: 1_500,
         now: later });
-      assert.equal(await creditBalance(stores, "m@x.com", later), 500);
+      assert.equal(await creditBalance(stores, "m@x.com", later), 1_500);
 
       const { restored } = await restoreCredit(stores, "m@x.com",
         { orderId: "O1", amount: 700, now: later });
 
       assert.equal(restored, 700);
-      assert.equal(await creditBalance(stores, "m@x.com", later), 1_200);
+      assert.equal(await creditBalance(stores, "m@x.com", later), 2_200);
 
       const rest = await restoreCredit(stores, "m@x.com",
         { orderId: "O1", amount: 2_000, now: later });
 
       assert.equal(rest.restored, 800);
-      assert.equal(await creditBalance(stores, "m@x.com", later), 2_000);
+      assert.equal(await creditBalance(stores, "m@x.com", later), 3_000);
     });
 });
 

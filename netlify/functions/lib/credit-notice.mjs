@@ -1,12 +1,11 @@
 // The email a store credit grant sends its account (#1029, step 2):
-// the amount and the day it expires, which the law asks for in writing
-// when promotional credit is given. Each grant is told once: the
-// ledger marks it `toldAt` when its email has gone. Gift card money
-// never gets this email; it has its own.
+// the amount, and why. Each grant is told once: the ledger marks it
+// `toldAt` when its email has gone. Gift card money never gets this
+// email. It has its own.
 
 import { addressHash, listLatest } from "./address-key.mjs";
 import {
-  CREDIT, getLedger, kindOf, leftOf, live, markTold,
+  CREDIT, getLedger, kindOf, leftOf, markTold,
 } from "./credit.mjs";
 import { groupOf, namedGroup } from "./groups.mjs";
 import { log } from "./log.mjs";
@@ -16,12 +15,11 @@ import { getCustomer } from "./records.mjs";
 import { mailLinks } from "./site.mjs";
 import { creditGranted } from "./templates.mjs";
 
-// The grants not yet told: store credit, live, with something left,
-// marked untold when made. A grant from before #1029 has no `toldAt`
-// at all and is never told (QA on gift cards, step 2).
-const untold = (ledger, now) => ledger.entries.filter((e) =>
-  kindOf(e) === CREDIT && e.toldAt === null && live(e, now)
-  && leftOf(e) > 0);
+// The grants not yet told: store credit with something left, marked
+// untold when made. A grant from before #1029 has no `toldAt` at all
+// and is never told (QA on gift cards, step 2).
+const untold = (ledger) => ledger.entries.filter((e) =>
+  kindOf(e) === CREDIT && e.toldAt === null && leftOf(e) > 0);
 
 // The name of the group whose orders earned a grant, as the farm set
 // it, or none for the farm's own grant.
@@ -59,7 +57,7 @@ const tellOne = async (stores, email, entry, { now, mail, env, name }) => {
 export const tellGrants = async (stores, email, {
   now = new Date(), mail = sendMail, env = process.env,
 } = {}) => {
-  const grants = untold(await getLedger(stores, email), now);
+  const grants = untold(await getLedger(stores, email));
 
   if (!grants.length) return 0;
 
@@ -101,7 +99,7 @@ export const tellUntoldGrants = async (stores, {
     stores.customers, "credit", { by }
   )) {
     if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo) continue;
-    if (!untold(ledger, now).length) continue;
+    if (!untold(ledger).length) continue;
     sent += await tellOneAccount(stores, ledger.email, { now, mail, env });
   }
 

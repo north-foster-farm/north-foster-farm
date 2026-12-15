@@ -539,6 +539,19 @@ outside the deploy stays.
   it moves to a new address, and a customer record's `renamedFrom`,
   so roll back only with no rename, merge or email change under way
   (`bin/nff groups credit <email>` shows a ledger still moving).
+- **Store credit that never expires** (2026-12-15). Every new store
+  credit grant stores `expiresAt: null`. Code at 0cd9049b8, on `next`
+  just before the change, reads such a grant as expired: it counts
+  for nothing in the balance, on `/api/me` and at checkout, `groups
+  credit --void` skips it, `groups credit` lists it as "expired", and
+  its grant email waits. Code on `main` before gift cards also reads
+  it as expired, and its spend sort throws a TypeError ("Cannot read
+  properties of null") once the null grant follows another entry on
+  the ledger, as a new grant does, so any checkout using that
+  account's store credit fails. Either way the grant stays on the
+  ledger untouched: a balance looks gone after a rollback, yet nothing
+  is lost, and rolling forward counts it again. A grant whose recorded
+  `expiresAt` has passed reads as expired on older code too.
 - **Balances chosen at checkout** (2026-12-15, #1029, step 2). An
   order paid partly or wholly by gift card money holds
   `totals.giftCard` and `totals.giftCardFee`, a payment with `via`

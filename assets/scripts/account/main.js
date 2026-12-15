@@ -960,7 +960,7 @@ class Account {
     drawBalancesHead({
       ...this.held,
       credit: m ? m.credit || 0 : this.credit || 0,
-    }, { member: !!m, timeZone: this.terms.timeZone });
+    }, { member: !!m });
   }
 
   renderAddress() {

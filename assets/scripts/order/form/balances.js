@@ -27,18 +27,16 @@ const drawBox = (form, key, text) => {
   qs(row, "label").textContent = text || "";
 };
 
-// `held` is { credit, giftCard, creditExpires } in cents, from
-// /api/me; `shown` is false while a paid order is being changed, which
-// counts no balance.
-export const drawBalances = (form, { held, shown, timeZone }) => {
+// `held` is { credit, giftCard } in cents, from /api/me; `shown` is
+// false while a paid order is being changed, which counts no balance.
+export const drawBalances = (form, { held, shown }) => {
   const credit = shown ? held.credit : 0;
   const giftCard = shown ? held.giftCard : 0;
   const pane = qs(form, "[data-balances]");
 
   if (!pane) return;
   drawBox(form, "giftCard", giftCard > 0 ? useGiftCardLabel(giftCard) : "");
-  drawBox(form, "credit", credit > 0
-    ? useCreditLabel(credit, held.creditExpires, timeZone) : "");
+  drawBox(form, "credit", credit > 0 ? useCreditLabel(credit) : "");
   pane.hidden = !(credit > 0 || giftCard > 0);
 };
 

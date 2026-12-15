@@ -18,7 +18,7 @@ import {
 import { getCart, saveCart } from "./lib/account.mjs";
 import { finishEmailChange } from "./lib/email-change.mjs";
 import {
-  GIFT_CARD, balanceOf, creditExpiries, getLedger,
+  GIFT_CARD, balanceOf, getLedger,
 } from "./lib/credit.mjs";
 import { buyingGroupOf, namedGroup } from "./lib/groups.mjs";
 import { finishInvite } from "./lib/invites.mjs";
@@ -283,17 +283,11 @@ export const handle = async (req, {
     // the balance in cents, read from the ledger now.
     // A group's host is its member here too (#772).
     // Beside the credit (#1029): `giftCard`, the gift card money in
-    // cents, when there is some, and `creditExpires`, what is left of
-    // each live grant of credit and when it expires, soonest first,
-    // when anything is left.
+    // cents, when there is some.
     const ledger = await getLedger(stores, session.email);
     const credit = balanceOf(ledger, now);
     const giftCard = balanceOf(ledger, now, GIFT_CARD);
-    const expires = creditExpiries(ledger, now);
-    const money = {
-      ...(giftCard > 0 ? { giftCard } : {}),
-      ...(expires.length ? { creditExpires: expires } : {}),
-    };
+    const money = giftCard > 0 ? { giftCard } : {};
     const group = await buyingGroupOf(stores, session.customer,
       session.email);
     const member = group

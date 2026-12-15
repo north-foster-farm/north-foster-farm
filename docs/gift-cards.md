@@ -14,8 +14,8 @@ the farm prints it and packs it with the order. The buyer gets a
 numbered receipt. The card is a code. Whoever holds the code adds it
 to an account, and its value becomes that account's gift card
 balance. At checkout the customer chooses whether to use the gift
-card balance, the store credit, both or neither. Gift card money
-never expires and carries no fee.
+card balance, the store credit, both or neither. Neither balance
+expires, and gift card money carries no fee.
 
 The farm issues, looks up, redeems, replaces and voids cards from
 `bin/nff giftcards`, prints blank cards to hand out at a market, and
@@ -26,8 +26,8 @@ reads a register of every card sold, spent and outstanding.
 | | Gift card balance | Store credit |
 | --- | --- | --- |
 | Comes from | A card someone paid for | A grant from the farm |
-| Expires | Never | End of the year granted (December grants: the next year) |
-| Ledger entry | `from.kind: "giftcard"`, `expiresAt: null` | Any other `from.kind` |
+| Expires | Never | Never |
+| Ledger entry | `from.kind: "giftcard"`, `expiresAt: null` | Any other `from.kind`, `expiresAt: null` |
 | Covers | Products, then the delivery fee | Products |
 | Voided for abuse | Never | `groups credit --void` |
 | On account deletion | Reissued as a new card | Given up |
@@ -37,6 +37,11 @@ Both live in the ledger `lib/credit.mjs` already keeps, one record
 per account under `credit/<address hash>` in the customers store. An
 entry written before this change has no gift card kind, so it reads
 as store credit, and nothing migrates.
+
+James dropped the store credit expiry on 2026-12-15. Until then a
+grant ran to the end of the year it was made. A grant from before
+counts until spent or voided, whatever `expiresAt` it recorded, and
+store credit is spent oldest grant first.
 
 The ledger keeps its functions and their meaning. `balanceOf`,
 `creditBalance`, `heldBy`, `spendCredit` and `restoreCredit` take a
@@ -208,16 +213,15 @@ Nothing applies by itself. The order page's Place your order pane
 shows a signed-in customer each balance they hold, with a checkbox:
 
 - "Use gift card balance ($50)"
-- "Use store credit ($12, expires December 31, 2026)"
+- "Use store credit ($12)"
 
 Both start unchecked. The cart shows a row for each one in use,
 above the total. The request carries `use: { credit, giftCard }`.
 
-Store credit comes off first, so the value that expires goes first.
-It covers products after discounts and never a fee, as the credit
-ledger has always worked. Gift card money then covers what is left
-of the products, then the delivery fee and the area fee. Neither
-pays for a gift card in the cart.
+Store credit comes off first. It covers products after discounts and
+never a fee, as the credit ledger has always worked. Gift card money
+then covers what is left of the products, then the delivery fee and
+the area fee. Neither pays for a gift card in the cart.
 
 On the order record, `totals.credit` and `totals.giftCard` hold what
 each paid, `totals.giftCardFee` the part of the gift card money that
@@ -270,7 +274,7 @@ Every word is a draft for James, shown in the staging library.
 | --- | --- | --- |
 | Your gift card | Recipient | On the send day, card PDF attached |
 | Gift card added | Account | When a card is added to it |
-| Store credit granted | Account | When a grant lands, with its expiry date |
+| Store credit granted | Account | When a grant lands, with its amount |
 | Your gift card balance | Account | At deletion, with the reissued card |
 
 A card's sale rides on the order's own email: the confirmation lists
@@ -343,7 +347,7 @@ There is no cap on what one buyer spends in a day (James,
 | A record of each sale: date, value, ID number, state | The card record, and the Square order |
 | A numbered receipt over $50 | Every sale gets one |
 | Leftover value reissued | It stays on the card or the account. Balances are whole dollars, so no cash-out under $1 arises |
-| Promotional credit disclosed in writing when given | The grant email and the account page state the expiry |
+| Promotional credit disclosed in writing when given | Store credit never expires, so there is no expiry to disclose. The grant email states the amount |
 
 ## Build order
 
@@ -377,10 +381,9 @@ the build, then review by qa and security.
 9. `mergeLedger` moves entries of both kinds.
 10. A customer's email change and the farm's rename move the ledger
     to the new address, with both kinds, and leave none at the old.
-11. `/api/me` reports `giftCard` (cents) beside `credit`, and
-    `creditExpires`, the store credit's live grants as
-    `[{ amount, expiresAt }]`, soonest first. A member's are on
-    `member` as today's `credit` is.
+11. `/api/me` reports `giftCard` (cents) beside `credit`. A member's
+    is on `member` as today's `credit` is. (2026-12-15:
+    `creditExpires` is gone.)
 12. `bin/nff groups credit <email>` prints each entry's kind and
     both balances.
 13. A write to a ledger while it is being moved is never discarded:
@@ -427,13 +430,12 @@ the build, then review by qa and security.
    then the money payment, each to where it came from. A partial
    refund takes them in that order.
 9. The order page shows a checkbox for each balance the signed-in
-   customer holds, unchecked, each with its amount, and store credit
-   with its soonest expiry date. A customer with no balance sees
-   neither.
+   customer holds, unchecked, each with its amount and no expiry date
+   (2026-12-15). A customer with no balance sees neither.
 10. Checking a box redraws the cart with a row for that balance and
     a lower total. Unchecking it restores them.
 11. The account page shows the gift card balance and the store credit
-    as two lines, and only store credit shows an expiry date.
+    as two lines, and neither shows an expiry date (2026-12-15).
 12. One `paidWith`, shared by the order page and the account page,
     names a gift card payment and a store credit payment, and says
     nothing about a card for an order with no card payment (#732,
@@ -441,9 +443,10 @@ the build, then review by qa and security.
 13. The order confirmation and the farm's order notice list each
     balance used, and no email says a payment of $0 came through.
 14. A store credit grant sends its account one email that states the
-    amount and the expiry date. A grant already told sends none.
-15. `bin/nff credit grant` adds a store credit grant with the year-end
-    expiry, logs it, and sends that email.
+    amount. A grant already told sends none. (2026-12-15: it names no
+    expiry.)
+15. `bin/nff credit grant` adds a store credit grant, logs it, and
+    sends that email.
 
 ### 3. Cards
 
@@ -573,7 +576,9 @@ Code from before step 1 reads a gift card entry as expired, and its
 spend sort throws on the entry's missing expiry, which breaks farm
 credit at checkout for that account. Once any card has been added to
 an account, a rollback past step 1 needs maintenance mode until the
-site rolls forward again. `docs/rollback.md` says so.
+site rolls forward again. Older code also reads a store credit grant
+made from 2026-12-15 on (`expiresAt: null`) as expired.
+`docs/rollback.md` says so.
 
 ## Decided
 
@@ -595,6 +600,8 @@ James, 2026-12-15, in chat and on this document's pull request:
   new code.
 - The promotional balance is called store credit, on the site, in
   email and in Square.
+- Store credit never expires, like gift card money (later the same
+  day).
 - Gift cards ship with the release now waiting.
 
 Open, for the accountant: whether a card's sale belongs on the books
@@ -603,5 +610,6 @@ liability. The site's records support either.
 
 ## Not in this build
 
-Cards mailed by a print service, a farm page for the stall, cash-outs
-and a reminder before store credit expires.
+Cards mailed by a print service, a farm page for the stall, and
+cash-outs. The reminder before store credit expires went with the
+expiry.

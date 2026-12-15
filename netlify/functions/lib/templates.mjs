@@ -23,7 +23,6 @@ import {
 } from "../../../assets/scripts/order/lib/dates.mjs";
 import { pickupSchedule } from "./pickups.mjs";
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
-import { writtenDate } from "../../../assets/scripts/order/lib/balances.mjs";
 import {
   current, currentSkus, heldOf, indexCatalog,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
@@ -903,19 +902,16 @@ const grantOpening = (entry, groupName) => {
 };
 
 // A store credit grant has landed on an account (#1029, A5): the
-// amount and the day it expires, which the law asks for in writing
-// when promotional credit is given. `entry` is the ledger's grant,
-// `name` the customer's first name, `groupName` the name of the group
-// whose orders earned it.
+// amount, and why. It never expires (2026-12-15). `entry` is the
+// ledger's grant, `name` the customer's first name, `groupName` the
+// name of the group whose orders earned it.
 export const creditGranted = (entry, {
   name = "", groupName = "", links = {},
 } = {}) => {
   const title = "We added store credit to your account";
-  const expires = writtenDate(entry.expiresAt, terms.timeZone);
   const blocks = [
     p(name ? `Hi ${name},` : "Hi,"),
     p(grantOpening(entry, groupName)),
-    p(`**It expires on ${expires}.**`),
   ];
 
   if (links.order) blocks.push(button("Start an order", links.order));

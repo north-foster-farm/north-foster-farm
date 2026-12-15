@@ -62,8 +62,7 @@ prices are there without the code.
   after the order's discounts. It covers products, not the delivery
   fee: a delivery always has its fee to pay. If it covers everything
   else, there is nothing more to pay.
-- Credit expires at the end of the year it was granted. Credit granted
-  in December runs to the end of the following year.
+- Credit never expires (2026-12-15).
 - A refund of an order paid with credit returns the credit first, then
   the money.
 - A reward is worked out once, when the round closes. A later refund

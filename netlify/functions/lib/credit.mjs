@@ -6,24 +6,21 @@
 // ledger of grants, each with what has been spent of it, so the
 // books show every dollar and where it went.
 //
-// Credit expires at the end of the year it was granted (James,
-// 6405284935: a firm rule), by the farm's clock. An expired grant
-// stays on the ledger, worth nothing. A refund of an order paid with
-// credit puts the credit back on the grants it came from, first
-// (James, 6405215783).
+// Credit never expires (James, 2026-12-15, as gift card money never
+// does; until then it ran to the end of the year it was granted). A
+// grant counts until it is spent or voided, whatever `expiresAt` an
+// older grant recorded, and a new one records `expiresAt: null`. A
+// refund of an order paid with credit puts the credit back on the
+// grants it came from, first (James, 6405215783).
 //
 // Gift card money (#1029, 2026-12-15) is a second balance on the same
-// ledger: an entry whose `from.kind` is "giftcard", which never
-// expires (`expiresAt: null`). Every other entry, one from before
-// gift cards included, is store credit. Each function that reads or
-// changes a balance takes a `kind`, store credit unless told, and
-// touches entries of that kind alone.
+// ledger: an entry whose `from.kind` is "giftcard". Every other entry,
+// one from before gift cards included, is store credit. Each function
+// that reads or changes a balance takes a `kind`, store credit unless
+// told, and touches entries of that kind alone.
 
 import { randomUUID } from "node:crypto";
 
-import {
-  instant, parts,
-} from "../../../assets/scripts/order/lib/zoned.mjs";
 import {
   addressHash, deleteAddressed, dropOldForms, findAddressed, listLatest,
 } from "./address-key.mjs";
@@ -39,17 +36,6 @@ export const creditKey = (email) => `credit/${addressHash(email)}`;
 // Every form of a ledger's key, old ones included (#758).
 export const deleteLedger = (stores, email) =>
   deleteAddressed(stores.customers, "credit", email);
-
-// When a grant made at `now` expires: 11:59 PM on 31 December of the
-// same year, or, for a grant made in December, of the following year
-// (James, 2026-10-26: credit granted in December 2026 runs to the end
-// of 2027), as an instant.
-export const yearEnd = (now, timeZone) => {
-  const { year, month } = parts(now, timeZone);
-
-  return instant(`${month === 12 ? year + 1 : year}-12-31`, 23, 59, timeZone)
-    .toISOString();
-};
 
 // Under its hashed key, or a key from before the switch (#758).
 export const getLedger = async (stores, email) => {
@@ -88,49 +74,29 @@ const ofKind = (kind) => {
   return (entry) => kindOf(entry) === kind;
 };
 
-// Gift card money is live at any date. Store credit is live until its
-// expiry, and one with none on it is not.
-export const live = (entry, now) => kindOf(entry) === GIFT_CARD
-  || (typeof entry.expiresAt === "string"
-    && now.toISOString() <= entry.expiresAt);
+// Every entry is live at any date: neither kind expires (2026-12-15).
+export const live = () => true;
 
-// Soonest expiry first, and no expiry last.
-export const bySoonest = (a, b) => {
-  if (a.expiresAt === b.expiresAt) return 0;
-  if (!a.expiresAt) return 1;
-  if (!b.expiresAt) return -1;
+// Oldest grant first.
+const byOldest = (a, b) => String(a.grantedAt || "")
+  .localeCompare(String(b.grantedAt || ""));
 
-  return a.expiresAt.localeCompare(b.expiresAt);
-};
+// What entries hold of one kind, in cents: the grants, less what was
+// spent and voided of them.
+const worth = (entries, kind) => entries.filter(ofKind(kind))
+  .reduce((s, e) => s + leftOf(e), 0);
 
-// What entries hold now of one kind, in cents: the unexpired grants,
-// less what was spent of them.
-const worth = (entries, now, kind) => {
-  const mine = ofKind(kind);
-
-  return entries.filter((e) => mine(e) && live(e, now))
-    .reduce((s, e) => s + leftOf(e), 0);
-};
-
-// What a ledger holds now of one kind. A ledger moving to another
-// address holds nothing to spend until it lands there.
+// What a ledger holds of one kind. A ledger moving to another address
+// holds nothing to spend until it lands there. Its callers still pass
+// `now`, though no date changes what a ledger holds.
 export const balanceOf = (ledger, now, kind = CREDIT) => {
-  const value = worth(ledger.entries, now, kind);
+  const value = worth(ledger.entries, kind);
 
   return ledger.movingTo ? 0 : value;
 };
 
 export const creditBalance = async (stores, email, now = new Date(),
   kind = CREDIT) => balanceOf(await getLedger(stores, email), now, kind);
-
-// The store credit's live grants with something left, soonest to
-// expire first, for the account page, and none while the ledger moves.
-// -> [{ amount, expiresAt }]
-export const creditExpiries = (ledger, now) => ledger.entries
-  .filter((e) => !ledger.movingTo && kindOf(e) === CREDIT && live(e, now)
-    && leftOf(e) > 0)
-  .sort(bySoonest)
-  .map((e) => ({ amount: leftOf(e), expiresAt: e.expiresAt }));
 
 // How many times a change reads the ledger again after losing a swap
 // to another writer before giving up.
@@ -180,9 +146,10 @@ const swapLedger = async (stores, email, change, { moving = false } = {}) => {
 // A grant, once: the same `from` (the group, the round and the kind,
 // host or share) is never granted twice. A grant from the farm itself
 // (`from.kind` "farm", `bin/nff credit grant`, #1029) is keyed on its
-// moment. Each starts untold (`toldAt: null`). -> the ledger.
+// moment. Each starts untold (`toldAt: null`) and never expires
+// (`expiresAt: null`). -> the ledger.
 export const grantCredit = async (stores, email, {
-  amount, from, now = new Date(), timeZone,
+  amount, from, now = new Date(),
 }) => {
   if (!(Number.isInteger(amount) && amount > 0)) {
     throw new Error("A grant is a whole number of cents above zero.");
@@ -199,7 +166,7 @@ export const grantCredit = async (stores, email, {
       ...ledger,
       entries: [...ledger.entries, {
         id, amount, from, grantedAt: now.toISOString(),
-        expiresAt: yearEnd(now, timeZone), spent: [],
+        expiresAt: null, spent: [],
         // Untold until its email goes (lib/credit-notice.mjs). A grant
         // from before #1029 has no field at all, and is never told.
         toldAt: null,
@@ -227,7 +194,7 @@ export const markTold = (stores, email, id, now = new Date()) =>
 
 // A gift card's money on the account (#1029), once per card: a card
 // the ledger already names, under any id, adds nothing. `amount` is a
-// whole number of dollars, in cents. It never expires. -> the ledger.
+// whole number of dollars, in cents. -> the ledger.
 export const grantGiftCard = async (stores, email, {
   amount, card, now = new Date(),
 }) => {
@@ -256,7 +223,7 @@ export const grantGiftCard = async (stores, email, {
 };
 
 // One customer's grants added to another's, for `bin/nff customers
-// merge` (#776): each keeps its amount, spends and expiry, and the
+// merge` (#776): each keeps its amount, spends and dates, and the
 // source's ledger goes. A grant whose id the target already holds
 // keeps its own under the id with "~merged" (or "~merged-2" and on,
 // when that is taken too). Each moved grant is marked `mergedFrom`,
@@ -305,7 +272,7 @@ export const mergeLedger = async (stores, from, into, {
 
   if (seen.moved) {
     const both = (list) => ({
-      credit: worth(list, now, CREDIT), giftCard: worth(list, now, GIFT_CARD),
+      credit: worth(list, CREDIT), giftCard: worth(list, GIFT_CARD),
     });
 
     log.info({
@@ -419,8 +386,8 @@ export const heldBy = (ledger, orderId, kind = CREDIT) => ledger.entries
     .reduce((t, x) => t + x.amount, 0), 0);
 
 // Brings what an order holds of the ledger to exactly `amount`: more
-// is spent from the grants that expire soonest, less is put back on
-// the grants the order spent (security re-re-review, 6427102482: a
+// is spent from the oldest grants (`grantedAt`) first, less is put
+// back on the grants the order spent (security re-re-review, 6427102482: a
 // retry under the same order id may hold some already, or too much).
 // A hold already at `amount` leaves the ledger. Throws when the
 // balance is short of what more is needed. Only `kind`'s grants are
@@ -446,10 +413,10 @@ const spendFrom = (ledger, { email, orderId, amount, now, kind, mine }) => {
   const entries = ledger.entries.map((e) => ({ ...e, spent: [...e.spent] }));
 
   if (held > amount) {
-    // Too much held: give the difference back, newest spends first.
+    // Too much held: give the difference back, newest grants first.
     let back = held - amount;
 
-    for (const e of [...entries].reverse().filter(mine)) {
+    for (const e of [...entries].sort(byOldest).reverse().filter(mine)) {
       if (back === 0) break;
 
       const ours = (e.spent || []).filter((x) => x.orderId === orderId)
@@ -472,9 +439,9 @@ const spendFrom = (ledger, { email, orderId, amount, now, kind, mine }) => {
     throw new Error(`${emailOf(email)} has less ${
       kind === GIFT_CARD ? "gift card money" : "credit"} than ${left}.`);
   }
-  for (const e of entries.sort(bySoonest)) {
+  for (const e of [...entries].sort(byOldest)) {
     if (left === 0) break;
-    if (!mine(e) || !live(e, now) || leftOf(e) === 0) continue;
+    if (!mine(e) || leftOf(e) === 0) continue;
 
     const take = Math.min(leftOf(e), left);
 
@@ -495,8 +462,8 @@ const linesOf = (ledger, orderId, refundId, kind) => ledger.entries
     x.orderId === orderId && x.refundId === refundId));
 
 // Puts credit back after a refund: onto the grants the order spent,
-// up to `amount`, whatever their expiry (the member lost nothing by
-// the refund). Each line it adds names `refundId`, and a refund the
+// up to `amount`, whatever their age (the member lost nothing by the
+// refund). Each line it adds names `refundId`, and a refund the
 // ledger already names changes nothing (#684): a write the store kept
 // but answered with an error, read back after another writer's, would
 // otherwise put the same money back twice. Without a `refundId` it
@@ -551,7 +518,7 @@ export const restoreCredit = async (stores, email, {
   return { ledger, restored };
 };
 
-// Voids what is left of every live grant of store credit (#495), for
+// Voids what is left of every grant of store credit (#495), for
 // abuse: `bin/nff groups credit <email> --void`, logged. Gift card
 // money is paid for, so it is never voided. Each grant keeps
 // what was voided, when and why, so the books still show every dollar.
@@ -569,7 +536,7 @@ export const voidCredit = async (stores, email, {
     byGroup = {};
 
     const entries = stored.entries.map((e) => {
-      const left = kindOf(e) === CREDIT && live(e, now) ? leftOf(e) : 0;
+      const left = kindOf(e) === CREDIT ? leftOf(e) : 0;
 
       if (left <= 0) return e;
       voided += left;

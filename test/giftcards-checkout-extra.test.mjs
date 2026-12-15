@@ -9,7 +9,7 @@ import { describe, it } from "node:test";
 
 import terms from "../data/delivery.json" with { type: "json" };
 import {
-  balanceNote, useCreditLabel,
+  balanceNote,
 } from "../assets/scripts/order/lib/balance-words.mjs";
 import { balancesUsed } from "../assets/scripts/order/lib/balances.mjs";
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
@@ -221,13 +221,7 @@ describe("the page's sums and words", () => {
     }), { credit: 0, giftCard: 0, fee: 0 });
   });
 
-  it("says when only part of the store credit expires first", () => {
-    const expires = [{ amount: 1200, expiresAt: "2027-01-01T04:59:59Z" }];
-
-    assert.equal(useCreditLabel(1200, expires, TZ),
-      "Use store credit ($12, expires December 31, 2026)");
-    assert.equal(useCreditLabel(4500, expires, TZ),
-      "Use store credit ($45, $12 of it expires December 31, 2026)");
+  it("says what a balance takes off and what is left to pay", () => {
     assert.equal(balanceNote(4200, 5200),
       "$42 of your balance comes off. $52 to pay.");
     assert.equal(balanceNote(5500, 0),

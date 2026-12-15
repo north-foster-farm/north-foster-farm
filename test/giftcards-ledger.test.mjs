@@ -9,7 +9,6 @@
 // once the feature was built. What each test expects is the contract.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { dollars } from "../assets/scripts/order/lib/totals.mjs";
@@ -22,9 +21,9 @@ import {
   finishEmailChange,
 } from "../netlify/functions/lib/email-change.mjs";
 import { joinGroup, setGroupCode } from "../netlify/functions/lib/groups.mjs";
-import * as membership from "../netlify/functions/lib/membership.mjs";
 import { saveCustomer } from "../netlify/functions/lib/records.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
+import { groupsCredit } from "./groups-credit-run.mjs";
 
 const TZ = "America/New_York";
 const ny = (iso, h = 9, m = 0) => instant(iso, h, m, TZ);
@@ -73,7 +72,7 @@ test("1. A ledger entry whose `from.kind` is \"giftcard\" is gift card " +
         id: "vff/2026-10-25", amount: 500,
         from: { group: "vff", round: "2026-10-25" },
         grantedAt: ny("2026-10-26").toISOString(),
-        expiresAt: credit.yearEnd(ny("2026-10-26"), TZ), spent: [],
+        expiresAt: "2027-01-01T04:59:00.000Z", spent: [],
       },
       {
         id: `giftcard/${CARD}`, amount: 2_500,
@@ -127,7 +126,7 @@ test("3. A gift card entry is live at any date, a year-end and ten years " +
   "on included.", async () => {
   const stores = testStores();
 
-  // Granted in December, when farm credit would run to the end of 2027.
+  // Granted in December.
   await credit.grantGiftCard(stores, PAT, {
     amount: 2_500, card: CARD, now: ny("2026-12-10"),
   });
@@ -376,15 +375,14 @@ test("10. A customer's email change and the farm's rename move the " +
   await moved(renamed);
 });
 
-test("11. `/api/me` reports `giftCard` (cents) beside `credit`, and " +
-  "`creditExpires`, the farm credit's live grants as " +
-  "`[{ amount, expiresAt }]`, soonest first. A member's are on `member` " +
-  "as today's `credit` is.", async () => {
+test("11. `/api/me` reports `giftCard` (cents) beside `credit`. A " +
+  "member's is on `member` as today's `credit` is. (2026-12-15: " +
+  "store credit never expires, so `creditExpires` is gone.)",
+async () => {
   const stores = testStores();
   const now = ny("2026-12-15");
   const env = { URL: "https://x" };
   const grants = async (email) => {
-    // Granted in December: runs to the end of 2027.
     await credit.grantCredit(stores, email, {
       amount: 700, from: { group: "vff", round: "2026-12-06", kind: "host" },
       now: ny("2026-12-07"), timeZone: TZ,
@@ -392,7 +390,7 @@ test("11. `/api/me` reports `giftCard` (cents) beside `credit`, and " +
     await credit.grantCredit(stores, email, {
       amount: 1_000, from: HOST, now: ny("2026-11-09"), timeZone: TZ,
     });
-    // Expired with 2025: not live.
+    // Granted in 2025: it counts all the same.
     await credit.grantCredit(stores, email, {
       amount: 300, from: { group: "vff", round: "2025-06-01", kind: "host" },
       now: ny("2025-06-02"), timeZone: TZ,
@@ -408,11 +406,6 @@ test("11. `/api/me` reports `giftCard` (cents) beside `credit`, and " +
       headers: { cookie: `nff_session=${session.id}` },
     }), { stores, env, now })).json();
   };
-  const expires = [
-    { amount: 1_000, expiresAt: "2027-01-01T04:59:00.000Z" },
-    { amount: 700, expiresAt: "2028-01-01T04:59:00.000Z" },
-  ];
-
   await setGroupCode(stores, "vff", { code: "GYM-2026", now });
   for (const [email, name] of [[PAT, "Pat"], [SAM, "Sam"]]) {
     await saveCustomer(stores, { email, name });
@@ -423,51 +416,18 @@ test("11. `/api/me` reports `giftCard` (cents) beside `credit`, and " +
   const stranger = await me(SAM);
 
   assert.equal(stranger.member, undefined);
-  assert.equal(stranger.credit, 1_700);
+  assert.equal(stranger.credit, 2_000);
   assert.equal(stranger.giftCard, 2_500);
-  assert.deepEqual(stranger.creditExpires, expires);
+  assert.equal(stranger.creditExpires, undefined);
 
   const member = await me(PAT);
 
-  assert.equal(member.member.credit, 1_700);
+  assert.equal(member.member.credit, 2_000);
   assert.equal(member.member.giftCard, 2_500);
-  assert.deepEqual(member.member.creditExpires, expires);
+  assert.equal(member.member.creditExpires, undefined);
   assert.equal(member.giftCard, undefined);
   assert.equal(member.creditExpires, undefined);
 });
-
-// `bin/nff groups credit <email>`, run from its own source: its `case`
-// in bin/nff's switch, given the CLI's modules, a fixed clock and an
-// `out` that keeps each printed line.
-const groupsCredit = async (stores, email, now) => {
-  const source = readFileSync(new URL("../bin/nff", import.meta.url),
-    "utf8");
-  const label = "case \"groups credit\":";
-  const start = source.indexOf(label);
-
-  assert.ok(start >= 0, "bin/nff has a case for groups credit");
-
-  const end = source.indexOf("\n  case \"", start + 1);
-  const body = source.slice(start + label.length, end < 0 ? undefined : end);
-  const lines = [];
-  const out = (value) => {
-    lines.push(typeof value === "string" ? value : JSON.stringify(value));
-  };
-  // The command reads the clock with `new Date()`.
-  class Clock extends Date {
-    constructor(...args) {
-      super(...(args.length ? args : [now.getTime()]));
-    }
-  }
-  const AsyncFunction = (async () => {}).constructor;
-  const run = new AsyncFunction("rest", "flags", "stores", "credit",
-    "membership", "out", "dollars", "FARM", "Date", body);
-
-  await run([email], {}, stores, credit, membership, out, dollars,
-    { role: "farm" }, Clock);
-
-  return lines;
-};
 
 test("12. `bin/nff groups credit <email>` prints each entry's kind and " +
   "both balances.", async () => {

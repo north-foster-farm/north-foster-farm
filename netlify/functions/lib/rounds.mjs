@@ -254,7 +254,7 @@ export const splitReward = (amount, members) => {
 // it; the claim is let go and the next run settles it then.
 // -> the prior round as settled.
 export const settleReward = async (stores, group, prior, next, {
-  now = new Date(), terms, mail = sendMail, env = process.env,
+  now = new Date(), mail = sendMail, env = process.env,
 }) => {
   if (!prior.reward.earned) return prior;
   if (prior.settled && !prior.settled.failed) return prior;
@@ -296,7 +296,7 @@ export const settleReward = async (stores, group, prior, next, {
     : (claimed.choice ? claimed.choice.kind : "keep");
   const from = (what) => ({ group: group.key, round: prior.round, kind: what });
   const grant = (email, amount, what) => grantCredit(stores, email, {
-    amount, from: from(what), now, timeZone: terms.timeZone,
+    amount, from: from(what), now,
   });
   let shares = [];
   let leftover = 0;
@@ -356,8 +356,8 @@ export const settleReward = async (stores, group, prior, next, {
       },
     }));
 
-  // Each grant told to its customer now (#1029): its amount and the
-  // day it expires. A send that fails is the next jobs run's.
+  // Each grant told to its customer now (#1029): its amount. A send
+  // that fails is the next jobs run's.
   for (const s of shares) {
     await tellOneAccount(stores, s.email, { now, mail, env });
   }
@@ -416,7 +416,7 @@ export const workRounds = async (stores, {
 
       try {
         const done = await settleReward(stores, group, prior, next, {
-          now, terms, mail, env,
+          now, mail, env,
         });
 
         report.settled.push({

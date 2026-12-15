@@ -16,7 +16,7 @@ import {
 import { planChange } from "../netlify/functions/lib/account.mjs";
 import { createSession } from "../netlify/functions/lib/auth.mjs";
 import {
-  creditBalance, getLedger, grantCredit, voidCredit,
+  creditBalance, getLedger, grantCredit, spendCredit, voidCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import { auditLog, refOf } from "../netlify/functions/lib/group-log.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
@@ -310,10 +310,13 @@ describe("credit after leaving", () => {
       const old = { group: "oldgym", round: "2026-10-04", kind: "host" };
       const tz = "America/New_York";
 
-      await grantCredit(stores, PAT, { amount: 2000, from, now, timeZone: tz });
-      // The old group's grant expired with 2025, so none of it is voided.
+      // The old group's grant was spent in full in 2025, so none of it
+      // is voided.
       await grantCredit(stores, PAT, { amount: 500, from: old,
         now: new Date("2025-06-01T12:00:00Z"), timeZone: tz });
+      await spendCredit(stores, PAT, { orderId: "NFF-2506-OLD1",
+        amount: 500, now: new Date("2025-06-02T12:00:00Z") });
+      await grantCredit(stores, PAT, { amount: 2000, from, now, timeZone: tz });
 
       const by = { role: "farm" };
       const first = await voidMemberCredit(stores, PAT, { by, now });

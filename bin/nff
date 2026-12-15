@@ -363,13 +363,13 @@ const USAGE = `Usage:
   bin/nff groups credit <email> [--void]
                                       an account's credit and gift
                                       card money: both balances,
-                                      grants, spends, expiry. --void
+                                      grants and spends. --void
                                       voids what is left of the
                                       credit, for abuse, logged in each
                                       group it came from
   bin/nff credit grant <email> --amount N --reason <key>
-                                      store credit from the farm to the
-                                      year's end, logged and emailed;
+                                      store credit from the farm,
+                                      logged and emailed;
                                       the key is late, mistake, short or
                                       thanks, or --reason-text "..."
   bin/nff groups close <key>          close any round whose close has
@@ -2411,14 +2411,6 @@ const run = async () => {
 
     const ledger = await credit.getLedger(stores, rest[0]);
     const gift = (e) => credit.kindOf(e) === credit.GIFT_CARD;
-    // Gift card money never expires. Store credit says when it does.
-    const until = (e) => {
-      if (gift(e)) return "never expires";
-
-      return credit.live(e, now) ? `expires ${e.expiresAt.slice(0, 10)}`
-        : "expired";
-    };
-
     const balance = (kind) => dollars(credit.balanceOf(ledger, now, kind));
 
     out(`${ledger.email}  credit ${balance(credit.CREDIT)}  gift card ${
@@ -2430,7 +2422,7 @@ const run = async () => {
         gift(e) ? `gift card ${e.from.card}`
           : (e.from.kind === "farm" ? `credit from the farm, ${e.from.reason}`
             : `credit, ${e.from.kind} of ${e.from.group} ${e.from.round}`)
-      }  ${until(e)}  left ${dollars(credit.leftOf(e))}`);
+      }  left ${dollars(credit.leftOf(e))}`);
       for (const s of e.spent || []) {
         out(`      ${s.at.slice(0, 10)}  ${s.refund ? "back" : "spent"} ${
           dollars(Math.abs(s.amount))}  ${s.orderId}`);

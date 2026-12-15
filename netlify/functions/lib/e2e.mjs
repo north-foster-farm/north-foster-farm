@@ -18,7 +18,6 @@ import {
   GIFT_CARD, balanceOf, deleteLedger, grantCredit, grantGiftCard,
 } from "./credit.mjs";
 import { getGroupRecord, joinGroup, setGroupCode } from "./groups.mjs";
-import terms from "./terms.mjs";
 import { runJobs } from "./jobs.mjs";
 import { links, readState, setState } from "./maintenance.mjs";
 import { OUTBOX_PREFIX } from "./mail.mjs";
@@ -291,7 +290,6 @@ export const OPS = {
     const ledger = await grantCredit(stores, need(email, "email"), {
       amount: Number(amount),
       from: { group: "vff", round: round || "e2e", kind: "host" },
-      timeZone: terms.timeZone,
     });
 
     return { balance: balanceOf(ledger, new Date()) };

@@ -83,16 +83,8 @@
     }
   }
 
-  // The store credit's expiry may wrap after its pinned amount, and the
-  // gift card lines sit under Sign out's, each a line of its own (#1029).
-  .account-under .account-credit {
-    white-space: normal;
-  }
-
-  .account-credit-amount {
-    white-space: nowrap;
-  }
-
+  // The gift card lines sit under Sign out's, each a line of its own
+  // (#1029).
   .account-gift-card,
   .account-gift-card-note {
     margin: 0;
