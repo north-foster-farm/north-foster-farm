@@ -276,6 +276,13 @@ export const createPayment = async ({
 
   memory.payments.set(id, { record, payment, amount, refunded: 0 });
   if (known) known.paid += amount;
+  // An order with nothing to fulfill (emailed gift cards alone, #1029)
+  // completes once paid in full, as Square's did
+  // (order-get-paid-gift-cards-only.json).
+  if (known && !(known.built.fulfillments || []).length
+    && known.paid >= known.total) {
+    known.state = "COMPLETED";
+  }
 
   return record;
 };
@@ -388,6 +395,11 @@ const chargesOf = (built) => (built.service_charges || []).map((c, i) => {
 const orderTemplate = (built, paid) => {
   const scopes = (built.discounts || []).map((d) => d.scope);
 
+  // Nothing to fulfill: emailed gift cards alone (#1029, step 4).
+  if (!(built.fulfillments || []).length) {
+    return paid ? "order-get-paid-gift-cards-only"
+      : "order-get-gift-cards-only";
+  }
   if (paid) return "order-get-paid";
   if (balanceTemplate(built)) return balanceTemplate(built);
   if (scopes.includes("LINE_ITEM")) return UNPAID;
@@ -425,8 +437,11 @@ export const getOrder = async (squareOrderId) => {
     state: known.state,
     line_items: known.built.line_items
       .map((line, i) => ({ uid: `line-${i}`, ...line })),
-    fulfillments: (known.built.fulfillments || [])
-      .map((f, i) => ({ uid: `fulfillment-${i}`, ...f })),
+    // None at all when the order has none (order-get-gift-cards-only).
+    ...(known.built.fulfillments || []).length && {
+      fulfillments: known.built.fulfillments
+        .map((f, i) => ({ uid: `fulfillment-${i}`, ...f })),
+    },
     ...madeDiscounts.length && { discounts: madeDiscounts },
     ...madeCharges.length && { service_charges: madeCharges },
     total_money: { ...order.total_money, amount: known.total },

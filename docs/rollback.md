@@ -929,8 +929,10 @@ carry the trailer:
   `admin.mjs`, `forget.mjs`, `backup.mjs` and `stock.mjs` (the code
   that writes, rewrites, restores or removes them)
 - `netlify/functions/lib/giftcards.mjs`, `giftcard-claims.mjs`,
-  `giftcard-records.mjs` and `giftcard-scrub.mjs` (gift cards and their
-  codes, #1029)
+  `giftcard-records.mjs`, `giftcard-scrub.mjs`, `giftcard-cart.mjs`,
+  `giftcard-limit.mjs` and `giftcard-held.mjs` (gift cards and their
+  codes, #1029; the cart's cards, the count of cards emailed to an
+  inbox and a held card added 2026-12-15)
 - `netlify/migrations/` and `bin/migrations/` (neither exists yet)
 
 A malformed trailer (`Record shape: none`, an empty `Record-shape:`)

@@ -17,7 +17,7 @@ import {
 import {
   pickupTimes, windowLabel,
 } from "./lib/schedule.mjs";
-import { label } from "./lib/zoned.mjs";
+import { label, today } from "./lib/zoned.mjs";
 import { Cart, JOKE_CODE } from "./cart/cart.js";
 import { drawTerms } from "./cart/perk-label.js";
 import { celebrate } from "./celebrate.js";
@@ -29,6 +29,7 @@ import {
 } from "./form/contact.js";
 import { all, pulse, qs } from "./form/dom.js";
 import { chosenBalances, drawBalances } from "./form/balances.js";
+import { GiftCards } from "./form/gift-cards.js";
 import { Links } from "./form/links.js";
 import { createStore, initialState } from "./form/order-state.mjs";
 import { editIdFrom, pageData } from "./form/page-data.mjs";
@@ -144,6 +145,7 @@ export class OrderForm {
     this.codes = page.codes;
     this.raw = page.raw;
     this.index = page.index;
+    this.giftCaps = page.giftCaps;
     this.editId = editIdFrom(location.search);
   }
 
@@ -209,6 +211,13 @@ export class OrderForm {
     this.busy = false;
     // The quantity box with focus, which refresh() keeps open.
     this.typing = null;
+    // Gift cards in the cart (#1029, step 4).
+    this.gifts = new GiftCards({
+      form: this.form, cart: document.getElementById("order-cart"),
+    }, {
+      caps: this.giftCaps, timeZone: this.state.terms.timeZone,
+      now: () => this.dates.now(), onChange: () => this.changed(),
+    });
   }
 
   // The order's state as it is now (form/order-state.mjs).
@@ -405,8 +414,9 @@ export class OrderForm {
     } });
     this.keepBooked();
     // Held and capped under each line's current SKU, the one its row
-    // carries (#287).
-    this.stock.held = heldOf(order.lines, this.aliases);
+    // carries (#287). Its gift cards stay as they are (#1029, step 4).
+    this.stock.held = heldOf(order.lines.filter((l) => !l.giftCard),
+      this.aliases);
     for (const [sku, qty] of Object.entries(this.stock.held)) {
       this.hold({ sku, qty });
     }
@@ -443,7 +453,8 @@ export class OrderForm {
       customer: {
         ...order.customer, email: order.customer.email || customer.email,
       },
-      lines: order.lines.map(({ sku, qty }) => ({ sku, qty })),
+      lines: order.lines.map((l) => (l.giftCard ? l
+        : { sku: l.sku, qty: l.qty })),
       fulfilment: order.fulfilment,
       code: order.code,
     });
@@ -545,6 +556,7 @@ export class OrderForm {
   // too. The way, the details and a code stay.
   clear() {
     for (const input of all(this.form, "[data-qty]")) this.setQty(input, 0);
+    this.gifts.clear();
     this.changed();
   }
 
@@ -752,6 +764,11 @@ export class OrderForm {
   // The way as the order is priced and posted: Group orders is a
   // pickup day at the group's round, as the server stores one.
   method() {
+    // Emailed gift cards alone go by email (#1029, step 4).
+    if (this.gifts && this.gifts.emailOnly(this.lines().length)) {
+      return "email";
+    }
+
     const way = this.way();
 
     return way === "group" ? "scheduled" : way;
@@ -791,6 +808,7 @@ export class OrderForm {
       giftCard: s.giftCard,
       use: this.use(),
       perks: this.perkTypes(),
+      giftCards: this.gifts.total(),
     }));
   }
 
@@ -1159,14 +1177,21 @@ export class OrderForm {
   // warning.
   renderCart(totals, method) {
     const lines = this.lines();
-    const count = lines.reduce((n, line) => n + line.qty, 0);
+    const count = lines.reduce((n, line) => n + line.qty, 0)
+      + this.gifts.count();
     const s = summarize({
       totals, method, money: this.rules(), count, lines, index: this.index,
     });
 
+    // Gift cards alone have no subtotal (#1029, step 4).
+    if (!lines.length && this.gifts.count()) s.subtotal = "";
+
     // The cart's switch has the three ways everyone has; Group orders,
     // chosen on its card, is named on the switch's button (#749).
-    const way = this.way();
+    // Emailed gift cards alone need none.
+    const way = method === "email" ? "email" : this.way();
+
+    this.gifts.render(lines.length);
 
     this.cart.render(s, {
       method: way,
@@ -1493,7 +1518,7 @@ export class OrderForm {
         marketing: !qs(this.form, "[data-farm-list-block]")?.hidden
           && value("customer.marketing") === true,
       },
-      lines: this.lines(),
+      lines: [...this.lines(), ...this.gifts.lines()],
       fulfilment: {
         method: way,
         ...(way === "scheduled" ? { occurrence: picked } : { date: picked }),
@@ -1617,7 +1642,9 @@ export class OrderForm {
       this.applyGroup(payload.groupCode).catch(() => {});
     }
 
-    for (const line of payload.lines || []) {
+    // A paid order being changed keeps its gift cards as they are.
+    this.gifts.restore(payload.lines || [], { fixed: !!this.state.editing });
+    for (const line of (payload.lines || []).filter((l) => !l.giftCard)) {
       // A saved cart or a paid order being changed may predate a
       // rename, so either shows its line under the new SKU (2026-12-15,
       // #287: a paid order skipped the aliases, which hid the feet's
@@ -1711,7 +1738,8 @@ export class OrderForm {
       editing: s.editing, group: s.group, code: s.code,
       schedule: this.dates.schedule(), lock: this.lock(), credit: s.credit,
       giftCard: s.giftCard, use: this.use(), pass: s.pass, passFee: s.passFee,
-      perks: this.perkTypes(),
+      perks: this.perkTypes(), giftCaps: this.giftCaps,
+      keepCards: s.editing ? this.gifts.lines() : null,
     }));
 
     // Group orders posts as a pickup day (#749), so a missing round
@@ -2092,6 +2120,7 @@ export class OrderForm {
       result: this.result,
       contact: this.contact,
       ctx: this.placedCtx(),
+      day: today(this.dates.now(), this.state.terms.timeZone),
       signedIn: this.state.signedIn,
       group: this.state.roundGroup,
       item: (sku) => this.index.get(sku),

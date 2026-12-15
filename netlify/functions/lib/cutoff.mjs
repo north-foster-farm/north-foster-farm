@@ -20,6 +20,9 @@ const tz = terms.timeZone;
 export const cutoffAt = (order) => {
   const { date, method } = order.fulfilment;
 
+  // An order of emailed gift cards alone has no day: its cutoff was its
+  // payment, so the farm changes or cancels it (#1029, criterion 28).
+  if (!date) return new Date(0);
   if (method === "delivery") return cutoffFor(date, terms);
   if (isScheduled(order.fulfilment)) return eveningBefore(date, tz);
 

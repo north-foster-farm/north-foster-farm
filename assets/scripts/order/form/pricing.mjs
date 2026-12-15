@@ -51,7 +51,7 @@ export const rulesOf = ({ money, pass, perks }) => (
 // more to pay is paid in money.
 export const totalsArgs = ({
   lines, method, index, money, group, code, lock, zip, area, pass,
-  passFee, editing, credit, giftCard, use, perks,
+  passFee, editing, credit, giftCard, use, perks, giftCards = 0,
 }) => ({
   lines,
   method,
@@ -66,6 +66,8 @@ export const totalsArgs = ({
   giftCard: editing ? 0 : giftCard,
   use: editing ? null : use,
   perks,
+  // The gift cards in the cart, in cents (#1029, step 4).
+  giftCards,
 });
 
 // What the payment section charges: the total, or for a change, the
@@ -80,7 +82,7 @@ export const amountDue = ({ total, editing }) => (
 // day (#643).
 export const checkOptions = ({
   index, terms, now, editing, group, code, schedule, lock, credit, giftCard,
-  use, pass, passFee, perks,
+  use, pass, passFee, perks, giftCaps = null, keepCards = null,
 }) => ({
   index,
   terms,
@@ -96,4 +98,7 @@ export const checkOptions = ({
   use: editing ? null : use,
   waive: { minimum: !!pass, fee: !!pass && passFee },
   perks,
+  // What a gift card may be, and a paid order's own cards, kept.
+  giftCaps,
+  keepCards,
 });

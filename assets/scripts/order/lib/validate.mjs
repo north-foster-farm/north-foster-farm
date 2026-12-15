@@ -9,6 +9,10 @@ import {
 import { legacyOccurrence } from "./events.mjs";
 import { moneyOn } from "./money-on.mjs";
 import { perkEffects } from "./perks.mjs";
+import {
+  emailOnly, isGiftLine, readGiftLines, totalOf,
+} from "./gift-lines.mjs";
+import { giverError, plainText } from "./gift-plain.mjs";
 import { computeTotals, meetsMinimum } from "./totals.mjs";
 import { today } from "./zoned.mjs";
 import {
@@ -74,6 +78,40 @@ export const findCode = (value, codes) => {
   return found ? { ...found, code: wanted } : null;
 };
 
+// The payload's gift cards (#1029, step 4), or a change's kept ones,
+// and whether they are all the order holds and all go by email.
+// -> { cards, total, error, only }
+const cardsOf = (p, { now, terms, giftCaps, keepCards }) => {
+  const read = keepCards
+    ? { cards: keepCards, total: totalOf(keepCards), error: null }
+    : readGiftLines(p.lines, { now, timeZone: terms.timeZone,
+      caps: giftCaps });
+  const items = (Array.isArray(p.lines) ? p.lines : [])
+    .filter((raw) => !isGiftLine(raw));
+
+  // Refused, the cards ask for no way to get the order: their own
+  // error is the one to fix.
+  return { ...read, only: !items.length
+    && (!!read.error || emailOnly(read.cards)) };
+};
+
+// A buyer's names in their plain form when the order holds a card,
+// which may carry them (criterion 22).
+const giverPlain = (customer, lines) => {
+  if (!(Array.isArray(lines) && lines.some(isGiftLine))) return customer;
+
+  const plain = (v) => (typeof v === "string" ? plainText(v) : v);
+
+  return { ...customer, firstName: plain(customer.firstName),
+    lastName: plain(customer.lastName) };
+};
+
+// Why the buyer can't give the order's cards under the name typed at
+// checkout, or null: a card sent anonymously does not use it.
+const giverOf = (customer, gifts, keepCards) => (keepCards
+  || !gifts.cards.some((line) => !line.giftCard.anonymous) ? null
+  : giverError(customer));
+
 // Returns { ok: true, order } or { ok: false, status, errors, dates? }.
 // `group` is the signed-in customer's discount group, never the
 // payload's: the server decides who gets it. `codes` is the list of
@@ -115,16 +153,28 @@ export const findCode = (value, codes) => {
 // account, or the farm's command from the record. One that lifts the
 // minimum lets a delivery under it through, as a pass does, and the
 // totals take the rest.
+// `giftCaps` is data/gift-cards.json, where gift cards are sold (the
+// order page, #1029 step 4): the payload's card lines are checked by
+// the dialog's rules (gift-lines.mjs). Without it a card line is
+// refused. `keepCards` is a paid order's own card lines, which a
+// change keeps as they are. An order of emailed cards alone has
+// nothing to hand over: its method is "email", with no date.
 export const validateOrder = (payload, {
   index, terms, now, group, codes, code, lock = null, deliverTo = null,
   credit = 0, giftCard = 0, use = null, schedule = [], held = {}, waive = {},
   placed = null, farm = false, kept = null, keptDate = null, perks = [],
+  giftCaps = null, keepCards = null,
 }) => {
   const errors = {};
   const p = payload && typeof payload === "object" ? payload : {};
   const discountCode = codes ? findCode(p.code, codes) : code || null;
-  const customer = p.customer || {};
-  const fulfilment = p.fulfilment || {};
+  const customer = giverPlain(p.customer || {}, p.lines);
+  const gifts = cardsOf(p, { now, terms, giftCaps, keepCards });
+  const fulfilment = gifts.only ? {} : p.fulfilment || {};
+
+  const giftError = gifts.error || giverOf(customer, gifts, keepCards);
+
+  if (giftError) errors.giftCard = giftError;
   // An order being changed keeps the prices of the day it was placed.
   const money = moneyOn(terms.money,
     today(placed ? new Date(placed) : now, terms.timeZone));
@@ -193,17 +243,21 @@ export const validateOrder = (payload, {
 
   const lineErrors = Object.keys(errors).some((k) => k.startsWith("lines."));
 
-  if (lines.length === 0 && !lineErrors) {
+  // A change keeps the cards a paid order holds, and is still refused
+  // when it would leave them alone, as any change that leaves nothing
+  // (#1029, step 4, criterion 21): the cards are paid already.
+  if (lines.length === 0 && !lineErrors
+    && (keepCards || !gifts.cards.length) && !gifts.error) {
     errors.lines = "Add at least one item.";
   }
 
   // A page from before the model posts `scituate`, or `market` and a
   // site, with a date: the same occurrence, named the old way.
   const posted = text(fulfilment.method, 20);
-  const method = posted === "scituate" || posted === "market"
-    ? "scheduled" : posted;
+  const method = gifts.only ? "email"
+    : posted === "scituate" || posted === "market" ? "scheduled" : posted;
 
-  if (!METHODS.includes(method)) {
+  if (!METHODS.includes(method) && !gifts.only) {
     errors["fulfilment.method"] = "Choose how you'd like to get your order.";
   }
 
@@ -240,6 +294,7 @@ export const validateOrder = (payload, {
   const totals = computeTotals({
     lines, method, index, money, group, code: discountCode, lock,
     zipStatus, waiveFee: !!waive.fee, credit, giftCard, use, perks,
+    giftCards: gifts.total,
   });
   const waiveMinimum = !!waive.minimum || perkEffects(perks).minimum;
   const out = {
@@ -397,7 +452,7 @@ export const validateOrder = (payload, {
         onfarm: out.onfarm || null,
         delivery: out.delivery || null,
       },
-      lines: lines.map(({ sku, qty, item }) => ({
+      lines: [...lines.map(({ sku, qty, item }) => ({
         sku,
         label: item.lineName,
         name: item.squareName,
@@ -405,7 +460,7 @@ export const validateOrder = (payload, {
         qty,
         lineTotal: qty * item.price,
         squareVariationId: item.squareVariationId || null,
-      })),
+      })), ...gifts.cards],
       totals,
       code: totals.discountCode,
       notes: text(p.notes, 2000),

@@ -13,6 +13,8 @@ export const METHOD = {
   onfarm: "On-farm pickup",
   // A buying group's round (#749 item 10), past ones included.
   group: "Group orders",
+  // An order of emailed gift cards alone (#1029, step 4).
+  email: "Gift cards by email",
 };
 
 const STATUS = {

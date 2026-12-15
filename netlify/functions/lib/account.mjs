@@ -11,6 +11,7 @@ import catalog from "../../../data/catalog.json" with { type: "json" };
 import aliases from "../../../data/skuAliases.json" with { type: "json" };
 import terms from "./terms.mjs";
 import { cartOf } from "../../../assets/scripts/order/lib/cart-sync.mjs";
+import { isGiftLine } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import {
   current, indexCatalog,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
@@ -27,7 +28,11 @@ import {
   phoneOk, zipInfo,
 } from "../../../assets/scripts/order/lib/validate.mjs";
 import { addressHash, dropOldForms } from "./address-key.mjs";
-import { cancelOrder as cancelAndRefund } from "./admin.mjs";
+import {
+  cancelOrder as cancelAndRefund, refundPreview,
+} from "./admin.mjs";
+import { centsIn } from "./giftcard-cart.mjs";
+import { getCard } from "./giftcard-records.mjs";
 import { holderOf } from "./holder.mjs";
 import { isGroupRound, placeOf } from "./describe.mjs";
 import {
@@ -131,6 +136,9 @@ export const publicOrder = (order, now = clock()) => ({
   lines: order.lines.map((l) => ({
     sku: l.sku, label: l.label, qty: l.qty, unitPrice: l.unitPrice,
     lineTotal: l.lineTotal,
+    // A gift card's line, which a change sends back as it is (#1029).
+    ...(isGiftLine(l) ? { giftCard: l.giftCard, card: l.card, name: l.name }
+      : {}),
   })),
   totals: order.totals,
   // What the order page needs to open the order for a change (#160).
@@ -225,7 +233,7 @@ const siteGone = (order) => {
 // Whether the catalog knows every line of the order, a renamed SKU
 // under its new one (data/skuAliases.json, #287).
 export const knownLines = (order) => (order.lines || [])
-  .every((l) => index.has(current(l.sku, aliases)));
+  .every((l) => isGiftLine(l) || index.has(current(l.sku, aliases)));
 
 // A change replays the order's lines through the catalog, so an order
 // holding a SKU the catalog doesn't know, and no rename leads to, can't
@@ -236,11 +244,32 @@ export const knownLines = (order) => (order.lines || [])
 export const canChange = (order, now) => actionable(order, now)
   && knownLines(order) && !siteGone(order);
 
+// A card line as the account shows it: when its email went, read
+// from its card (criterion 35), never its code.
+const sentLine = async (stores, l) => {
+  if (!l.giftCard || l.giftCard.by !== "email") return l;
+
+  const card = await getCard(stores, l.card);
+  const sentAt = card && card.delivery ? card.delivery.sentAt : null;
+
+  return sentAt ? { ...l, giftCard: { ...l.giftCard, sentAt } } : l;
+};
+
+// The order as the account page shows it, its cards' sends read.
+const shownOrder = async (stores, order, now) => {
+  const shown = publicOrder(order, now);
+
+  return {
+    ...shown,
+    lines: await Promise.all(shown.lines.map((l) => sentLine(stores, l))),
+  };
+};
+
 export const listOrders = async (stores, customer, { now = clock() } = {}) =>
   ({
     ok: true,
-    orders: (await ordersFor(stores, customer.email))
-      .map((o) => publicOrder(o, now)),
+    orders: await Promise.all((await ordersFor(stores, customer.email))
+      .map((o) => shownOrder(stores, o, now))),
   });
 
 const owned = async (stores, customer, id) => {
@@ -280,7 +309,10 @@ export const cancelOrder = async (stores, customer, id, {
       farmOrderCancelled(cancelled, customer, { links: mailLinks(env) }),
       { mail, env, now });
 
-    return { ok: true, order: publicOrder(await getOrder(stores, id), now) };
+    return {
+      ok: true,
+      order: await shownOrder(stores, await getOrder(stores, id), now),
+    };
   } catch (error) {
     log.error({ event: "cancel.refund_failed", id, message: error.message });
   }
@@ -289,7 +321,7 @@ export const cancelOrder = async (stores, customer, id, {
   const current = await getOrder(stores, id);
 
   if (current.status === "cancelled") {
-    return { ok: true, order: publicOrder(current, now) };
+    return { ok: true, order: await shownOrder(stores, current, now) };
   }
   // Handed over while the cancel was under way: nothing to ask the
   // farm to refund and close.
@@ -306,19 +338,25 @@ export const cancelOrder = async (stores, customer, id, {
 
   // What the farm will send back (T1a), as its refund will split it:
   // everything not yet back, less a fee a missed delivery kept, the
-  // account's credit named apart (2026-12-15).
+  // account's credit named apart (2026-12-15), and less each used gift
+  // card's value, which stays good (#1029, step 4).
   const back = refundPlan(current);
+  const { kept } = await refundPreview(stores, id);
 
   await sendForOrder(stores, flagged, "orderCancelled",
     orderCancelled(flagged, {
       by: "customer", credited: back.credit, creditLater: true,
-      refunded: back.money, links: mailLinks(env),
+      refunded: Math.max(back.money - centsIn(kept), 0),
+      links: mailLinks(env),
     }), { mail, env, now });
   await notifyFarm(stores, await getOrder(stores, id), "farmRefundNeeded",
     farmRefundNeeded(order, customer, { links: mailLinks(env) }),
     { mail, env, now });
 
-  return { ok: true, order: publicOrder(await getOrder(stores, id), now) };
+  return {
+    ok: true,
+    order: await shownOrder(stores, await getOrder(stores, id), now),
+  };
 };
 
 // What a change without money does to the record: the date, the
@@ -549,7 +587,10 @@ export const changeOrder = async (stores, customer, id, changes, {
 
   await applyChange(stores, order, plan, { now, env, mail, square });
 
-  return { ok: true, order: publicOrder(await getOrder(stores, id), now) };
+  return {
+    ok: true,
+    order: await shownOrder(stores, await getOrder(stores, id), now),
+  };
 };
 
 export const updateProfile = async (stores, customer, changes, {
@@ -775,7 +816,9 @@ export const requestReturn = async (stores, customer, id, request, {
     farmReturnRequest(order, customer, entry, { links: mailLinks(env) }),
     { mail, env, now });
 
-  return { ok: true, order: publicOrder(noted, now), request: entry };
+  return {
+    ok: true, order: await shownOrder(stores, noted, now), request: entry,
+  };
 };
 
 // A message to the farm, with the customer's details attached.

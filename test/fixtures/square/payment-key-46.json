@@ -15,12 +15,12 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_43",
+      "idempotency_key": "IDEMPOTENCY_KEY_47",
       "amount_money": {
         "amount": 5500,
         "currency": "USD"
       },
-      "order_id": "ORDER_ID_22",
+      "order_id": "ORDER_ID_24",
       "location_id": "LOCATION_ID_1",
       "customer_id": "CUSTOMER_ID_1",
       "buyer_email_address": "customer@example.com",

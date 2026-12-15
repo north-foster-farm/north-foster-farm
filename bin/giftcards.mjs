@@ -4,11 +4,12 @@
 //   issue     a card the farm sold (or enters from paper), emailed to
 //             its recipient unless --no-send or a later --on
 //   show      one card: value, balance, state, what was spent
-//   list      every card, one line each
+//   list      every card, one line each; --held, the held ones
 //   redeem    takes whole dollars off a card at the stall
 //   claim     adds a card's balance to an account for its holder
 //   void      stops a card
 //   resend    a lost card's new code, emailed; the old code stops
+//   send      a card held by its inbox's count, emailed now
 //   report    the register, by year, with what is outstanding
 //   print     blank cards for a market, on one PDF sheet
 //   activate  gives a blank card its value when it is sold
@@ -34,6 +35,8 @@ import {
   reissueCode, reportCards, saleHolder, saleTaken, spendCard, voidCard,
 } from "../netlify/functions/lib/giftcards.mjs";
 import { sheetPdf } from "../netlify/functions/lib/giftcard-pdf.mjs";
+import { sendHeld } from "../netlify/functions/lib/giftcard-cart.mjs";
+import { heldCards } from "../netlify/functions/lib/giftcard-held.mjs";
 import {
   addressOf, sendCard, sendNewCode, tellAdded,
 } from "../netlify/functions/lib/giftcard-send.mjs";
@@ -52,10 +55,11 @@ export const USAGE = "bin/nff giftcards issue --amount N --to EMAIL " +
   "[--to-name NAME] [--buyer EMAIL] [--buyer-name NAME] [--message TEXT] " +
   "[--on YYYY-MM-DD] [--number YYYY-NNN] [--sold YYYY-MM-DD] " +
   "[--paid cash|venmo|check|card] [--square-order ID] [--no-send] " +
-  "[--dry-run] | show <number> | list | " +
+  "[--dry-run] | show <number> | list [--held] | " +
   "redeem <number> --amount N [--note TEXT] | claim <number> --to EMAIL | " +
   "void <number> [--reason TEXT] [--refunded] | resend <number> " +
-  "[--to EMAIL] | report [--year YYYY] | print --count N --out FILE " +
+  "[--to EMAIL] | send <number> | report [--year YYYY] | " +
+  "print --count N --out FILE " +
   "[--dry-run] | activate <number> --amount N --paid " +
   "cash|venmo|check|card [--buyer EMAIL] [--buyer-name NAME] " +
   "[--square-order ID] [--dry-run]";
@@ -189,7 +193,8 @@ const inSquare = (sale, { number, amount, buyer, key, env }) => (sale.order
     env,
   }));
 
-const describe = (card) => `${card.number}  ${card.status}  value ${
+const describe = (card) => `${card.number}  ${
+  card.held ? "held" : card.status}  value ${
   dollars(card.amount)}  balance ${dollars(cardBalance(card))}${
   card.soldAt ? `  sold ${card.soldAt.slice(0, 10)}` : ""}  ${card.origin}`;
 
@@ -298,7 +303,35 @@ const show = async ({ stores, rest, out }) => {
   if (card.voided) out(`  voided on ${card.voided.at.slice(0, 10)}`);
 };
 
-const list = async ({ stores, out }) => {
+// How long ago `at` was, in minutes, hours or days.
+const ago = (at, now) => {
+  const minutes = Math.floor((now - Date.parse(at)) / 60_000);
+  const [n, unit] = [[minutes, "minute"], [Math.floor(minutes / 60), "hour"],
+    [Math.floor(minutes / 1440), "day"]][
+    Number(minutes >= 60) + Number(minutes >= 2880)];
+
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+};
+
+// One held card, for the farm to send: no code, the address masked.
+const heldLine = ({ number, card, at }, now) => `${number}  ${
+  dollars(card.amount)}  send day ${card.deliverOn}  held ${ago(at, now)
+}  to ${maskEmail(addressOf(card))}  order ${card.order}`;
+
+const listHeld = async ({ stores, out, now }) => {
+  const { held } = await heldCards(stores);
+
+  for (const entry of held) out(heldLine(entry, now));
+  if (!held.length) out("No gift cards are held.");
+};
+
+const list = async ({ stores, flags, out, now }) => {
+  if (flagOn(flags.held)) {
+    await listHeld({ stores, out, now });
+
+    return;
+  }
+
   const { cards } = await reportCards(stores);
 
   for (const row of cards) {
@@ -482,9 +515,17 @@ const activate = async ({ stores, rest, flags, out, env, now, by }) => {
   out(`Activated ${done.number} for ${dollars(amount)}.`);
 };
 
+// A card its inbox's count held, emailed now, counting nothing.
+const send = async ({ stores, rest, out, env, mail, now, by }) => {
+  const number = numberOf(rest);
+
+  await sendHeld(stores, number, { env, mail, now, by });
+  out(`Sent gift card ${number} to its recipient.`);
+};
+
 const ACTIONS = {
-  issue, show, list, redeem, claim, void: stop, resend, report, print,
-  activate,
+  issue, show, list, redeem, claim, void: stop, resend, send, report,
+  print, activate,
 };
 const READS = new Set(["show", "list", "report"]);
 

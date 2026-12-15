@@ -48,6 +48,7 @@
           <button type="button" class="order-cart-more order-cart-more-top" aria-label="More lines above" data-cart-more-top hidden>{{ partial "svg.html" (dict "src" "icons/arrow-down" "class" "order-cart-more-icon" "aria-hidden" "true") }}</button>
           <button type="button" class="order-cart-more" aria-label="More lines below" data-cart-more hidden>{{ partial "svg.html" (dict "src" "icons/arrow-down" "class" "order-cart-more-icon" "aria-hidden" "true") }}</button>
           <ul class="order-cart-items list-unstyled" data-cart-items></ul>
+          <ul class="order-cart-items order-cart-gifts list-unstyled" data-cart-gift-lines aria-label="Gift cards" hidden></ul>
         </div>
         {{/* A group with its heading, and one line in it, which cart.js
              copies for each; here, not in the script, so the build
@@ -55,14 +56,23 @@
         <template data-cart-group>
           <li class="order-cart-group"><span class="order-cart-group-name" data-group-name></span><ul class="order-cart-group-items list-unstyled" data-group-items></ul></li>
         </template>
+        <template data-cart-gift-template>
+          <li class="order-cart-item order-cart-gift" data-cart-gift-line><span class="order-cart-item-name" data-gift-what></span><span class="order-cart-item-sub" data-gift-value></span><span class="order-cart-gift-stale" data-gift-stale hidden></span><span class="order-cart-gift-actions"><button type="button" class="btn btn-link btn-sm p-0" data-gift-edit>Edit</button> <button type="button" class="btn btn-link btn-sm p-0" data-gift-remove>Remove</button></span></li>
+        </template>
         <template data-cart-line>
           <li class="order-cart-item"><button type="button" class="order-cart-remove" data-remove>{{ partial "svg.html" (dict "src" "icons/circle-x" "aria-hidden" "true") }}</button><span class="order-cart-item-name" data-line-name></span><span class="order-cart-item-qty" data-line-qty></span><span class="order-cart-item-sub" data-line-sub></span></li>
         </template>
       </section>
       <dl class="order-cart-sums" data-part="sums">
-        <div class="order-cart-row">
+        {{/* The products, and the gift cards apart (#1029, step 4): a
+             cart of cards alone shows no subtotal. */}}
+        <div class="order-cart-row" data-total-row="subtotal">
           <dt>Subtotal</dt>
           <dd data-total="subtotal">$0</dd>
+        </div>
+        <div class="order-cart-row" data-total-row="gift-cards" hidden>
+          <dt>Gift cards</dt>
+          <dd data-total="gift-cards">$0</dd>
         </div>
         <div class="order-cart-row order-cart-credit" data-total-row="discount" hidden>
           <dt data-total="discount-label">Bulk discount</dt>

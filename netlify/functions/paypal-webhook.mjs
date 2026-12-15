@@ -20,6 +20,7 @@
 // and may alert (lib/webhooks.mjs).
 
 import { closeRefunded } from "./lib/admin.mjs";
+import { cardsRefunded, noteVoided } from "./lib/giftcard-refunded.mjs";
 import { alert, mark } from "./lib/health.mjs";
 import { json } from "./lib/http.mjs";
 import { log } from "./lib/log.mjs";
@@ -31,7 +32,7 @@ import {
 import { recordRefund } from "./lib/payments.mjs";
 import { recorder } from "./lib/recorder.mjs";
 import {
-  checkoutByPayPal, orderByPayment, paymentsOf, refundsOf,
+  checkoutByPayPal, getOrder, orderByPayment, paymentsOf, refundsOf,
 } from "./lib/records.mjs";
 import * as squareApi from "./lib/square.mjs";
 import { stores as defaultStores } from "./lib/store.mjs";
@@ -143,11 +144,20 @@ export const applyEvent = async (stores, event, options = {}) => {
       squareRefundId,
       status: "COMPLETED",
     }, "paypal", now);
-    // Refunded in full here, not through the CLI: the order closes
-    // (#775).
-    await closeRefunded(stores, order.id, {
+    // Its gift cards follow it as a Square refund's do (#1029, step 4,
+    // criterion 25). Refunded in full here, not through the CLI: the
+    // order closes (#775).
+    const { voided } = await cardsRefunded(stores, order.id, {
       ...options, now, source: "paypal",
     });
+    const closed = await closeRefunded(stores, order.id, {
+      ...options, now, source: "paypal", voided,
+    });
+
+    if (voided.length) {
+      await noteVoided(stores, closed || await getOrder(stores, order.id),
+        { ...options, now, voided, where: "PayPal" });
+    }
 
     return { handled: true, id: order.id };
   }

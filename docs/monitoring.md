@@ -428,6 +428,41 @@ in the alert is money Square holds that no record answers for;
 (the alert names its id and amount), and tell the customer if it was
 their card. `bin/nff orders show <id>` shows what the record kept.
 
+**`giftcard.held`.** A gift card bought on the site was not
+emailed: its recipient's inbox has had 5 cards in the last 24
+hours, the most the site sends to one. The card is paid for and
+good, and stays held until you send it. This alert comes once a day
+for each inbox as cards are held, and once a day, with how many,
+while any card has been held more than a day. Make sure the cards
+are wanted, then send each one:
+
+1. Run `bin/nff giftcards list --held`. It shows every held card:
+   its number, value, send day, how long it has waited, and its
+   order.
+2. Open each card's order with `bin/nff orders show <order>` and
+   see who bought the cards and for whom.
+3. If they look genuine, send each card the list shows with
+   `bin/nff giftcards send <number>`. It emails the card now,
+   counts nothing, and finishes an order of cards alone.
+4. If they look like abuse, leave them held and refund the order
+   with `bin/nff orders refund`, which voids the cards.
+
+**`giftcard.notice_failed`.** The farm's notice of a new order did
+not send, and it carried the PDF of each printed gift card to pack
+with the order. The order is paid and its cards are good, but the
+farm has nothing to print. Run the command the alert gives for each
+card: it makes the card a new code and emails its PDF to the farm.
+Print it and pack it with the order named.
+
+**`giftcard.refund_used`.** A refund made in Square's dashboard or
+PayPal gave back money for a gift card someone had already used:
+added to an account or spent at the stall. The card stays good, so
+its value went out twice. The alert names the card and the amount
+to recover. Settle it with the buyer, or void what is left of the
+card with `bin/nff giftcards void` if that is fair. Refund gift card
+orders with `bin/nff orders refund`, which keeps a used card's value
+back.
+
 **`mail.failed`.** An email could not be sent: to a customer or the
 farm about an order, or a contact-form message to the farm. Any order
 and its record are fine; the email is not. A contact message is kept

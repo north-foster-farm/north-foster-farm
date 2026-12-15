@@ -456,6 +456,18 @@ $cart-nudge-line: $cart-nudge-gap + $cart-nudge-size * $cart-line-height;
     line-height: $cart-line-height;
   }
 
+  // A gift card's line (#1029, step 4): what it is and its value, with
+  // Edit and Remove beneath.
+  .order-cart-gift {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .order-cart-gift-actions {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 0.75rem;
+  }
+
   // Takes every unit of the line out of the cart in one tap. Tabler's
   // circle-x (James, 2026-11-12, #560), after a × glyph, James's
   // remove-item icon (#531) and Tabler's trash can. Muted brick
@@ -494,6 +506,20 @@ $cart-nudge-line: $cart-nudge-gap + $cart-nudge-size * $cart-line-height;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  // A card's line wraps, so its send day and its giver are never cut
+  // off, a long email address included (#1029, step 4).
+  .order-cart-gift .order-cart-item-name {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .order-cart-gift-stale {
+    grid-column: 1 / -1;
+    color: var(--bs-danger-text-emphasis);
   }
 
   .order-cart-item-qty {

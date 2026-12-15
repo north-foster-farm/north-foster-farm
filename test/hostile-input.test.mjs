@@ -168,6 +168,9 @@ const CASES = {
     { links }), false],
   farmRefundedClosed: [() => templates.farmRefundedClosed(order(),
     { where: "Square", links }), false],
+  farmCardsVoided: [() => templates.farmCardsVoided(order(), {
+    where: "Square", links, voided: [{ card: "2026-001", cents: 5000 }],
+  }), false],
   farmReturnRequest: [() => templates.farmReturnRequest(order(), customer(),
     { id: "r1", reason: HOSTILE, skus: [HOSTILE] }, { links }), true],
   farmSupport: [() => templates.farmSupport(customer(), {

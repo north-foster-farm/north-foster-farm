@@ -9,6 +9,7 @@ import { company } from "./company.mjs";
 import pkg from "../../../package.json" with { type: "json" };
 import { placeOf } from "./describe.mjs";
 import { ID_TAIL } from "./order-id.mjs";
+import { scopeToProducts, withCardNote } from "./square-card-lines.mjs";
 import {
   pickupTimes, windowLabel,
 } from "../../../assets/scripts/order/lib/schedule.mjs";
@@ -297,13 +298,15 @@ export const buildOrder = (order, customerId, cfg) => {
           catalog_object_id: line.squareVariationId,
           quantity: String(line.qty),
         }
-        : {
+        : withCardNote({
           name: line.name,
           quantity: String(line.qty),
           base_price_money: money(line.unitPrice * 100),
-        })),
-    // A gift card sold by hand (#1029) has nothing to pack or deliver.
-    ...(order.fulfilment ? { fulfillments: [fulfillment(order)] } : {}),
+        }, line))),
+    // A gift card sold by hand (#1029), or an order of emailed cards
+    // alone (step 4), has nothing to pack or deliver.
+    ...(order.fulfilment && order.fulfilment.method !== "email"
+      ? { fulfillments: [fulfillment(order)] } : {}),
   };
 
   // A buying group's member price (#471) is per item, whole dollars, so
@@ -374,7 +377,9 @@ export const buildOrder = (order, customerId, cfg) => {
     }));
   }
 
-  return out;
+  // An order that sells a gift card keeps every discount off the card's
+  // line (#1029, step 4).
+  return scopeToProducts(order, out);
 };
 
 // A reference already there is replaced only when the site wrote it:

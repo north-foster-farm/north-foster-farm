@@ -27,6 +27,9 @@ import {
   balanceNote,
 } from "../../../assets/scripts/order/lib/balance-words.mjs";
 import {
+  cardWhere, isGiftLine, noPickup,
+} from "../../../assets/scripts/order/lib/gift-lines.mjs";
+import {
   current, currentSkus, heldOf, indexCatalog,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
 import {
@@ -121,6 +124,11 @@ const button = (text, url, { outline = false, tone = "primary" } = {}) => {
       `style="${BTN}${look}">${escape(text)}</a></p>`,
   };
 };
+// Steps to take in order, numbered.
+const numbered = (items) => ({
+  text: items.map((i, n) => `${n + 1}. ${i}`).join("\n"),
+  html: `<ol>${items.map((i) => `<li>${inline(i)}</li>`).join("")}</ol>`,
+});
 const list = (items) => ({
   text: items.map((i) => `- ${i}`).join("\n"),
   html: `<ul>${items.map((i) => `<li>${inline(i)}</li>`).join("")}</ul>`,
@@ -332,11 +340,54 @@ const lineLabel = (l) => {
   return item ? item.lineName : l.label;
 };
 
+// A gift card's line (#1029, step 4): its number, its value and where
+// it goes, from the day the order was paid. The customer reads the
+// value first, "Gift card No. 2026-002, $50, to Robin ...", and the
+// farm after, as it reads every line's price. A line marked `held`
+// (payments.mjs withHeld) is a card held by its inbox's count.
+const giftCardLine = (l, order, prices) => {
+  const day = today(new Date(order.paidAt || order.submittedAt || Date.now()),
+    terms.timeZone);
+  const value = dollars(l.giftCard.amount);
+
+  if (prices && l.held) {
+    return `${l.name}, to ${l.giftCard.to} (${l.giftCard.email}) by ` +
+      `email once you send it (${value})`;
+  }
+
+  const where = cardWhere(l.giftCard, day, !!l.held);
+
+  return prices ? `${l.name}, ${where} (${value})`
+    : `${l.name}, ${value}, ${where}`;
+};
+
+// The message each card carries, for the farm: every line marked as
+// the buyer's, so none passes for a line of the notice (#1029, step 4).
+const cardMessages = (order) => order.lines
+  .filter((l) => isGiftLine(l) && l.giftCard.message)
+  .flatMap((l) => [p(`The message on ${l.name}, in the buyer's words:`),
+    quoted(l.giftCard.message)]);
+
+// The cards held by their inbox's count, for the farm, each with the
+// command that sends it (criterion 32).
+const heldCards = (order) => {
+  const held = order.lines.filter((l) => isGiftLine(l) && l.held);
+
+  return held.length ? [
+    heading("Held cards"),
+    p("Each card here goes to an inbox that has had 5 cards in the last " +
+      "24 hours, so it waits for you. Check the order, then send it."),
+    list(held.map((l) => `${l.name} is held: bin/nff giftcards send ${
+      l.card}`)),
+  ] : [];
+};
+
 // The payment's own receipt (Square's, or Venmo's) carries the money,
 // so customer messages list what was ordered without pricing it.
 const lines = (order, { prices = false } = {}) => list(order.lines.map(
-  (l) => `${l.qty} × ${lineLabel(l)}${
-    prices ? ` (${dollars(l.lineTotal * 100)})` : ""}`
+  (l) => (isGiftLine(l) ? `${l.qty} × ${giftCardLine(l, order, prices)}`
+    : `${l.qty} × ${lineLabel(l)}${
+      prices ? ` (${dollars(l.lineTotal * 100)})` : ""}`)
 ));
 
 // What a change took out of an order, as "1 × Sausage" lines: a line
@@ -352,7 +403,9 @@ const heldBy = (lines) => new Map(Object.entries(heldOf(lines, aliases)));
 
 const removedGroup = (order, before) => {
   const now = heldBy(order.lines);
-  const gone = currentSkus(before.lines, aliases)
+  // A change never takes a gift card out (#1029, step 4).
+  const gone = currentSkus(before.lines.filter((l) => !isGiftLine(l)),
+    aliases)
     .map((l) => ({ ...l, qty: l.qty - (now.get(l.sku) || 0) }))
     .filter((l) => l.qty > 0)
     .map((l) => `${l.qty} × ${lineLabel(l)}`);
@@ -366,6 +419,8 @@ const changedLines = (order, before) => {
   const was = heldBy(before.lines);
   const removed = removedGroup(order, before);
   const standing = list(order.lines.map((l) => {
+    if (isGiftLine(l)) return `${l.qty} × ${giftCardLine(l, order, false)}`;
+
     const d = l.qty - (was.get(current(l.sku, aliases)) || 0);
 
     return `${l.qty} × ${lineLabel(l)}${d > 0 ? ` (${d} added)` : ""}`;
@@ -409,6 +464,7 @@ const totalsBlock = (order, { total = "", farm = false } = {}) => {
     items.push(base ? `Delivery fee +${dollars(base)}` : "Delivery fee waived");
     if (t.areaFee) items.push(`Outside-area fee +${dollars(t.areaFee)}`);
   }
+  if (t.giftCards) items.push(`Gift cards +${dollars(t.giftCards)}`);
   items.push(...balanceItems(t, farm));
   items.push(`Total ${dollars(t.total)}${total ? ` ${total}` : ""}`);
 
@@ -436,6 +492,9 @@ const orderNumber = (order, {
 // "Order type: Delivery" and the two lines under it.
 const orderType = (order) => {
   const f = order.fulfilment;
+
+  // Emailed gift cards alone (#1029, step 4): nothing to hand over.
+  if (f.method === "email") return [p(noPickup(order.lines))];
   const when = label(f.date);
   const items = f.method === "delivery"
     ? [
@@ -765,8 +824,11 @@ const backApart = ({ credit, money }) => (credit && money
   p(`The other ${dollars(credit)} goes back on your account as credit.`)]
   : []);
 
+// `cents` is what a cancel refunds, admin.refundPreview's: a used gift
+// card's value is kept back (#1029, criterion 29). Without it, all
+// that is left.
 export const missedDelivery = (order, {
-  pickUrl, links, now = new Date(), schedule,
+  pickUrl, links, now = new Date(), schedule, cents,
 } = {}) => {
   const title = "We couldn't deliver your order";
   const fee = keptFee(order);
@@ -777,7 +839,7 @@ export const missedDelivery = (order, {
     || addDays(date, HOLD_DAYS));
   // What a cancel now sends back, by kind, after any refund or change
   // (2026-12-15: what the order cost, earlier refunds aside).
-  const back = refundPlan(order);
+  const back = refundPlan(order, cents);
   const items = " for your items";
   const blocks = [
     p(`Hi ${firstName(order.customer)},`),
@@ -835,7 +897,7 @@ export const missedDelivery = (order, {
 // (#237), with "work for you" and the missed day named when the email
 // goes out later; `orders attempted` sends it.
 export const movedDelivery = (order, {
-  pickUrl, links, now = new Date(),
+  pickUrl, links, now = new Date(), cents,
 } = {}) => {
   const a = order.attempted || {};
   const date = order.fulfilment.date;
@@ -850,8 +912,8 @@ export const movedDelivery = (order, {
     ? `The weather kept us from delivering your order ${day}`
     : `We weren't able to deliver your order ${day}`;
   // What a cancel now sends back, by kind (2026-12-15: the order's
-  // total, earlier refunds aside).
-  const back = refundPlan(order);
+  // total, earlier refunds aside), as missedDelivery's `cents`.
+  const back = refundPlan(order, cents);
   const any = back.credit + back.money > 0;
   const cancel = refundsAll(back)
     ? `cancel for a full refund of ${dollars(back.money)}`
@@ -1631,7 +1693,32 @@ const pickupSite = (order) => {
 };
 
 // The moment an order is placed, which is the moment it is paid.
-export const farmOrderPlaced = (order, { squareUrl, links } = {}) => {
+// A line-separating or control character in typed text. A message
+// keeps its line feeds, each quoted (criterion 24).
+const BREAKS = /[\p{Cc}\u2028\u2029]/gu;
+const MESSAGE_BREAKS = /[^\P{Cc}\n]|[\u2028\u2029]/gu;
+const oneLine = (v) => (typeof v === "string" ? v.replace(BREAKS, " ") : v);
+
+// The order with what its buyer typed for a card on one line.
+const typedFlat = (order) => ({
+  ...order,
+  customer: order.customer && {
+    ...order.customer, firstName: oneLine(order.customer.firstName),
+    lastName: oneLine(order.customer.lastName),
+    name: oneLine(order.customer.name),
+  },
+  lines: (order.lines || []).map((l) => (l.giftCard ? {
+    ...l, giftCard: {
+      ...l.giftCard, to: oneLine(l.giftCard.to),
+      message: typeof l.giftCard.message === "string"
+        ? l.giftCard.message.replace(MESSAGE_BREAKS, " ")
+        : l.giftCard.message,
+    },
+  } : l)),
+});
+
+export const farmOrderPlaced = (typed, { squareUrl, links } = {}) => {
+  const order = typedFlat(typed);
   const title = `New order ${order.id}: ${dollars(beforeBalances(order))}, ` +
     `${isScheduled(order.fulfilment)
       ? `pickup at ${pickupSite(order)}`
@@ -1646,6 +1733,8 @@ export const farmOrderPlaced = (order, { squareUrl, links } = {}) => {
   blocks.push(
     orderNumber(order, { copyable: true }),
     lines(order, { prices: true }),
+    ...cardMessages(order),
+    ...heldCards(order),
     totalsBlock(order, { farm: true }),
     ...farmOrderType(order)
   );
@@ -1780,6 +1869,13 @@ const quote = (text) => ({
   html: `<blockquote style="margin:16px 0;padding:8px 16px;` +
     `border-left:3px solid ${GREEN};white-space:pre-wrap">${
       escape(text)}</blockquote>`,
+});
+
+// Someone else's words with every line marked as theirs, "> " in the
+// text, so none of them passes for a line of ours (#1029, step 4).
+const quoted = (text) => ({
+  text: String(text).split("\n").map((l) => `> ${l}`).join("\n"),
+  html: quote(text).html,
 });
 
 // A message from the contact page. Reply-to is the writer, so the
@@ -1925,12 +2021,38 @@ export const farmOrderCancelled = (order, customer, { links } = {}) => {
 // A paid order refunded in full in Square or PayPal, not through the
 // CLI, and so closed here on its own (#775). `where` is "Square" or
 // "PayPal". Draft wording.
-export const farmRefundedClosed = (order, { where, links } = {}) =>
+export const farmRefundedClosed = (order, {
+  where, links, voided = [],
+} = {}) =>
   farmCard(`Canceled: ${order.id}, refunded in full`, "Order canceled", [
     p(`Order ${order.id}, ${methodOn(order.fulfilment)}, was refunded in ` +
       `full in ${where} without being canceled, so the site canceled it. Its ` +
       "stock is back and it is off the pickup and delivery lists. The " +
       "customer was not emailed. Don't pack it."),
+    ...(voided.length ? [p(cardsVoidedLine(voided))] : []),
+  ], links, { orderId: order.id });
+
+// "Nobody had used gift card No. 2026-001 ($50), so the site voided
+// it." `voided` is [{ card, cents }] (#1029, step 4). Draft.
+const cardsVoidedLine = (voided) => `Nobody had used ${voided
+  .map((v) => `gift card No. ${v.card} (${dollars(v.cents)})`)
+  .join(" or ")}, so the site voided ${voided.length > 1 ? "them" : "it"}.${
+  voided.filter((v) => v.short > 0).map(shortLine).join("")}`;
+
+// What a refund left a voided card short, and the command that makes
+// it good (criterion 30). Draft.
+const shortLine = (v) => ` The refund returned ${dollars(v.cents
+  - v.short)} of gift card No. ${v.card}, so its holder is short ` +
+  `${dollars(v.short)}. To make that good, issue them a card: bin/nff ` +
+  `giftcards issue --amount ${v.short / 100} --to ${v.to}`;
+
+// A refund made in Square's dashboard reached the value of an order's
+// gift cards, and the site voided each one nobody had used (#1029,
+// step 4). Draft.
+export const farmCardsVoided = (order, { where, links, voided } = {}) =>
+  farmCard(`Gift cards voided: ${order.id}`, "Gift cards voided", [
+    p(`A refund of order ${order.id} in ${where} gave back money for its ` +
+      `gift cards. ${cardsVoidedLine(voided)}`),
   ], links, { orderId: order.id });
 
 // A customer's change saved here but not in Square.
@@ -2030,6 +2152,7 @@ export const farmAlert = (kind, detail = {}, {
       heading("What to do"),
       p(guide.action)
     );
+    if (guide.steps) blocks.push(numbered(guide.steps));
   } else {
     blocks.push(p("This alert has no entry in the runbook yet."));
   }
@@ -2626,5 +2749,5 @@ export const summaryLine = (order) =>
 // module of their own (lib/mail-kit.mjs, #1029).
 Object.assign(kit, {
   p, heading, button, list, mono, row, render, firstName, contactUrl,
-  customerFooter,
+  customerFooter, quoted,
 });

@@ -12,7 +12,9 @@
 
 import { announceCart } from "../cart-badge/announce.js";
 import { Draft, forgetCustomer } from "../order/draft.js";
-import { cartOf, settle, stray } from "../order/lib/cart-sync.mjs";
+import {
+  cartOf, settle, stray, withLocalCards,
+} from "../order/lib/cart-sync.mjs";
 import { cartCount } from "../cart-badge/count.js";
 import { api } from "../utils/api.js";
 import { stampFrom } from "./cache.js";
@@ -142,7 +144,7 @@ export const pullCart = async ({ timeout = 2000 } = {}) => {
   if (winner === "local") push();
   if (winner !== "remote" || (!remote.payload && !local)) return scrubbed;
 
-  draft.adopt(remote);
+  draft.adopt(withLocalCards(remote, local));
   draft.setOwner(owner);
 
   return true;

@@ -18,7 +18,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { closeRefunded } from "./lib/admin.mjs";
+import { getOrder } from "./lib/records.mjs";
 import { applyOrderEvent } from "./lib/drift.mjs";
+import { cardsRefunded, noteVoided } from "./lib/giftcard-refunded.mjs";
 import { mark } from "./lib/health.mjs";
 import { json } from "./lib/http.mjs";
 import { log } from "./lib/log.mjs";
@@ -117,11 +119,22 @@ export const handle = async (req, {
   // A refund made in Square's dashboard that covers everything paid
   // closes the order (#775). One the CLI made, or a repeat, is
   // already the CLI's or was closed the first time.
+  // One that reaches an order's gift cards voids each unused one first
+  // (#1029, step 4), and the farm's notice names them.
   if (result.handled && result.id && !result.repeat && !result.failed) {
-    await closeRefunded(stores, result.id, {
-      now, env, fetchImpl, source: "square", ...(mail ? { mail } : {}),
+    const sent = mail ? { mail } : {};
+    const { voided } = await cardsRefunded(stores, result.id, {
+      now, env, source: "square", ...sent,
+    });
+    const closed = await closeRefunded(stores, result.id, {
+      now, env, fetchImpl, source: "square", voided, ...sent,
       ...(square ? { square } : {}),
     });
+
+    if (voided.length) {
+      await noteVoided(stores, closed || await getOrder(stores, result.id),
+        { now, env, voided, ...sent });
+    }
   }
 
   log.info({ event: "square.webhook", type: event.type, ...result });

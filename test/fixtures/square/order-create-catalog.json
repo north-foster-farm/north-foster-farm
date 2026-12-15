@@ -15,7 +15,7 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_49",
+      "idempotency_key": "IDEMPOTENCY_KEY_53",
       "order": {
         "location_id": "LOCATION_ID_1",
         "reference_id": "NFF-2610-FIXT",
@@ -64,11 +64,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_27",
+      "id": "ORDER_ID_29",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_19",
+          "uid": "LINE_ITEM_UID_23",
           "catalog_object_id": "CATALOG_OBJECT_ID_1",
           "catalog_version": 1793550941228,
           "quantity": "2",
@@ -100,8 +100,8 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_45",
-              "discount_uid": "APPLIED_DISCOUNT_UID_46",
+              "uid": "APPLIED_DISCOUNT_UID_49",
+              "discount_uid": "APPLIED_DISCOUNT_UID_50",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
@@ -121,7 +121,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_46",
+          "uid": "APPLIED_DISCOUNT_UID_50",
           "name": "Discount",
           "amount_money": {
             "amount": 500,
@@ -137,7 +137,7 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_18",
+          "uid": "FULFILLMENT_UID_19",
           "type": "PICKUP",
           "state": "PROPOSED",
           "pickup_details": {
@@ -156,8 +156,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T20:46:07.991Z",
-      "updated_at": "2026-12-15T20:46:07.991Z",
+      "created_at": "2026-12-15T21:55:19.329Z",
+      "updated_at": "2026-12-15T21:55:19.329Z",
       "state": "OPEN",
       "version": 1,
       "reference_id": "NFF-2610-FIXT",

@@ -496,12 +496,13 @@ cancel_order order-cancel-discount-fee-zero "$ARGS"
 # ---- Balances at checkout (#1029, step 2) -------------------------------
 # Delivered orders priced by checkout's own computeTotals (request.mjs
 # `pricing`), so each balance is split as step 2 splits it.
-# balance_order NAME PRICING_JSON creates one and reads it back; sets
-# ORDER_ID, ORDER_TOTAL and ARGS for a cancel.
+# balance_order NAME PRICING_JSON [KIND] creates one and reads it back;
+# sets ORDER_ID, ORDER_TOTAL and ARGS for a cancel. KIND is delivery by
+# default.
 balance_order() {
-  local name="$1" pricing="$2" args
+  local name="$1" pricing="$2" kind="${3:-delivery}" args
 
-  args="$(margs --arg key "$K-$name" --arg kind delivery \
+  args="$(margs --arg key "$K-$name" --arg kind "$kind" \
     --arg variationId "" --argjson pricing "$pricing")"
   send "order-create-$name" square "$(pick create-order "$args" 2 \
     | jq -c --arg c "$CUSTOMER_ID" '.body.order.customer_id = $c')"
@@ -557,6 +558,28 @@ for _ in 1 2 3 4 5 6; do
 done
 send order-get-refunded-both-balances square \
   "$(sq GET "/v2/orders/$BOTH_ORDER")"
+
+# ---- Gift cards bought in the cart (#1029, step 4) ----------------------
+# A printed card beside the products, with the bulk discount and store
+# credit: each discount split across the product lines as line-item
+# discounts, the card's own line, "Gift card No. 2026-901", outside
+# them all. Paid, and read back paid.
+balance_order gift-card-line '{"credit": 2000, "use": {"credit": true},
+  "cards": [{"amount": 2500, "by": "print", "to": "Sam Fixture",
+  "card": "2026-901"}]}'
+pay gift-card-line '{"sourceId": "cnon:card-nonce-ok"}'
+send order-get-paid-gift-card-line square "$(sq GET "/v2/orders/$ORDER_ID")"
+
+# Emailed cards alone: no fulfillment, so the payment completes the
+# order, and the site's order of cards alone needs no other call.
+balance_order gift-cards-only '{"cards": [{"amount": 5000, "by": "email",
+  "to": "Robin Fixture", "email": "robin@example.com",
+  "card": "2026-902"}, {"amount": 2500, "by": "email",
+  "to": "Kit Fixture", "email": "kit@example.com",
+  "card": "2026-903"}]}' email
+pay gift-cards-only '{"sourceId": "cnon:card-nonce-ok"}'
+send order-get-paid-gift-cards-only square \
+  "$(sq GET "/v2/orders/$ORDER_ID")"
 
 # ---- An order read that finds nothing -----------------------------------
 # An id of the length and alphabet of Square's that no order holds.

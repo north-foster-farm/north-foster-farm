@@ -174,9 +174,14 @@ export const lockOn = (lock, day) =>
 // and family are discounts like the rest: they compete, and the
 // largest wins (James, 2026-10-29, decision 1). Free delivery is not
 // a discount, so it goes with whichever wins.
+// `giftCards` is what the cart's gift cards come to (#1029, step 4),
+// in cents. It adds to `total` and to nothing else: `subtotal`, the
+// discounts, the fee and the balances are the products' alone, and
+// `giftCards` is on the totals only when above zero.
 export const computeTotals = ({
   lines, method, index, money, group, code, lock, zipStatus,
   waiveFee = false, credit = 0, giftCard = 0, use = null, perks = [],
+  giftCards = 0,
 }) => {
   const perk = perkEffects(perks);
   let subtotal = 0;
@@ -273,7 +278,8 @@ export const computeTotals = ({
     // Friends and Fam the per-item amounts Square records.
     ...(byPerk ? { discountPerk: byPerk.key } : {}),
     ...(useFriends ? { perkLines: byFriends.lines } : {}),
-    total: owedBeforeCredit - used.credit - used.giftCard,
+    ...(giftCards > 0 ? { giftCards } : {}),
+    total: owedBeforeCredit - used.credit - used.giftCard + giftCards,
   };
 };
 

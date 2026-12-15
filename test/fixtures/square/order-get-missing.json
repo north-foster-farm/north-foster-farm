@@ -9,7 +9,7 @@
   "status": 404,
   "request": {
     "method": "GET",
-    "path": "/v2/orders/ORDER_ID_57",
+    "path": "/v2/orders/ORDER_ID_68",
     "headers": {
       "Square-Version": "2026-09-16"
     },
@@ -19,7 +19,7 @@
     "errors": [
       {
         "code": "NOT_FOUND",
-        "detail": "Order not found for id ORDER_ID_57",
+        "detail": "Order not found for id ORDER_ID_68",
         "category": "INVALID_REQUEST_ERROR"
       }
     ]

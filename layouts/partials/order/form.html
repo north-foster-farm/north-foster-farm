@@ -15,6 +15,7 @@
   "locations" $public.locations
   "series" $public.series
   "codes" $codes
+  "giftCaps" (index hugo.Data "gift-cards")
   "contact" (dict "name" hugo.Data.company.name "email" hugo.Data.company.email "phone" hugo.Data.company.phone)
 }}
 <script type="application/json" id="order-data">{{ $data | jsonify | safeJS }}</script>
@@ -71,6 +72,7 @@
          once and brought into view (#908, James's rule 5). */}}
     <div id="order-stock" class="alert alert-warning" role="alert" hidden></div>
     <div id="order-added" class="alert alert-success" role="status" aria-live="polite" hidden></div>
+    {{ partial "order/gift-card.html" . }}
     {{ partial "order/catalog.html" . }}
   </div>
   {{ partial "order/cart.html" . }}
@@ -98,6 +100,7 @@
   </div>
 </form>
 {{ partial "order/lapsed.html" . }}
+{{ partial "order/gift-dialog.html" . }}
 {{ partial "group/join-dialog.html" . }}
 
 <div id="order-result" class="order-result" aria-live="polite" hidden></div>
@@ -158,6 +161,11 @@
         {{- end }}
         <li><span>Date and time:</span> <strong data-out="dateTime"></strong></li>
       </ul>
+      {{- /* Each gift card the order bought (#1029, step 4). */}}
+      <div data-out="cardsBlock" hidden>
+        <h3 class="order-result-label">Gift cards</h3>
+        <ul class="order-result-list" data-out="cards"></ul>
+      </div>
     </div>
     <p>
       Questions? Email us at <a href="mailto:{{ hugo.Data.company.email }}">{{ hugo.Data.company.email }}</a>.

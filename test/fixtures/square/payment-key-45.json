@@ -15,12 +15,12 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_44",
+      "idempotency_key": "IDEMPOTENCY_KEY_48",
       "amount_money": {
         "amount": 5500,
         "currency": "USD"
       },
-      "order_id": "ORDER_ID_22",
+      "order_id": "ORDER_ID_24",
       "location_id": "LOCATION_ID_1",
       "customer_id": "CUSTOMER_ID_1",
       "buyer_email_address": "customer@example.com",
@@ -31,9 +31,9 @@
   },
   "response": {
     "payment": {
-      "id": "PAYMENT_ID_15",
-      "created_at": "2026-12-15T20:45:57.575Z",
-      "updated_at": "2026-12-15T20:45:57.810Z",
+      "id": "PAYMENT_ID_17",
+      "created_at": "2026-12-15T21:55:10.016Z",
+      "updated_at": "2026-12-15T21:55:10.258Z",
       "amount_money": {
         "amount": 5500,
         "currency": "USD"
@@ -58,15 +58,15 @@
         "avs_status": "AVS_ACCEPTED",
         "statement_description": "SQ *DEFAULT TEST ACCOUNT",
         "card_payment_timeline": {
-          "authorized_at": "2026-12-15T20:45:57.704Z",
-          "captured_at": "2026-12-15T20:45:57.810Z"
+          "authorized_at": "2026-12-15T21:55:10.143Z",
+          "captured_at": "2026-12-15T21:55:10.258Z"
         }
       },
       "location_id": "LOCATION_ID_1",
-      "order_id": "ORDER_ID_22",
+      "order_id": "ORDER_ID_24",
       "reference_id": "NFF-2610-FIXT",
       "risk_evaluation": {
-        "created_at": "2026-12-15T20:45:57.704Z",
+        "created_at": "2026-12-15T21:55:10.143Z",
         "risk_level": "NORMAL"
       },
       "buyer_email_address": "customer@example.com",
@@ -80,15 +80,15 @@
         "amount": 5500,
         "currency": "USD"
       },
-      "receipt_number": "RECEIPT_NUMBER_7",
-      "receipt_url": "https://squareupsandbox.com/receipt/preview/PAYMENT_ID_15",
+      "receipt_number": "RECEIPT_NUMBER_9",
+      "receipt_url": "https://squareupsandbox.com/receipt/preview/PAYMENT_ID_17",
       "delay_action": "CANCEL",
-      "delayed_until": "2026-12-22T20:45:57.575Z",
+      "delayed_until": "2026-12-22T21:55:10.016Z",
       "application_details": {
         "square_product": "ECOMMERCE_API",
         "application_id": "APPLICATION_ID_1"
       },
-      "version_token": "TOKEN_16"
+      "version_token": "TOKEN_18"
     }
   }
 }

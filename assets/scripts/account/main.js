@@ -14,7 +14,7 @@ import "../gift-cards/panel.js";
 import { dollars } from "../order/lib/totals.mjs";
 import { forgetCustomer } from "../order/draft.js";
 import { drawPickupDays, drawRounds } from "../order/pickup-days.js";
-import { label } from "../order/lib/zoned.mjs";
+import { label, today } from "../order/lib/zoned.mjs";
 import { forgetJoined, remember } from "../news/hide.js";
 import { drawBalancesHead } from "./balances-head.js";
 import { deletionCredit } from "../order/lib/balance-words.mjs";
@@ -48,6 +48,17 @@ import { watchTabs } from "./tabs-more.js";
 
 const qs = (root, selector) => root.querySelector(selector);
 const all = (root, selector) => Array.from(root.querySelectorAll(selector));
+
+// What a gift card line says of its card (criterion 35): whom it is to
+// and its send day, or the day its email went. Never its code.
+const cardState = (g, timeZone) => {
+  if (g.by !== "email") return `printed for ${g.to}`;
+  if (g.sentAt) {
+    return `to ${g.to}, sent ${label(today(new Date(g.sentAt), timeZone))}`;
+  }
+
+  return `to ${g.to}, by email on ${label(g.on)}`;
+};
 // A form's busy button (partials/busy-button.html).
 const busyButton = (form) => qs(form, ".busy-button");
 
@@ -111,16 +122,18 @@ const when = (order) => {
       p.gone ? "" : `, ${at(p)}`}`;
   }
 
-  return `${METHOD[f.method] || f.method}, ${day}`;
+  return [METHOD[f.method] || f.method, day].filter(Boolean).join(", ");
 };
 
 const placed = (iso) => new Date(iso).toLocaleDateString("en-US", {
   month: "short", day: "numeric", year: "numeric",
 });
 
-// The order page takes ?add=SKU:qty,... and puts those in the cart.
-const addUrl = (lines) => `/order/?add=${encodeURIComponent(
-  lines.map((l) => `${l.sku}:${l.qty}`).join(",")
+// The order page takes ?add=SKU:qty,... and puts those in the cart. A
+// gift card is bought anew there, so none is added again (#1029, step
+// 4).
+const addUrl = (lines) => `/order/?add=${encodeURIComponent(lines
+  .filter((l) => !l.giftCard).map((l) => `${l.sku}:${l.qty}`).join(",")
 )}`;
 
 class Account {
@@ -1445,11 +1458,17 @@ class Account {
       const add = qs(li, "[data-out='add']");
 
       qs(li, "[data-out='qty']").textContent = `${line.qty} ×`;
-      write(qs(li, "[data-out='label']"), line.label);
+      write(qs(li, "[data-out='label']"), line.giftCard
+        ? `${line.label}, ${cardState(line.giftCard, this.terms.timeZone)}`
+        : line.label);
       qs(li, "[data-out='total']").textContent = dollars(line.lineTotal * 100);
-      add.href = addUrl([line]);
-      add.setAttribute("aria-label", `Add ${line.qty} × ${line.label} to ` +
-        "your cart again");
+      if (line.giftCard) {
+        add.remove();
+      } else {
+        add.href = addUrl([line]);
+        add.setAttribute("aria-label", `Add ${line.qty} × ${line.label} ` +
+          "to your cart again");
+      }
       lines.appendChild(li);
     }
 
@@ -1489,13 +1508,17 @@ class Account {
       actions.appendChild(b);
     };
 
-    // Reorder is a plain link: the order page does the adding.
-    const again = el("a", "btn btn-sm btn-outline-primary", "Reorder");
+    // Reorder is a plain link: the order page does the adding. An order
+    // of gift cards alone has nothing it could add (#1029, criterion
+    // 28).
+    if (order.lines.some((l) => !l.giftCard)) {
+      const again = el("a", "btn btn-sm btn-outline-primary", "Reorder");
 
-    again.href = addUrl(order.lines);
-    again.setAttribute("aria-label", `Add everything in ${order.id} to ` +
-      "your cart again");
-    actions.appendChild(again);
+      again.href = addUrl(order.lines);
+      again.setAttribute("aria-label", `Add everything in ${order.id} to ` +
+        "your cart again");
+      actions.appendChild(again);
+    }
 
     if (order.canChange) {
       // Named by what it changes, beside Change items (#442). Draft
@@ -1814,7 +1837,13 @@ class Account {
     const form = qs(node, "form");
     const items = qs(form, "[data-items]");
 
-    for (const line of order.lines) {
+    // An order of cards alone has no items to ask about.
+    if (!order.lines.some((l) => !l.giftCard)) {
+      qs(form, "[data-out='which']").remove();
+    }
+
+    // A gift card is no item to return, so none is offered here.
+    for (const line of order.lines.filter((l) => !l.giftCard)) {
       const wrap = el("label", "form-check");
       const box = el("input", "form-check-input");
 

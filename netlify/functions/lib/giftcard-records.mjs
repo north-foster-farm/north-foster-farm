@@ -341,8 +341,11 @@ export const checkAmount = (amount, { whole = true } = {}) => {
 // The hour, on the farm's clock, from which a send day's cards go out.
 const SEND_HOUR = 8;
 
-// Whether an emailed card with a send day is still owed its email.
-export const deliveryOwed = (card) => !!card && card.status === "active"
+// Whether an emailed card with a send day is still owed its email. A
+// card bought in the cart (#1029, step 4) waits as "pending" until its
+// email goes.
+export const deliveryOwed = (card) => !!card
+  && ["active", "pending"].includes(card.status)
   && card.by === "email" && !!card.deliverOn && !card.delivery;
 
 // Whether it is owed now: at the jobs' first run from 8:00 AM on its
@@ -364,12 +367,16 @@ const sendsLater = (deliverOn, now) => !!deliverOn
 // first run made, under the number it took: -> that card and no code.
 // A card with a send day still to come is marked for the jobs.
 // `actor` is who acted, for the log line. `code`, when given, is the
-// card's first code (codeFor). -> { card, code }
+// card's first code (codeFor). `by` is how it travels, "email" or
+// "print". `status` "pending" is a card bought in the cart that waits
+// for its email (#1029, step 4): marked for the jobs whatever its day,
+// and active once sent. -> { card, code }
 export const issueCard = async (stores, {
   amount, buyer = null, recipient = null, message = "", deliverOn = null,
   origin = "site", order = null, now = new Date(), number = null,
   soldAt = null, payment = null, square = null, key = null,
-  actor = "site", code = null,
+  actor = "site", code = null, by = "email", status = "active",
+  anonymous = false,
 } = {}) => {
   checkAmount(amount, { whole: origin !== "reissue" });
   if (number !== null && !NUMBER.test(String(number))) {
@@ -377,10 +384,10 @@ export const issueCard = async (stores, {
   }
 
   const record = {
-    ...base({ origin, travel: "email", now }), amount, status: "active",
+    ...base({ origin, travel: by, now }), amount, status,
     soldAt: soldAt || now.toISOString(), order, buyer: person(buyer),
     recipient: person(recipient), message: String(message || ""),
-    deliverOn, payment, square,
+    deliverOn, payment, square, ...(anonymous ? { anonymous: true } : {}),
   };
   const made = await writeCard(stores, record, { number, now, key, code });
 
@@ -393,7 +400,8 @@ export const issueCard = async (stores, {
         : null,
     });
   }
-  if (sendsLater(made.card.deliverOn, now) && !made.card.delivery) {
+  if ((sendsLater(made.card.deliverOn, now) || made.card.status === "pending")
+    && !made.card.delivery) {
     await stores.orders.set(openKey(made.card.number), {
       since: now.toISOString(),
     });

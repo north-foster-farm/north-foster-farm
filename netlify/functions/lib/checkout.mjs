@@ -31,6 +31,9 @@ import {
   balancePayments, coveredBy, holdForCapture, settleBalances,
 } from "./balance-spend.mjs";
 import { lockAttempt, unlockAttempt } from "./attempts.mjs";
+import {
+  cardLines, countOrderCards, issueOrderCards, sendOrderCards,
+} from "./giftcard-cart.mjs";
 import { joinGroup } from "./groups.mjs";
 import * as paypalApi from "./paypal.mjs";
 import { usePass } from "./passes.mjs";
@@ -125,6 +128,12 @@ export const completeOrder = async (stores, order, { square, payment }, {
   // here is the farm's to finish (the alert says what), never a
   // failure card for a customer who has just paid.
   try {
+    // The cards it bought (#1029, step 4), each under the number its
+    // line holds. Should this fail, announceNew makes them.
+    await issueOrderCards(stores, saved);
+    // Each card that goes today counted now, so the answer knows which
+    // are held (lib/giftcard-held.mjs).
+    await countOrderCards(stores, saved, { env, mail, now });
     await touchCustomer(stores, order.customer, now, {
       orderId: order.id,
     });
@@ -202,8 +211,13 @@ export const announceNew = async (stores, order, {
   now = clock(),
 } = {}) => {
   try {
+    await ensureCards(stores, order.id, { env, mail, now });
+
     let current = await announcePaid(stores, order.id, { mail, env, now })
       || await getOrder(stores, order.id) || order;
+
+    // A card by email whose send day is today goes now (#1029, step 4).
+    await sendOrderCards(stores, current, { env, mail, now });
 
     const customer = await getCustomer(stores, current.customer.email);
 
@@ -227,6 +241,16 @@ export const announceNew = async (stores, order, {
 
     return order;
   }
+};
+
+// The cards a paid order bought, made and counted if completeOrder
+// could not.
+const ensureCards = async (stores, id, options) => {
+  const saved = await getOrder(stores, id);
+
+  if (!saved || !cardLines(saved).length) return;
+  await issueOrderCards(stores, saved);
+  await countOrderCards(stores, saved, options);
 };
 
 // The customer joined farm news by ticking the box on this order: the

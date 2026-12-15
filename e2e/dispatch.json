@@ -545,7 +545,11 @@
         "e2e/cart-add-scroll.spec.mjs",
         "e2e/cart-total-keyboard.spec.mjs",
         "e2e/cart-stock-scroll.spec.mjs",
-        "e2e/stamp-restore.spec.mjs"
+        "e2e/stamp-restore.spec.mjs",
+        "e2e/giftcards-cart.spec.mjs",
+        "e2e/giftcards-cart-anonymous.spec.mjs",
+        "e2e/giftcards-cart-2.spec.mjs",
+        "e2e/giftcards-cart-4.spec.mjs"
       ],
       "pages": [
         "/order/"
@@ -654,7 +658,10 @@
         "e2e/venmo-paid.spec.mjs",
         "e2e/wallets.spec.mjs",
         "e2e/window-label.spec.mjs",
-        "e2e/wording.spec.mjs"
+        "e2e/wording.spec.mjs",
+        "e2e/giftcards-cart.spec.mjs",
+        "e2e/giftcards-cart-anonymous.spec.mjs",
+        "e2e/giftcards-cart-2.spec.mjs"
       ],
       "pages": [
         "/order/"
@@ -864,7 +871,10 @@
         "e2e/sku-alias.spec.mjs",
         "e2e/window-label.spec.mjs",
         "e2e/wording.spec.mjs",
-        "e2e/giftcards-cards.spec.mjs"
+        "e2e/giftcards-cards.spec.mjs",
+        "e2e/giftcards-cart-2.spec.mjs",
+        "e2e/giftcards-cart-3.spec.mjs",
+        "e2e/giftcards-cart-4.spec.mjs"
       ],
       "pages": [
         "/account/"
@@ -2549,6 +2559,46 @@
       ],
       "specs": [
         "e2e/giftcards-cards.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-cart.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-cart.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-cart-anonymous.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-cart-anonymous.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-cart-2.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-cart-2.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-cart-3.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-cart-3.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-cart-4.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-cart-4.spec.mjs"
       ]
     }
   ]

@@ -113,7 +113,9 @@ import { STRANDED_MS, stuckMoves, sweepStrandedCredit } from "./credit.mjs";
 import { sweepAttempts } from "./attempts.mjs";
 import { tellUntoldGrants } from "./credit-notice.mjs";
 import { finishClaims, scrubCards } from "./giftcards.mjs";
-import { deliverDue } from "./giftcard-send.mjs";
+import { sendDueCards } from "./giftcard-cart.mjs";
+import { forgetSent } from "./giftcard-limit.mjs";
+import { alertHeld } from "./giftcard-held.mjs";
 import { maskEmail } from "./mask.mjs";
 import { DRAIN_MS, drainSquareQueue } from "./member-id.mjs";
 import { workRounds } from "./rounds.mjs";
@@ -288,11 +290,16 @@ export const runJobs = async (stores, {
     // (#181) gets its confirmation when it is paid, not here. One the
     // old site confirmed (`paymentReceived`) was told, and one whose
     // day has passed is past telling (#490).
+    // Emailed gift cards alone (#1029, step 4) have no day to pass:
+    // their order closes once its cards are sent (sendDueCards).
+    const cardsOnly = order.fulfilment.method === "email";
+
     if (order.status === "paid" && !confirmationSent(order)
-      && today(now, tz) <= order.fulfilment.date) {
+      && (cardsOnly || today(now, tz) <= order.fulfilment.date)) {
       await announceNew(stores, order, opts);
       report.announced.push(order.id);
     }
+    if (cardsOnly) return;
 
     // A missed-delivery email that failed goes again; its hold starts
     // from the day it reaches them. A failure alerts from sendForOrder.
@@ -508,7 +515,14 @@ export const runJobs = async (stores, {
   report.giftcardClaims = (await step("giftcardClaims",
     () => finishClaims(stores, { now }))) || [];
   report.giftcardsSent = (await step("giftcardSends",
-    () => deliverDue(stores, { env, mail, now }))) || [];
+    () => sendDueCards(stores, { env, mail, now }))) || [];
+  // Each count of cards to an inbox, 48 hours after its last send.
+  report.giftcardCounts = (await step("giftcardCounts",
+    () => forgetSent(stores, { now }))) || 0;
+  // The farm reminded, once a day, of cards held more than a day by
+  // their inbox's count (lib/giftcard-held.mjs).
+  report.giftcardsHeld = (await step("giftcardsHeld",
+    () => alertHeld(stores, { env, mail, now }))) || 0;
   // A deletion that stopped after its new cards were made, finished
   // whole, or undone when something now refuses it (lib/forget.mjs).
   report.giftcardDeletions = (await step("giftcardDeletions",

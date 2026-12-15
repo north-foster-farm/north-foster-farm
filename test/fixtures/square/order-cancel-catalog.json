@@ -9,7 +9,7 @@
   "status": 200,
   "request": {
     "method": "PUT",
-    "path": "/v2/orders/ORDER_ID_27",
+    "path": "/v2/orders/ORDER_ID_29",
     "headers": {
       "Square-Version": "2026-09-16",
       "Content-Type": "application/json"
@@ -24,11 +24,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_27",
+      "id": "ORDER_ID_29",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_19",
+          "uid": "LINE_ITEM_UID_23",
           "catalog_object_id": "CATALOG_OBJECT_ID_1",
           "catalog_version": 1793550941228,
           "quantity": "2",
@@ -60,8 +60,8 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_45",
-              "discount_uid": "APPLIED_DISCOUNT_UID_46",
+              "uid": "APPLIED_DISCOUNT_UID_49",
+              "discount_uid": "APPLIED_DISCOUNT_UID_50",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
@@ -81,7 +81,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_46",
+          "uid": "APPLIED_DISCOUNT_UID_50",
           "name": "Discount",
           "amount_money": {
             "amount": 500,
@@ -97,7 +97,7 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_18",
+          "uid": "FULFILLMENT_UID_19",
           "type": "PICKUP",
           "state": "CANCELED",
           "pickup_details": {
@@ -109,7 +109,7 @@
               "email_address": "customer@example.com",
               "phone_number": "+15555550100"
             },
-            "canceled_at": "2026-12-15T20:46:09.839Z"
+            "canceled_at": "2026-12-15T21:55:20.856Z"
           }
         }
       ],
@@ -117,8 +117,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T20:46:07.991Z",
-      "updated_at": "2026-12-15T20:46:10.901Z",
+      "created_at": "2026-12-15T21:55:19.329Z",
+      "updated_at": "2026-12-15T21:55:21.605Z",
       "state": "CANCELED",
       "version": 3,
       "reference_id": "NFF-2610-FIXT",
@@ -138,7 +138,7 @@
         "amount": 1500,
         "currency": "USD"
       },
-      "closed_at": "2026-12-15T20:46:10.901Z",
+      "closed_at": "2026-12-15T21:55:21.605Z",
       "total_service_charge_money": {
         "amount": 0,
         "currency": "USD"

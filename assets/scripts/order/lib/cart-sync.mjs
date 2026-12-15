@@ -5,6 +5,8 @@
 // another device is cleared too rather than coming back. Shared by
 // the browser (session/cart-sync.js) and the account API.
 
+import { isGiftLine } from "./gift-lines.mjs";
+
 const MAX_LINES = 200;
 
 const text = (value, max = 200) =>
@@ -136,6 +138,25 @@ export const stray = (owner, account) => Boolean(owner)
 // or null); `remote` is the account's ({ payload | null, savedAt } or
 // null when it has never had one). -> "remote" to take the account's
 // copy, "local" to send this one up, or null when they agree.
+// The account's copy as this device takes it, with the gift cards
+// this device holds (#1029, step 4). A copy carries no card line
+// (cartOf keeps lines with a SKU alone), so no device ever gets one
+// half-formed, and taking the account's copy never takes a card away
+// from the browser that holds it. -> the copy to adopt
+export const withLocalCards = (remote, local) => {
+  const held = (local && local.payload && local.payload.lines) || [];
+  const cards = held.filter(isGiftLine);
+
+  if (!cards.length || !remote) return remote;
+
+  const payload = remote.payload || {};
+
+  return {
+    ...remote,
+    payload: { ...payload, lines: [...(payload.lines || []), ...cards] },
+  };
+};
+
 export const settle = (local, remote) => {
   const mine = local && local.payload ? Number(local.savedAt) || 0 : 0;
   const theirs = remote ? Number(remote.savedAt) || 0 : 0;

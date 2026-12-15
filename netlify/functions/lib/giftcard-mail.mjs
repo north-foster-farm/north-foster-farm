@@ -6,6 +6,7 @@
 // XXXX-XXXX-XXXX-XXXX, and nowhere else.
 
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
+import { ANONYMOUS } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import { company } from "./company.mjs";
 import { CAPS, cardBalance, shownCode } from "./giftcard-records.mjs";
 import { kit } from "./mail-kit.mjs";
@@ -13,7 +14,7 @@ import "./templates.mjs";
 
 const {
   p, heading, button, list, mono, row, render, firstName, contactUrl,
-  customerFooter,
+  customerFooter, quoted,
 } = kit;
 
 // The fixed sentence a card and its receipt carry, word for word.
@@ -35,6 +36,62 @@ const USE_IT = "Check \"Use credit\" at checkout. It pays for products " +
 export const redeemUrl = (site, code) =>
   `${site}/gift-cards/redeem/#${shownCode(code)}`;
 
+// The site's host, as a card prints it: "northfosterfarm.com".
+export const shortSite = (site) => {
+  try {
+    return new URL(site).host;
+  } catch {
+    return "northfosterfarm.com";
+  }
+};
+
+// Who a card is from: the buyer's full name, "an anonymous gifter"
+// for a card sent anonymously, or "" when nobody is named. The one
+// place a card's giver is named, so a card made anonymous later reads
+// the same everywhere.
+export const giverOf = (card) => {
+  if (card.anonymous) return ANONYMOUS;
+
+  return (card.buyer && card.buyer.name) || "";
+};
+
+// What a card with no message says in its place. Draft.
+export const receivedLine = (site) => `You've received a ${company.name} ` +
+  `gift card. Add it to your account at ${shortSite(site)}/gift-cards/` +
+  "redeem with the code below.";
+
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// The farm's own line beside a card's message, so a message that asks
+// for anything is plainly not ours (#1029, step 4). Draft.
+export const NEVER_ACTIVATED = `${company.name} gift cards never need ` +
+  "activating and never expire.";
+
+// A card's message, set apart as its giver's own words: on the line
+// that names them, or, over several lines, each one marked as theirs.
+const said = (giver, message) => {
+  const whose = giver ? `${capital(giver)}'s message` : "The message";
+
+  return message.includes("\n")
+    ? [p(`${whose}, in their own words:`), quoted(message)]
+    : [p(`${whose}: _**${message}**_`)];
+};
+
+// Typed text kept from becoming a link (criterion 27): each ".",
+// "@", ":" and "/" marked, then wrapped in an element of its own in
+// the HTML and followed by a zero-width space in the text, where no
+// mail app links across them. The farm's own words are left alone.
+const MARK = String.fromCharCode(0xe000);
+const ZW = String.fromCharCode(0x200b);
+const typed = (s) => String(s || "").replace(/[.@:/]/g, `$&${MARK}`);
+const MARKED = new RegExp(`([.@:/])${MARK}`, "g");
+const TITLED = new RegExp(`(<title>[^<]*</title>)`);
+const unmarked = ({ text, html }) => ({
+  text: text.replace(MARKED, `$1${ZW}`),
+  html: html.replace(TITLED, (t) => t.replace(MARKED, `$1${ZW}`))
+    .replace(MARKED, "<span>$1</span>"),
+});
+
 const hi = (name) => p(name ? `Hi ${name},` : "Hi,");
 
 // "Gift card code: XXXX-XXXX-XXXX-XXXX", the code bold and copyable.
@@ -55,21 +112,20 @@ const details = (code, rows) => [
 // A1, to the recipient on the send day: from the buyer, by name when
 // one was given.
 export const giftCard = (card, code, { links = {} } = {}) => {
-  const giver = (card.buyer && card.buyer.name) || "";
+  const giver = typed(giverOf(card));
   const value = dollars(card.amount);
-  const title = giver ? `${giver} sent you a gift card to ${company.name}`
+  const title = giver
+    ? `${capital(giver)} sent you a gift card to ${company.name}`
     : `You have a gift card to ${company.name}`;
   const blocks = [
-    hi(firstName(card.recipient && card.recipient.name)),
-    p(giver ? `Good news! ${giver} sent you a ${value} gift card to ${
-      company.name}.` : `Good news! You have a ${value} gift card to ${
-      company.name}.`),
+    hi(typed(firstName(card.recipient && card.recipient.name))),
+    p(giver ? `Good news! ${capital(giver)} sent you a ${value} gift card ` +
+      `to ${company.name}.` : `Good news! You have a ${value} gift card ` +
+      `to ${company.name}.`),
   ];
 
-  if (card.message) {
-    blocks.push(p(giver ? `${giver}'s message: _**${card.message}**_`
-      : `A message came with it: _**${card.message}**_`));
-  }
+  blocks.push(...(card.message ? said(giver, typed(card.message))
+    : [p(receivedLine(links.site))]), p(NEVER_ACTIVATED));
   blocks.push(
     button("Add this gift card to your account", redeemUrl(links.site, code)),
     p("Your email address is your account with us. Sign in any time with a " +
@@ -79,7 +135,10 @@ export const giftCard = (card, code, { links = {} } = {}) => {
     row([["Contact us", contactUrl(links)]]),
   );
 
-  return { subject: title, ...render(title, blocks, links) };
+  return {
+    subject: title.replace(MARKED, "$1"),
+    ...unmarked(render(title, blocks, links)),
+  };
 };
 
 // A2, to the account a card was added to. `balance` is the account's

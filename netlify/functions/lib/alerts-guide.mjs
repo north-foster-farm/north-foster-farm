@@ -141,6 +141,46 @@ export const GUIDE = {
       "rarely is. bin/nff errors show maps the stack to the source " +
       "line.",
   },
+  "giftcard.held": {
+    means: "A gift card bought on the site was not emailed: its " +
+      "recipient's inbox has had 5 cards in the last 24 hours, the " +
+      "most the site sends to one. The card is paid for and good, and " +
+      "stays held until you send it. This alert comes once a day for " +
+      "each inbox as cards are held, and once a day, with how many, " +
+      "while any card has been held more than a day.",
+    action: "Make sure the cards are wanted, then send each one.",
+    steps: [
+      "Run bin/nff giftcards list --held. It shows every held card: " +
+        "its number, value, send day, how long it has waited, and its " +
+        "order.",
+      "Open each card's order with bin/nff orders show <order> and see " +
+        "who bought the cards and for whom.",
+      "If they look genuine, send each card the list shows with " +
+        "bin/nff giftcards send <number>. It emails the card now, " +
+        "counts nothing, and finishes an order of cards alone.",
+      "If they look like abuse, leave them held and refund the " +
+        "order with bin/nff orders refund, which voids the cards.",
+    ],
+  },
+  "giftcard.notice_failed": {
+    means: "The farm's notice of a new order did not send, and it " +
+      "carried the PDF of each printed gift card to pack with the " +
+      "order. The order is paid and its cards are good, but the farm " +
+      "has nothing to print.",
+    action: "Run the command the alert gives for each card: it makes the " +
+      "card a new code and emails its PDF to the farm. Print it and pack " +
+      "it with the order named.",
+  },
+  "giftcard.refund_used": {
+    means: "A refund made in Square's dashboard or PayPal gave back " +
+      "money for a " +
+      "gift card someone had already used: added to an account or spent " +
+      "at the stall. The card stays good, so its value went out twice.",
+    action: "The alert names the card and the amount to recover. Settle " +
+      "it with the buyer, or void what is left of the card with bin/nff " +
+      "giftcards void if that is fair. Refund gift card orders with " +
+      "bin/nff orders refund, which keeps a used card's value back.",
+  },
   "mail.failed": {
     means: "An email could not be sent: to a customer or the farm about " +
       "an order, or a contact-form message to the farm. Any order and " +

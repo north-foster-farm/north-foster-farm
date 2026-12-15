@@ -1,0 +1,156 @@
+// The gift card dialog (#1029, step 4; layouts/partials/order/
+// gift-dialog.html): an amount by preset or typed, and how the card
+// goes, checked as the server checks it (lib/gift-lines.mjs) before it
+// joins the cart. A card set up without touching the send day goes
+// with no day, so it is sent when the order is paid.
+
+import { CARDS_MAX, readGiftLine } from "../lib/gift-lines.mjs";
+import { today } from "../lib/zoned.mjs";
+import { all, qs } from "./dom.js";
+
+// The same day a year on: "2026-10-06" -> "2027-10-06".
+const yearOn = (day) => `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
+
+const field = (root, name) => qs(root, `[data-gift-${name}]`);
+
+// A field out of the way: hidden, and its inputs disabled.
+const stowed = (box, off) => {
+  box.hidden = off;
+  for (const input of all(box, "input")) input.disabled = off;
+};
+
+// The card as the page posts it, from what was typed. `day` is today.
+const postedOf = (typed, day) => {
+  const amount = Number(typed.amount);
+  const on = typed.on && typed.on !== day ? { on: typed.on } : {};
+
+  return {
+    amount, ...(typed.anonymous ? { anonymous: true } : {}),
+    by: typed.by, to: typed.to,
+    ...(typed.by === "email" ? { email: typed.email, ...on } : {}),
+    ...(typed.message ? { message: typed.message } : {}),
+  };
+};
+
+export class GiftDialog {
+  // `onSave(card, index)` takes a card the dialog checked, `index` the
+  // place of the card being edited, or null for a new one. `room()`
+  // says whether the cart has room for another card.
+  constructor(root, { caps, timeZone, now, onSave, room }) {
+    this.root = root;
+    this.caps = caps;
+    this.timeZone = timeZone;
+    this.now = now;
+    this.onSave = onSave;
+    this.room = room;
+    this.index = null;
+    this.wire();
+  }
+
+  wire() {
+    const { root } = this;
+
+    root.addEventListener("click", (e) => {
+      const preset = e.target.closest("[data-gift-preset]");
+
+      if (preset) field(root, "amount").value = preset.value;
+      if (e.target.closest("[data-gift-save]")) this.save();
+      if (e.target.closest("[data-gift-cancel]")) root.close();
+    });
+    root.addEventListener("change", () => this.arrange());
+  }
+
+  // The fields the way asks for: an email address and a send day for
+  // a card by email. Sent anonymously or not, the rest stay.
+  arrange() {
+    const by = (qs(this.root, "[data-gift-by]:checked") || {}).value;
+
+    stowed(field(this.root, "email-only"), by !== "email");
+  }
+
+  // Opens for a new card, or with `card` (as posted) to edit it.
+  open(card = null, index = null) {
+    const { root } = this;
+    const day = today(this.now(), this.timeZone);
+    const c = card || {};
+
+    this.index = index;
+    field(root, "amount").value = c.amount ? String(c.amount) : "";
+    field(root, "anonymous").checked = !!c.anonymous;
+    qs(root, `[data-gift-by][value='${c.by === "print" ? "print"
+      : "email"}']`).checked = true;
+    field(root, "to").value = c.to || "";
+    field(root, "email").value = c.email || "";
+    field(root, "message").value = c.message || "";
+    Object.assign(field(root, "on"), {
+      value: c.on || day, min: day, max: yearOn(day),
+    });
+    field(root, "save").textContent = card ? "Save changes" : "Add to cart";
+    this.say("");
+    this.arrange();
+    root.showModal();
+  }
+
+  // The dialog's error, tied to the field it is about (`name`, as
+  // readGiftLine names it): marked invalid and described by it. With no
+  // text, every field is clear.
+  say(text, name = null) {
+    const error = field(this.root, "error");
+
+    error.textContent = text;
+    error.hidden = !text;
+    for (const input of all(this.root, "input, textarea")) {
+      input.removeAttribute("aria-invalid");
+      if (input.getAttribute("aria-describedby") === error.id) {
+        input.removeAttribute("aria-describedby");
+      }
+    }
+
+    const at = text && name ? this.fieldFor(name) : null;
+
+    if (at) {
+      at.setAttribute("aria-invalid", "true");
+      at.setAttribute("aria-describedby", error.id);
+    }
+  }
+
+  // The input a refusal of `name` is about: the first way's radio for
+  // "by".
+  fieldFor(name) {
+    return name === "by" ? qs(this.root, "[data-gift-by]")
+      : field(this.root, name);
+  }
+
+  typed() {
+    const { root } = this;
+    const value = (name) => field(root, name).value.trim();
+
+    return {
+      amount: value("amount"), anonymous: field(root, "anonymous").checked,
+      by: (qs(root, "[data-gift-by]:checked") || {}).value || "",
+      to: value("to"), email: value("email"), message: value("message"),
+      on: value("on"),
+    };
+  }
+
+  // Checked as the server checks it: refused, the dialog says why and
+  // stays; taken, it closes and the card joins the cart.
+  // A new card past the order's count is refused here, as the server
+  // would refuse it.
+  save() {
+    const typed = this.typed();
+    const now = this.now();
+    const read = this.index === null && !this.room()
+      ? { error: `An order holds up to ${CARDS_MAX} gift cards.` }
+      : readGiftLine({ giftCard: typed },
+        { now, timeZone: this.timeZone, caps: this.caps });
+
+    if (read.error) {
+      this.say(read.error, read.field);
+
+      return;
+    }
+    this.root.close();
+    this.onSave(postedOf(typed, today(now, this.timeZone)), this.index);
+  }
+}

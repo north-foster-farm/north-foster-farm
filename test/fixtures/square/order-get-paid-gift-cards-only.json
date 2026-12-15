@@ -1,0 +1,201 @@
+{
+  "_source": {
+    "service": "square",
+    "environment": "sandbox",
+    "recorded": "2026-12-15",
+    "squareVersion": "2026-09-16",
+    "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
+  },
+  "status": 200,
+  "request": {
+    "method": "GET",
+    "path": "/v2/orders/ORDER_ID_21",
+    "headers": {
+      "Square-Version": "2026-09-16"
+    },
+    "body": null
+  },
+  "response": {
+    "order": {
+      "id": "ORDER_ID_21",
+      "location_id": "LOCATION_ID_1",
+      "line_items": [
+        {
+          "uid": "LINE_ITEM_UID_18",
+          "quantity": "1",
+          "name": "Gift card No. 2026-902",
+          "base_price_money": {
+            "amount": 5000,
+            "currency": "USD"
+          },
+          "note": "Sold in Rhode Island. No expiration.",
+          "gross_sales_money": {
+            "amount": 5000,
+            "currency": "USD"
+          },
+          "total_tax_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "total_discount_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "total_money": {
+            "amount": 5000,
+            "currency": "USD"
+          },
+          "variation_total_price_money": {
+            "amount": 5000,
+            "currency": "USD"
+          },
+          "item_type": "ITEM",
+          "total_service_charge_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "total_card_surcharge_money": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        {
+          "uid": "LINE_ITEM_UID_19",
+          "quantity": "1",
+          "name": "Gift card No. 2026-903",
+          "base_price_money": {
+            "amount": 2500,
+            "currency": "USD"
+          },
+          "note": "Sold in Rhode Island. No expiration.",
+          "gross_sales_money": {
+            "amount": 2500,
+            "currency": "USD"
+          },
+          "total_tax_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "total_discount_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "total_money": {
+            "amount": 2500,
+            "currency": "USD"
+          },
+          "variation_total_price_money": {
+            "amount": 2500,
+            "currency": "USD"
+          },
+          "item_type": "ITEM",
+          "total_service_charge_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "total_card_surcharge_money": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        }
+      ],
+      "metadata": {
+        "order_flow": "order-page",
+        "site_version": "1.0.0"
+      },
+      "created_at": "2026-12-15T21:54:15.087Z",
+      "updated_at": "2026-12-15T21:54:22.471Z",
+      "state": "COMPLETED",
+      "version": 3,
+      "reference_id": "NFF-2610-FIXT",
+      "total_tax_money": {
+        "amount": 0,
+        "currency": "USD"
+      },
+      "total_discount_money": {
+        "amount": 0,
+        "currency": "USD"
+      },
+      "total_tip_money": {
+        "amount": 0,
+        "currency": "USD"
+      },
+      "total_money": {
+        "amount": 7500,
+        "currency": "USD"
+      },
+      "closed_at": "2026-12-15T21:54:22.488Z",
+      "tenders": [
+        {
+          "id": "PAYMENT_ID_16",
+          "location_id": "LOCATION_ID_1",
+          "transaction_id": "ORDER_ID_21",
+          "created_at": "2026-12-15T21:54:22.226Z",
+          "note": "North Foster Farm order NFF-2610-FIXT",
+          "amount_money": {
+            "amount": 7500,
+            "currency": "USD"
+          },
+          "type": "CARD",
+          "card_details": {
+            "status": "CAPTURED",
+            "card": {
+              "card_brand": "VISA",
+              "last_4": "5858",
+              "exp_month": 12,
+              "exp_year": 2028,
+              "fingerprint": "FINGERPRINT_1",
+              "card_type": "CREDIT",
+              "prepaid_type": "NOT_PREPAID",
+              "bin": "453275"
+            },
+            "entry_method": "KEYED"
+          },
+          "payment_id": "PAYMENT_ID_16"
+        }
+      ],
+      "total_service_charge_money": {
+        "amount": 0,
+        "currency": "USD"
+      },
+      "net_amounts": {
+        "total_money": {
+          "amount": 7500,
+          "currency": "USD"
+        },
+        "tax_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "discount_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "tip_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "service_charge_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "card_surcharge_money": {
+          "amount": 0,
+          "currency": "USD"
+        }
+      },
+      "source": {
+        "name": "northfosterfarm.com v1.0"
+      },
+      "customer_id": "CUSTOMER_ID_1",
+      "net_amount_due_money": {
+        "amount": 0,
+        "currency": "USD"
+      },
+      "total_card_surcharge_money": {
+        "amount": 0,
+        "currency": "USD"
+      }
+    }
+  }
+}

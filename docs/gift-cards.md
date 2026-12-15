@@ -151,11 +151,94 @@ more than a quantity:
   buyer who leaves it alone never touches a date picker and the card
   goes out as soon as the order is paid
 - printed: the name to write on it and an optional message
+- sent anonymously: a box that changes only who the card is from. It
+  goes by email or is printed as any card, and a message stays
+  optional. The email and the printed card name the giver "an
+  anonymous gifter", and the card's record holds nothing of the
+  buyer: no name, address, Square customer, card digits or receipt
+  link. The order keeps all of that, and the card's `order` traces it
+  (2026-12-15, James's ruling)
 
 Each card is its own line in the cart, with its amount and where it
 goes ("Gift card, $50, to Sam by email on December 24"), an Edit
 link that reopens the dialog, and Remove. A second card is a second
-line.
+line. A long line wraps and keeps its send day and "from an
+anonymous gifter" whole. Edit and Remove are named for the card's
+recipient ("Edit gift card for Sam Lee", "Remove gift card for Sam
+Lee from your cart"). After Edit the focus is back on that card's
+Edit, and after Remove on the next card's, or on Buy a gift card. A
+send day half a year or more ahead, or in another year, is written
+with its year, in the cart and in every email ("on Friday, January 8,
+2027"). A saved cart whose send day has passed says "Its send day has
+passed. Edit the card to choose another." on the card's line. The
+cart shows a "Gift cards" row with the cards' sum while it holds any,
+and no Subtotal for cards alone. The dialog refuses a 21st card
+itself ("An order holds up to 20 gift cards."), and its error is tied
+to the field it is about (`aria-invalid` and `aria-describedby`). A
+refusal from the server, `errors.giftCard`, shows under Buy a gift
+card. (2026-12-15, the reviews' fix round.)
+
+**Plain words.** A card goes out in the farm's own email, so nobody
+can use one to send someone else's scam. Typed text is judged in its
+plain form (NFKC, with no invisible format character), and that form
+is what is kept, shown and emailed. A message, the recipient's name,
+and the buyer's checkout name when the buyer is the giver hold no
+link, email address or phone number, judged with every dash read as
+"-" and every digit, in any script, as its ASCII one. A link is
+`http:`, `https:` or `www.` at a word's start, four numbers joined
+by dots, an "@" followed by a letter or digit, "dot" spelled out
+before "com", "net" or "org", or a word, a dot ("." "。" "[.]" "(.)")
+and an ending. The endings "com", "net", "org", "io", "biz", "ly" and
+"xyz" always count. Those that are ordinary words ("me", "us", "co",
+"info", "top", "link", "click", "shop", "app") count only when a slash
+follows. A sentence joined without its space ("Feliz Natal.Com amor")
+is no link. A phone number is exactly 10 digits in one run, 11
+beginning with 1, "+" and 8 to 15, or the local three and four
+("555-0199") standing alone. No name poses as the farm. Read with
+accents dropped, small capitals and look-alike letters as plain
+Latin, and everything but letters removed, a name holding
+"fosterfarm" is refused for the farm's name, and a word mixing
+scripts ("Pаt" with a Cyrillic "а") is refused, with words of its
+own. "The North Fosters" passes, and a message may name the farm. A
+name holds no control or line-separating character, and a message
+only line feeds. The order is refused, 422
+`errors.giftCard`, naming the field
+(`assets/scripts/order/lib/gift-plain.mjs`). The recipient's email
+sets the message apart as the giver's words, on the line that names
+them or, over several lines, each marked "> ", and carries the farm's
+own line "North Foster Farm gift cards never need activating and
+never expire." In it, each ".", "@", ":" and "/" of typed text is
+wrapped in an element of its own in the HTML and followed by a
+zero-width space in the text, so no mail app makes a link of it. The
+farm's notice quotes each card's message the same way, and keeps each
+card's typed words on its own lines. A card line is a card and
+nothing else: one with a `sku` is refused, and `amount` is a whole
+number from 1 to 500, as a number or a string of digits.
+
+**Five a day to one inbox.** At most five cards bought on the site
+are emailed to one inbox in any 24 hours, across all buyers and
+orders. The count is taken at the send, in the same conditional write
+(`lib/giftcard-limit.mjs`), so checkout never refuses for it and
+answers the same for any address. One inbox folds case, a "+tag", and
+Gmail's dots and its two domains. A card whose send day is today is
+counted as its order is paid, so the order page, the confirmation and
+the farm's notice already know it is held. A card over the count is
+held: it stays good, waits as `active` with no email and
+`held: { at }`, is listed under `giftcard-held/<number>`, and the
+jobs leave it. It counts toward no limit. The buyer reads that the
+farm will send it after a quick check, never "today", and the farm's
+notice lists it under "Held cards". The farm is alerted
+(`giftcard.held`) once a day for the inbox as cards are held, and
+the jobs alert again, once a day, with the count, while any card has
+been held more than a day. The steps run `bin/nff giftcards list
+--held` (number, value, send day, how long held, the address masked,
+no code) and `bin/nff giftcards send <number>` for each card it
+shows, which emails it, counts nothing, clears the mark, and finishes
+an order of cards alone. `list` and `show` say "held". Cards the
+farm issues from the CLI are not counted. The count is `giftcard-sent/<hash of
+the inbox>`, holding no address, and the jobs remove it 48 hours
+after its last send. (2026-12-15, the reviews' fix rounds. The words
+are drafts.)
 
 A card line adds its amount to what is due and touches nothing else.
 No discount, tier, member price, perk or code applies to it. It does
@@ -167,20 +250,38 @@ come off the products and the fee only.
 the order needs a pickup or a delivery like any other, and the
 delivery minimum is met by products alone. An order holding only
 emailed cards has nothing to hand over: the Pickup or delivery
-section gives way to one line, "Nothing to pick up. Your gift card
-goes by email.", the order is recorded with `fulfilment.method:
-"email"`, and it closes itself once its cards are sent. An order
+section gives way to one line, "Your gift card goes by email, so
+there's nothing to pick up." ("Your gift cards go by email, ..." for
+more than one; 2026-12-15: the tests' wording, which replaced "Nothing
+to pick up. Your gift card goes by email."), the order is recorded
+with `fulfilment.method: "email"`, and it closes itself once its cards
+are sent. Square's order for it has no fulfillment, so the payment
+completes it. An order
 with products and an emailed card is an ordinary order whose card
 goes by email.
 
-**Payment** is the order's own: card, the wallets or Venmo. When the
-payment is in, each card line becomes a card: the year's next
-number, its receipt number, its value, the date and the state. A
-decline makes none. A retry under the same key makes each once.
+**Payment** is the order's own: card, the wallets or Venmo. Each card
+line takes its number at checkout, before Square hears of the order,
+held in the year's count under the submission's key and the card's
+place in the cart, so every attempt names the same cards (2026-12-15).
+A checkout that is never paid leaves its numbers unused, and the
+gap stays: a number may already be on Square's order for that
+checkout, so giving it to another card would name two sales with one
+number. When the
+payment is in, each line becomes a card under its number: its
+receipt number, its value, the date and the state. A decline makes
+none. A retry under the same key makes each once. An emailed card
+waits as `pending` until its email goes, then is `active`; a printed
+card is `active` at once.
 
 Square gets one custom line for each card, "Gift card No. 2026-002",
 untaxed and outside every discount, with the note "Sold in Rhode
-Island. No expiration."
+Island. No expiration." Square applies an order-scope discount to
+every line, so an order with a card line sends each discount (the
+tier, a code, store credit, gift card money) as line-item discounts
+split across the product lines, which sum to the discount checkout
+works out (`lib/square-card-lines.mjs`, 2026-12-15). A product-only
+order keeps its order-scope discounts.
 
 **What goes out.** The buyer's confirmation lists each card by
 number and attaches one numbered receipt PDF per card, in the
@@ -189,24 +290,55 @@ receipt number, card number, value, date and state of sale, how it
 was paid, and the line "This gift card has no expiration date and
 carries no fees. Any balance left after a purchase stays available
 for later use." Every sale gets one, which covers the Rhode Island
-rule for cards over $50.
+rule for cards over $50. The receipt is `receipt-GC-<number>.pdf`,
+the card `gift-card-<number>.pdf` (2026-12-15).
 
 An emailed card goes to its recipient at the jobs' first run after
 8:00 AM on its send day, or at once when the day is today. The email
-names the giver, the value and the message, shows the code, and
+names the giver by the buyer's full name, or "an anonymous gifter",
+the value and the message, shows the code, and
 links to `/gift-cards/redeem/#<code>`. The code rides in the
 fragment, so it never reaches the server's request log. A PDF of the
-card is attached, with the same link as a QR code.
+card is attached, with the same link as a QR code. A card with no
+message, anonymous or not, says in its place that a North Foster Farm
+gift card was received and how to add it (2026-12-15).
+
+**Across devices.** An account's cart follows its customer to other
+devices, without its gift cards for now: the copy sent up keeps only
+lines with a SKU, so no device gets a card line half-formed, and a
+newer copy taken from the account keeps the cards the browser already
+holds (`withLocalCards` in `lib/cart-sync.mjs`, 2026-12-15). A card
+set up on one device is bought from that device.
 
 A printed card's PDF is attached to the farm's order notice, and the
 packing slip lists the card by number, so whoever packs the order
 prints it and puts it in.
 
 **Changes and refunds.** Change items leaves a paid order's card
-lines alone. Refunding an order voids each of its cards that is
-unspent and not yet added to an account, and refunds its amount. A
-card already added or spent stays good, and the refund covers the
-rest of the order.
+lines alone, and a change that would leave only cards is refused
+before any money moves, as one that removes every item is ("Add at
+least one item."). A refund never returns the value of a card that
+still works. A full refund or cancel voids each card nobody has used
+and returns its value. A card already added or spent stays good, its
+value is kept back, and the answer says so (`kept: [{ card, cents
+}]`, also from `admin.refundPreview(stores, id)`, which `bin/nff
+orders cancel` and `orders refund` print). A refund of an amount that
+would reach a card that still works is refused, naming the card and
+`bin/nff giftcards void <number> --refunded`. No refund voids a card
+added to an account: the check and the void are one conditional
+write. A refund made in Square's dashboard or in PayPal that reaches
+the cards' value voids each unused card and the farm's notice names
+it, partial refunds included, and for a used card the farm is alerted
+(`giftcard.refund_used`) with the card and the amount to recover
+(`lib/giftcard-refunded.mjs`). When such a refund returned less than
+a voided card's value, the notice says how much its holder is short
+and gives the command that issues a card for it, `bin/nff giftcards
+issue --amount <dollars> --to <address>`. The missed and moved
+delivery emails state the refund a cancel would make as
+`admin.refundPreview` gives it, a used card's value kept back. A
+failed farm notice carrying a printed card's PDF alerts the farm
+(`giftcard.notice_failed`) with the order, the card and the command
+that sends it again. (2026-12-15, the reviews' fix rounds.)
 
 ## Cards for a market
 
@@ -730,6 +862,140 @@ the build, then review by qa and security.
     spent stays good and is left out of the refund.
 13. Change items leaves a paid order's card lines as they were.
 14. No page, email or PDF gives a gift card an expiry date or a fee.
+15. A buyer can send a gift card anonymously. The dialog has a choice
+    to send it anonymously. With it chosen, the recipient's email and
+    the printed card name the giver as "an anonymous gifter", and
+    neither they nor the card's record hold the buyer's name, email
+    address or any other detail of the buyer. A message stays
+    optional, as for any card, and an anonymous card with a message
+    carries it. A card with no message, anonymous or not, says in its
+    place that they have received a North Foster Farm gift card and
+    how to redeem it. The buyer's own receipt and order are unchanged,
+    and the farm can still trace the card to its order. (Added
+    2026-12-15, James's ruling; corrected the same day: anonymous
+    changes only who the card is from.)
+
+Added 2026-12-15, from the reviews of the pull request that built the
+above:
+
+- To 2: a long card line wraps and never cuts off its send day or
+  "from an anonymous gifter", and focus stays on a sensible control
+  after Edit and after Remove.
+
+16. The farm's email cannot be made to carry someone else's scam. A
+    message, a recipient's name, or the buyer's checkout name when it
+    is the giver cannot hold a link or an email address, and no name
+    can contain the farm's name: the order is refused, 422
+    `errors.giftCard`, naming the field. The recipient's email sets
+    the message apart as the giver's own words and carries a fixed
+    line from the farm that a gift card never needs activating and
+    never expires. At most 5 cards go to one email address in any 24
+    hours, across all buyers and orders, refused before any payment.
+    Cards the farm issues from the CLI are not counted.
+17. A refund never returns the value of a card that still works.
+    Whatever the path, money returned never exceeds what was paid less
+    the value of the order's cards that are not void. A full refund
+    or cancel voids each unused card first and returns its value. A
+    used card keeps its value back, and the result says which cards
+    kept how much. A refund with an amount that would reach into an
+    unvoided card's value is refused, naming the card and the command
+    that voids it. A card added to an account can never be voided,
+    and that check and the void are one conditional write. (The
+    farm's own `giftcards void` of such a card, with nothing left on
+    it, still stands, as step 3's criterion 25 holds. Only a refund's
+    void is refused.) A refund made in Square's dashboard that reaches into an unvoided
+    card's value voids the unused cards and the farm's notice names
+    them, and when a card was already used the farm is alerted with
+    the card number and the amount to recover.
+18. A card line is a card and nothing else, and its fields are plain.
+    A line with both `sku` and `giftCard` is refused. `amount` is a
+    whole number from 1 to 500 as a number or a string of digits.
+    Names are single-line. A message may hold line breaks, and the
+    farm's notice shows it so that no line of it can pass for the
+    farm's own.
+19. What the customer and the farm are told about an order with cards
+    is right: a change email never lists a kept card as removed, a
+    send day in another year is written with its year, the account
+    page shows a card line with no "order again" link and no return
+    checkbox, the cart shows a "Gift cards" row when it holds a card,
+    and a failed farm notice carrying a printed card's PDF alerts the
+    farm with the order, the card number and the command that resends
+    it.
+20. Every refusal about a card reaches the customer, on the field it
+    is about: the page shows `errors.giftCard`, the dialog refuses a
+    21st card itself, a saved cart whose send day has passed says so
+    and offers the fix, the dialog's error is tied to its field, and
+    each card line's Edit and Remove buttons say which card.
+21. An edit never moves money and then fails. An edit that would
+    leave an order holding gift cards with no product is refused
+    before any money moves, in the same way and words as an edit that
+    removes every line of an ordinary order, and the order, its cards
+    and its payments are unchanged.
+
+Added 2026-12-15, from the second look of both reviews. Criterion 16's
+limit moved to criterion 26, its words gone, and criterion 18 gained
+that the refusal of a 21st card carries only its own error.
+
+22. Typed text is judged in its plain form: NFKC, invisible format
+    characters removed, and that form is judged, stored, shown and
+    emailed. Refused: a link (only `http:`, `https:`, `www.` at a
+    word's start, or a word, a dot in any spelling and a listed
+    ending, with a sentence joined without its space let through, or
+    four numbers joined by dots), an email address, a phone number (7
+    or more digits in one run of digits, spaces, dashes, dots and
+    parentheses), and any control or line-separating character (a
+    message alone may hold line feeds).
+23. A name cannot pose as the farm. Mixed-script words and look-alike
+    spellings of the farm's name are refused in a name. A message may
+    name the farm. "The North Fosters" passes. The initials "NFF" are
+    not checked.
+24. One card, one line, in the farm's notice, at the door and in the
+    template.
+25. A refund noted from PayPal follows the cards as one from Square
+    does.
+26. The limit moves from checkout to the send. Checkout never refuses
+    for it and answers the same for any address. The count and the
+    send are one step. A card over the limit is held: active, no
+    email, one `giftcard.held` alert per inbox per day with numbered
+    steps and the command `bin/nff giftcards send <number>`, which
+    sends without counting. One inbox folds case, plus-tags, and
+    Gmail's dots and two domains. The `giftcard-sent/` records hold no
+    address and the jobs run removes each 48 hours after its last
+    send.
+27. Typed text never becomes a link in the email: each dot, "@", ":"
+    and "/" from typed text wrapped in its own element in the HTML
+    part, followed by a zero-width space in the text part.
+28. An account with a card order can read its orders, and a fulfilled
+    order of cards alone offers no reorder.
+29. Every stated refund is the refund that comes: each template
+    naming a refund amount uses what `admin.refundPreview` gives.
+30. A card voided by a refund made elsewhere leaves nobody short
+    without the farm knowing: the farm's notice says what the refund
+    did not return and gives the command that issues a replacement
+    for it. The notice goes out for a partial refund too.
+31. Every held card can be found and sent. A held card stays marked
+    held until sent. `bin/nff giftcards list --held` lists every one
+    (number, amount, send day, how long held, no code, the address
+    masked), and `list` and `show` say "held". The `giftcard.held`
+    alert's steps run that list and send each card it shows. While
+    any card has been held longer than 24 hours the jobs raise the
+    alert again, once a day, with the count. `giftcards send` clears
+    the mark, is refused for a card already sent, and leaves the
+    order as a sent card's order would be.
+32. Nobody is told a held card went today. The buyer's confirmation
+    email and page say the farm will send it after a quick check, and
+    the farm's notice for the order says which cards are held. A card
+    that is not held reads as before.
+33. The phone and link rules, narrowed again, as "Plain words" gives
+    them.
+34. A name cannot pose as the farm, however it is lettered. The
+    farm-name refusal and the mixed-alphabet refusal are two
+    different messages.
+35. The account's view of a card order says what was bought: each
+    card line shows whom it is to and its send day, or that it was
+    sent and when (`giftCard.sentAt`, read from the card), never its
+    code. For an order of cards alone the problem form does not ask
+    "which items".
 
 ## Names the code uses
 
@@ -749,7 +1015,11 @@ the build, then review by qa and security.
 | Customer words | `assets/scripts/order/lib/balance-words.mjs`: `useCreditLabel`, `creditHead`, `balanceNote`, `deletionCredit` |
 | Gift card money on fees | `totals.giftCardFee`, only when above zero |
 | Store credit on fees | `totals.creditFee`, only when above zero (added 2026-12-15) |
-| A card in the cart | a line `{ giftCard: { amount, by, to, email, message, on } }`, `fulfilment.method: "email"` for an order of emailed cards only |
+| A card in the cart | a line `{ giftCard: { amount, by, to, email, message, on } }`, with `anonymous: true` beside them for a card sent anonymously, which changes only who it is from; amount in dollars as posted, cents as stored; `fulfilment.method: "email"` for an order of emailed cards only |
+| A card line as stored | `{ giftCard, card, name: "Gift card No. <number>", label, qty: 1, unitPrice, lineTotal }`; `line.card` is the number; the order's `totals.subtotal` is products only and `totals.giftCards` the cards, in cents (2026-12-15) |
+| A change refused for its cards | 422, `errors.giftCard`: "Gift cards on an order can't be changed. Call or email us for help with one." The change sends the card lines back as stored |
+| The giver | `giverOf(card)` in `lib/giftcard-mail.mjs`: the buyer's full name, or "an anonymous gifter" (`ANONYMOUS`) |
+| Cart cards | `netlify/functions/lib/giftcard-cart.mjs`: `numberCards`, `issueOrderCards`, `sendOrderCards`, `sendDueCards(stores, { now, mail })` (also exported from `giftcards.mjs`), `closeWhenSent`, `cardsKept(stores, order, { voiding, voidCard, now, by, dry })` -> `{ kept, held }`, `centsIn`; log events `giftcard.issue`, `giftcard.sent`, `giftcard.code`, `giftcard.refund_kept`, `order.fulfilled` |
 | Grant email | `creditGranted`, sent by `tellGrants` in `lib/credit-notice.mjs`, entry marked `toldAt` |
 | Farm grant | `from: { kind: "farm", reason }`, log event `credit.grant` |
 | Cards | `netlify/functions/lib/giftcards.mjs`: `issueCard`, `getCard`, `cardBalance`, `findByCode`, `redeemCard`, `finishClaims`, `spendCard`, `claimCard`, `voidCard`, `reissueCode`, `reportCards`, `scrubCards`, `printCards(stores, { count, now })` -> `{ cards, codes }`, `activateCard(stores, number, { amount, paid, now })` |
@@ -759,7 +1029,12 @@ the build, then review by qa and security.
 | CLI | `bin/giftcards.mjs`, log events `giftcard.issue`, `.redeem`, `.claim`, `.resend`, `.void`, `.activate`, `.print`; a customer's own add logs `giftcard.add`; a claim let go logs `giftcard.released`, a deletion's cards `giftcard.reissue` |
 | Emails | `giftCard`, `giftCardAdded`, `giftCardReissued` (A3), `giftCardBalance` (A4), `giftCardKept` (A4 dropped). The sale rides on the order's own confirmation and farm notice |
 | Caps | `data/gift-cards.json`: `min`, `max`, `presets`, `accountMax`, in dollars |
-| Page hooks | `[data-use-credit]`, `[data-cart-credit]`, `[data-credit-balance]`, `[data-gift-card-balance]` (a card's own balance, on the redeem page), `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]`, `#delete-credit` (2026-12-15: `[data-use-gift-card]` and `[data-cart-gift-card]` went with the second box and row) |
+| Page hooks | `[data-use-credit]`, `[data-cart-credit]`, `[data-credit-balance]`, `[data-gift-card-balance]` (a card's own balance, on the redeem page), `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]`, `#delete-credit` (2026-12-15: `[data-use-gift-card]` and `[data-cart-gift-card]` went with the second box and row). The cart's cards (2026-12-15): `[data-buy-gift-card]`, `[data-gift-dialog]`, `[data-gift-amount]`, `[data-gift-preset]`, `[data-gift-by]`, `[data-gift-anonymous]`, `[data-gift-to]`, `[data-gift-email]`, `[data-gift-message]`, `[data-gift-on]`, `[data-gift-save]`, `[data-gift-error]`, `[data-cart-gift-line]`, `[data-gift-edit]`, `[data-gift-remove]` (each with an `aria-label` naming the card), `[data-gift-stale]`, `[data-no-pickup]`, `[data-total-row="gift-cards"]`, `[data-total-row="subtotal"]`, `#err-gift-card` (`data-error-for="giftCard"`), `#gift-error` |
+| Plain words | `assets/scripts/order/lib/gift-plain.mjs`: `plainText`, `plainMessage`, `linked`, `multiline`, `farmNamed`, `mixedName`, `recipientError`, `giverError`, `MESSAGE_LINKED`, `MESSAGE_BROKEN`; `readGiftLine` answers `{ error, field }`; the card email's `typed` and `unmarked` in `lib/giftcard-mail.mjs`; the farm notice's `typedFlat` in `lib/templates.mjs` (2026-12-15) |
+| Cards to one inbox | `netlify/functions/lib/giftcard-limit.mjs`: `inboxOf`, `sentKey`, `takeSend(stores, email, { card, now })` -> `{ sent, first }`, `forgetSent` (the jobs' `giftcardCounts` step), `PER_ADDRESS` (5), record `giftcard-sent/<hash of the inbox>` `{ sends: [{ card, at }], heldOn }`; `lib/giftcard-held.mjs` `mayEmail`, `heldCards`, `alertHeld` (the jobs' `giftcardsHeld` step), records `giftcard-held/<number>` `{ at }` and `giftcard-alerted/held` `{ at }`; `countOrderCards` and `heldOf` in `lib/giftcard-cart.mjs`; a held card's `held: { at }`; `bin/nff giftcards list --held`; `sendHeld` in `lib/giftcard-cart.mjs` and `bin/nff giftcards send <number>`; log events `giftcard.sent_count`, `giftcard.count_full`, `giftcard.held`, `giftcard.send`, `giftcard.sent_forgotten`, `giftcard.held_alerted`, `giftcard.held_cleared`; alert `giftcard.held` (2026-12-15) |
+| Refund previews | `admin.refundPreview(stores, id, { amount })` -> `{ cents, left, kept, held }`; `refundOrder` and `cancelOrder` answer an order holding cards with `kept: [{ card, cents }]` beside it (2026-12-15) |
+| Refunds made in Square or PayPal | `netlify/functions/lib/giftcard-refunded.mjs`: `cardsRefunded` -> `{ voided: [{ card, cents, short, to }], owed }`, `noteVoided`, from both webhooks; email `farmCardsVoided`; alerts `giftcard.refund_used`, `giftcard.notice_failed`; `missedDelivery` and `movedDelivery` take `cents`, the preview's (2026-12-15) |
+| The farm's line | `NEVER_ACTIVATED` in `lib/giftcard-mail.mjs`: "North Foster Farm gift cards never need activating and never expire." Draft |
 | Test seeding | `giftCardGrant { email, amount, card }`, `giftCardIssue { amount }`, `giftCardDelete { number }` |
 
 The card's own record is what makes a grant happen once: the ledger

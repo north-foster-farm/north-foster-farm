@@ -5,8 +5,11 @@
 // eight to a page, to print and cut along the lines.
 
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
+import { company } from "./company.mjs";
 import { cardBalance, shownCode } from "./giftcard-records.mjs";
-import { NO_EXPIRY, redeemUrl } from "./giftcard-mail.mjs";
+import {
+  NO_EXPIRY, giverOf, redeemUrl, shortSite,
+} from "./giftcard-mail.mjs";
 import { LETTER, pdf, wrap } from "./pdf.mjs";
 import { qrArt } from "./qr.mjs";
 import { wordmark } from "./slip-assets.mjs";
@@ -24,14 +27,6 @@ const ROWS = 4;
 const PAD = 14;
 const QR = 64;
 
-const shortSite = (site) => {
-  try {
-    return new URL(site).host;
-  } catch {
-    return "northfosterfarm.com";
-  }
-};
-
 // Each line of `text` wrapped to `width`, from `top`, `gap` apart.
 // -> the top after it.
 const lines = (doc, text, { x, top, width, gap, size, rows, ...face }) => {
@@ -45,6 +40,24 @@ const lines = (doc, text, { x, top, width, gap, size, rows, ...face }) => {
   return at;
 };
 
+// What a sold card with no message says in its place, and who it is
+// from when anyone is named. Draft.
+const received = (card) => {
+  const giver = giverOf(card);
+
+  return `You've received a ${company.name} gift card${
+    giver ? ` from ${giver}` : ""}.`;
+};
+
+// A sold card's message, an anonymous one's under its giver, or the
+// words in place of none.
+const messageOf = (card) => {
+  if (!card.message) return received(card);
+
+  return card.anonymous ? `From ${giverOf(card)}: ${card.message}`
+    : card.message;
+};
+
 // What a card says of its value and who it is for: a sold card's own,
 // a blank card's lines to write on.
 const faceOf = (card) => ({
@@ -53,7 +66,7 @@ const faceOf = (card) => ({
   name: card.status === "blank" ? "For: ____________________"
     : (card.recipient && card.recipient.name
       ? `For: ${card.recipient.name}` : ""),
-  message: card.status === "blank" ? "" : card.message || "",
+  message: card.status === "blank" ? "" : messageOf(card),
 });
 
 // One card, its top left at (x, top), `k` times the sheet's size.

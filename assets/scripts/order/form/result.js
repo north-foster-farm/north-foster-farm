@@ -11,6 +11,7 @@ import {
   contactHrefs, dateTime, failureBeacon, isRound, paidWith, pickupAddress,
   summaryText,
 } from "./placed.mjs";
+import { cardWhere } from "../lib/gift-lines.mjs";
 import { dollars } from "../lib/totals.mjs";
 
 const panel = (id) => document.getElementById(id).content.cloneNode(true);
@@ -81,6 +82,24 @@ const fillAccount = (node, signedIn, payment) => {
   }
 };
 
+// Each gift card the order bought, as its confirmation lists it: a
+// card held by its inbox's count goes after the farm's check
+// (criterion 32).
+const fillCards = (node, view, data) => {
+  const block = qs(node, "[data-out='cardsBlock']");
+  const cards = (data.lines || []).filter((l) => l.giftCard);
+
+  if (!block || !cards.length) return;
+  for (const l of cards) {
+    const li = document.createElement("li");
+
+    li.textContent = `${l.name}, ${dollars(l.giftCard.amount)}, ${
+      cardWhere(l.giftCard, view.day, !!l.held)}`;
+    qs(block, "[data-out='cards']").appendChild(li);
+  }
+  block.hidden = false;
+};
+
 const fillPlaced = (node, view, data, fill) => {
   fill("name", data.customer.firstName || data.customer.name);
   fill("email", data.customer.email);
@@ -91,6 +110,7 @@ const fillPlaced = (node, view, data, fill) => {
   fill("dateTime", dateTime(data.fulfilment, view.ctx));
   fillAddress(node, view, data.fulfilment, fill);
   fillAccount(node, view.signedIn, data.payment);
+  fillCards(node, view, data);
 };
 
 // The order is placed. Dropped silently by the server (no `data`):

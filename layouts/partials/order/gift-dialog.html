@@ -1,0 +1,64 @@
+{{/* The gift card dialog (#1029, step 4), outside the order form so
+     its fields are not the order's: order/form/gift-cards.js reads
+     them and adds the card to the cart. The words are drafts. */}}
+{{ $caps := index hugo.Data "gift-cards" }}
+{{/* Drawn as the lapsed-time dialog, its panel padded the same. */}}
+<dialog class="order-lapsed" aria-labelledby="order-gift-dialog-h" data-gift-dialog>
+  <div class="order-lapsed-panel">
+  <h2 class="h4" id="order-gift-dialog-h">Buy a gift card</h2>
+  <fieldset class="mb-3">
+    <legend class="form-label fs-6">Amount</legend>
+    <div class="d-flex flex-wrap gap-2 mb-2">
+      {{ range $caps.presets }}
+        <button type="button" class="btn btn-sm btn-outline-primary" value="{{ . }}" data-gift-preset>${{ . }}</button>
+      {{ end }}
+    </div>
+    <label class="form-label" for="gift-amount">Or type an amount, ${{ $caps.min }} to ${{ $caps.max }}</label>
+    <div class="input-group">
+      <span class="input-group-text">$</span>
+      <input class="form-control" type="text" id="gift-amount" inputmode="numeric" autocomplete="off" data-gift-amount>
+    </div>
+  </fieldset>
+  <div class="form-check mb-3">
+    <input class="form-check-input" type="checkbox" id="gift-anonymous" data-gift-anonymous>
+    <label class="form-check-label" for="gift-anonymous">Send it anonymously</label>
+    <div class="form-text">We leave your name off the card.</div>
+  </div>
+  <fieldset class="mb-3">
+    <legend class="form-label fs-6">How it goes</legend>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="gift-by" id="gift-by-email" value="email" checked data-gift-by>
+      <label class="form-check-label" for="gift-by-email">Email it</label>
+    </div>
+    <div class="form-check">
+      <input class="form-check-input" type="radio" name="gift-by" id="gift-by-print" value="print" data-gift-by>
+      <label class="form-check-label" for="gift-by-print">Print it and pack it with my order</label>
+    </div>
+  </fieldset>
+  <div class="mb-3">
+    <label class="form-label" for="gift-to">Who it's for</label>
+    <input class="form-control" type="text" id="gift-to" autocomplete="off" maxlength="80" data-gift-to>
+  </div>
+  <div data-gift-email-only>
+    <div class="mb-3">
+      <label class="form-label" for="gift-email">Their email address</label>
+      <input class="form-control" type="email" id="gift-email" autocomplete="off" data-gift-email>
+    </div>
+    <div class="mb-3">
+      <label class="form-label" for="gift-on">Send day</label>
+      <input class="form-control" type="date" id="gift-on" data-gift-on>
+      <div class="form-text">We email the card on this day.</div>
+    </div>
+  </div>
+  <div class="mb-3">
+    <label class="form-label" for="gift-message">Message (optional)</label>
+    <textarea class="form-control" id="gift-message" rows="3" data-gift-message></textarea>
+    <div class="form-text">Up to 300 characters.</div>
+  </div>
+  <p class="text-danger" id="gift-error" role="alert" data-gift-error hidden></p>
+  <div class="d-flex gap-2 justify-content-end">
+    <button type="button" class="btn btn-outline-secondary" data-gift-cancel>Cancel</button>
+    <button type="button" class="btn btn-primary" data-gift-save>Add to cart</button>
+  </div>
+  </div>
+</dialog>

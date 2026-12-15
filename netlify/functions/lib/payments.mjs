@@ -14,7 +14,11 @@ import { mailLinks, orderUrlFor } from "./site.mjs";
 import { clientConfig as paypalConfig } from "./paypal.mjs";
 import { clientConfig as squareConfig, dashboardUrl } from "./square.mjs";
 import { deployContext } from "./store.mjs";
+import { heldOf } from "./giftcard-cart.mjs";
 import { farmOrderPlaced, orderConfirmed } from "./templates.mjs";
+import {
+  printedFor, receiptsFor, withAttachments,
+} from "./giftcard-order-mail.mjs";
 
 // A deploy preview, or `dev`, with no processor set up: payments are
 // switched off there (docs/secrets.md, "Previews"). The API and the
@@ -149,10 +153,27 @@ export const confirmOrder = async (stores, order, {
     .some((o) => o.id !== order.id && (o.status === "paid"
       || o.status === "fulfilled" || paymentsOf(o).length > 0));
 
-  return sendForOrder(stores, order, key, orderConfirmed(order, {
+  // A receipt for each gift card the order bought (#1029, step 4).
+  const message = withAttachments(orderConfirmed(await withHeld(stores,
+    order), {
     orderUrl: orderUrlFor(env, order.id), links: mailLinks(env),
     firstOrder: !done && !paidBefore,
-  }), { mail, env, now });
+  }), await receiptsFor(stores, order));
+
+  return sendForOrder(stores, order, key, message, { mail, env, now });
+};
+
+// The order as its emails read it: each card line held by its inbox's
+// count marked `held` (lib/giftcard-held.mjs). Nothing of it is
+// stored.
+const withHeld = async (stores, order) => {
+  const held = await heldOf(stores, order);
+
+  return held.size ? {
+    ...order,
+    lines: order.lines.map((l) => (held.has(l.card) ? { ...l, held: true }
+      : l)),
+  } : order;
 };
 
 // The emails a freshly paid order sends, each once however many times
@@ -174,9 +195,38 @@ export const announcePaid = async (stores, id, {
 
   order = await confirmOrder(stores, order, { mail, env, now });
 
-  return notifyFarm(stores, order, "farmOrderPlaced", farmOrderPlaced(order, {
+  const notice = farmOrderPlaced(await withHeld(stores, order), {
     squareUrl: dashboardUrl(order.square, env), links: mailLinks(env),
-  }), { mail, env, now });
+  });
+  // Each printed gift card's PDF (#1029, step 4), its code made only
+  // for a notice that is going out.
+  const owed = farmEmails(env).length > 0
+    && !(order.emails && order.emails.farmOrderPlaced);
+  const printed = owed ? await printedFor(stores, order, { env, now }) : [];
+  const told = await notifyFarm(stores, order, "farmOrderPlaced",
+    withAttachments(notice, printed, { credential: true }),
+    { mail, env, now });
+
+  if (printed.length && !(told.emails && told.emails.farmOrderPlaced)) {
+    await alertUnprinted(stores, told, { env, mail, now });
+  }
+
+  return told;
+};
+
+// A farm notice that failed with printed cards' PDFs in it: the farm
+// can't pack cards it never got, so it is told which, and the command
+// that sends each one again.
+const alertUnprinted = (stores, order, { env, mail, now }) => {
+  const [farm] = farmEmails(env);
+  const cards = order.lines.filter((l) => l.giftCard
+    && l.giftCard.by === "print").map((l) => l.card);
+
+  return alert(stores, "giftcard.notice_failed", {
+    id: order.id, cards: cards.join(", "),
+    command: cards.map((n) => `bin/nff giftcards resend ${n} --to ${farm}`)
+      .join(" and "),
+  }, { env, mail, now, mute: `giftcard.notice_failed/${order.id}` });
 };
 
 // A refund, added to the order's list: who did it, how much, which

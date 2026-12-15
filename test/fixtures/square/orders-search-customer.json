@@ -33,11 +33,11 @@
   "response": {
     "orders": [
       {
-        "id": "ORDER_ID_27",
+        "id": "ORDER_ID_29",
         "location_id": "LOCATION_ID_1",
         "line_items": [
           {
-            "uid": "LINE_ITEM_UID_19",
+            "uid": "LINE_ITEM_UID_23",
             "catalog_object_id": "CATALOG_OBJECT_ID_1",
             "catalog_version": 1793550941228,
             "quantity": "2",
@@ -69,8 +69,8 @@
             },
             "applied_discounts": [
               {
-                "uid": "APPLIED_DISCOUNT_UID_45",
-                "discount_uid": "APPLIED_DISCOUNT_UID_46",
+                "uid": "APPLIED_DISCOUNT_UID_49",
+                "discount_uid": "APPLIED_DISCOUNT_UID_50",
                 "applied_money": {
                   "amount": 500,
                   "currency": "USD"
@@ -90,7 +90,7 @@
         ],
         "discounts": [
           {
-            "uid": "APPLIED_DISCOUNT_UID_46",
+            "uid": "APPLIED_DISCOUNT_UID_50",
             "name": "Discount",
             "amount_money": {
               "amount": 500,
@@ -106,7 +106,7 @@
         ],
         "fulfillments": [
           {
-            "uid": "FULFILLMENT_UID_18",
+            "uid": "FULFILLMENT_UID_19",
             "type": "PICKUP",
             "state": "CANCELED",
             "pickup_details": {
@@ -118,7 +118,7 @@
                 "email_address": "customer@example.com",
                 "phone_number": "+15555550100"
               },
-              "canceled_at": "2026-12-15T20:46:09.839Z"
+              "canceled_at": "2026-12-15T21:55:20.856Z"
             }
           }
         ],
@@ -126,8 +126,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:46:07.991Z",
-        "updated_at": "2026-12-15T20:46:10.901Z",
+        "created_at": "2026-12-15T21:55:19.329Z",
+        "updated_at": "2026-12-15T21:55:21.605Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -147,7 +147,7 @@
           "amount": 1500,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:46:10.901Z",
+        "closed_at": "2026-12-15T21:55:21.605Z",
         "total_service_charge_money": {
           "amount": 0,
           "currency": "USD"
@@ -196,7 +196,191 @@
         "location_id": "LOCATION_ID_1",
         "line_items": [
           {
-            "uid": "LINE_ITEM_UID_20",
+            "uid": "LINE_ITEM_UID_24",
+            "quantity": "2",
+            "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
+            "base_price_money": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "gross_sales_money": {
+              "amount": 6000,
+              "currency": "USD"
+            },
+            "total_tax_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_discount_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "total_money": {
+              "amount": 5500,
+              "currency": "USD"
+            },
+            "variation_total_price_money": {
+              "amount": 6000,
+              "currency": "USD"
+            },
+            "applied_discounts": [
+              {
+                "uid": "APPLIED_DISCOUNT_UID_51",
+                "discount_uid": "APPLIED_DISCOUNT_UID_52",
+                "applied_money": {
+                  "amount": 500,
+                  "currency": "USD"
+                }
+              }
+            ],
+            "item_type": "ITEM",
+            "total_service_charge_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_card_surcharge_money": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "discounts": [
+          {
+            "uid": "APPLIED_DISCOUNT_UID_52",
+            "name": "Discount",
+            "amount_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "applied_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "type": "FIXED_AMOUNT",
+            "scope": "ORDER"
+          }
+        ],
+        "fulfillments": [
+          {
+            "uid": "FULFILLMENT_UID_20",
+            "type": "PICKUP",
+            "state": "PROPOSED",
+            "pickup_details": {
+              "pickup_at": "2026-12-22T14:00:00.000Z",
+              "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
+              "placed_at": "2026-12-15T21:55:14.517Z",
+              "schedule_type": "SCHEDULED",
+              "recipient": {
+                "display_name": "Display Name",
+                "email_address": "customer@example.com",
+                "phone_number": "+15555550100"
+              }
+            }
+          }
+        ],
+        "metadata": {
+          "order_flow": "order-page",
+          "site_version": "1.0.0"
+        },
+        "created_at": "2026-12-15T21:55:13.368Z",
+        "updated_at": "2026-12-15T21:55:19.917Z",
+        "state": "OPEN",
+        "version": 11,
+        "reference_id": "NFF-2610-FIXT",
+        "total_tax_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_discount_money": {
+          "amount": 500,
+          "currency": "USD"
+        },
+        "total_tip_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_money": {
+          "amount": 5500,
+          "currency": "USD"
+        },
+        "tenders": [
+          {
+            "id": "PAYMENT_ID_18",
+            "location_id": "LOCATION_ID_1",
+            "transaction_id": "SOURCE_ORDER_ID_1",
+            "created_at": "2026-12-15T21:55:14.256Z",
+            "note": "North Foster Farm order NFF-2610-FIXT",
+            "amount_money": {
+              "amount": 5500,
+              "currency": "USD"
+            },
+            "type": "CARD",
+            "card_details": {
+              "status": "CAPTURED",
+              "card": {
+                "card_brand": "VISA",
+                "last_4": "5858",
+                "exp_month": 12,
+                "exp_year": 2028,
+                "fingerprint": "FINGERPRINT_1",
+                "card_type": "CREDIT",
+                "prepaid_type": "NOT_PREPAID",
+                "bin": "453275"
+              },
+              "entry_method": "KEYED"
+            },
+            "payment_id": "PAYMENT_ID_18"
+          }
+        ],
+        "total_service_charge_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "net_amounts": {
+          "total_money": {
+            "amount": 5500,
+            "currency": "USD"
+          },
+          "tax_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "discount_money": {
+            "amount": 500,
+            "currency": "USD"
+          },
+          "tip_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "service_charge_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "card_surcharge_money": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "source": {
+          "name": "northfosterfarm.com v1.0"
+        },
+        "customer_id": "CUSTOMER_ID_1",
+        "net_amount_due_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_card_surcharge_money": {
+          "amount": 0,
+          "currency": "USD"
+        }
+      },
+      {
+        "id": "ORDER_ID_24",
+        "location_id": "LOCATION_ID_1",
+        "line_items": [
+          {
+            "uid": "LINE_ITEM_UID_22",
             "quantity": "2",
             "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
             "base_price_money": {
@@ -262,13 +446,13 @@
         ],
         "fulfillments": [
           {
-            "uid": "FULFILLMENT_UID_19",
+            "uid": "FULFILLMENT_UID_18",
             "type": "PICKUP",
             "state": "PROPOSED",
             "pickup_details": {
               "pickup_at": "2026-12-22T14:00:00.000Z",
               "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "placed_at": "2026-12-15T20:46:03.247Z",
+              "placed_at": "2026-12-15T21:55:10.289Z",
               "schedule_type": "SCHEDULED",
               "recipient": {
                 "display_name": "Display Name",
@@ -282,8 +466,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:46:01.663Z",
-        "updated_at": "2026-12-15T20:46:09.007Z",
+        "created_at": "2026-12-15T21:55:07.688Z",
+        "updated_at": "2026-12-15T21:55:16.056Z",
         "state": "OPEN",
         "version": 11,
         "reference_id": "NFF-2610-FIXT",
@@ -305,10 +489,10 @@
         },
         "tenders": [
           {
-            "id": "PAYMENT_ID_16",
+            "id": "PAYMENT_ID_17",
             "location_id": "LOCATION_ID_1",
-            "transaction_id": "SOURCE_ORDER_ID_1",
-            "created_at": "2026-12-15T20:46:02.949Z",
+            "transaction_id": "ORDER_ID_24",
+            "created_at": "2026-12-15T21:55:10.016Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5500,
@@ -329,7 +513,7 @@
               },
               "entry_method": "KEYED"
             },
-            "payment_id": "PAYMENT_ID_16"
+            "payment_id": "PAYMENT_ID_17"
           }
         ],
         "total_service_charge_money": {
@@ -376,11 +560,167 @@
         }
       },
       {
+        "id": "ORDER_ID_23",
+        "location_id": "LOCATION_ID_1",
+        "line_items": [
+          {
+            "uid": "LINE_ITEM_UID_21",
+            "quantity": "2",
+            "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
+            "base_price_money": {
+              "amount": 3000,
+              "currency": "USD"
+            },
+            "gross_sales_money": {
+              "amount": 6000,
+              "currency": "USD"
+            },
+            "total_tax_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_discount_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "total_money": {
+              "amount": 5500,
+              "currency": "USD"
+            },
+            "variation_total_price_money": {
+              "amount": 6000,
+              "currency": "USD"
+            },
+            "applied_discounts": [
+              {
+                "uid": "APPLIED_DISCOUNT_UID_45",
+                "discount_uid": "APPLIED_DISCOUNT_UID_46",
+                "applied_money": {
+                  "amount": 500,
+                  "currency": "USD"
+                }
+              }
+            ],
+            "item_type": "ITEM",
+            "total_service_charge_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_card_surcharge_money": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "discounts": [
+          {
+            "uid": "APPLIED_DISCOUNT_UID_46",
+            "name": "Discount",
+            "amount_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "applied_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "type": "FIXED_AMOUNT",
+            "scope": "ORDER"
+          }
+        ],
+        "fulfillments": [
+          {
+            "uid": "FULFILLMENT_UID_17",
+            "type": "PICKUP",
+            "state": "CANCELED",
+            "pickup_details": {
+              "pickup_at": "2026-12-22T14:00:00.000Z",
+              "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
+              "schedule_type": "SCHEDULED",
+              "recipient": {
+                "display_name": "Display Name",
+                "email_address": "customer@example.com",
+                "phone_number": "+15555550100"
+              },
+              "canceled_at": "2026-12-15T21:54:49.399Z"
+            }
+          }
+        ],
+        "metadata": {
+          "order_flow": "order-page",
+          "site_version": "1.0.0"
+        },
+        "created_at": "2026-12-15T21:54:45.464Z",
+        "updated_at": "2026-12-15T21:55:03.369Z",
+        "state": "CANCELED",
+        "version": 3,
+        "reference_id": "NFF-2610-FIXT",
+        "total_tax_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_discount_money": {
+          "amount": 500,
+          "currency": "USD"
+        },
+        "total_tip_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_money": {
+          "amount": 5500,
+          "currency": "USD"
+        },
+        "closed_at": "2026-12-15T21:55:03.369Z",
+        "total_service_charge_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "net_amounts": {
+          "total_money": {
+            "amount": 5500,
+            "currency": "USD"
+          },
+          "tax_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "discount_money": {
+            "amount": 500,
+            "currency": "USD"
+          },
+          "tip_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "service_charge_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "card_surcharge_money": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "source": {
+          "name": "northfosterfarm.com v1.0"
+        },
+        "customer_id": "CUSTOMER_ID_1",
+        "net_amount_due_money": {
+          "amount": 5500,
+          "currency": "USD"
+        },
+        "total_card_surcharge_money": {
+          "amount": 0,
+          "currency": "USD"
+        }
+      },
+      {
         "id": "ORDER_ID_22",
         "location_id": "LOCATION_ID_1",
         "line_items": [
           {
-            "uid": "LINE_ITEM_UID_18",
+            "uid": "LINE_ITEM_UID_20",
             "quantity": "2",
             "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
             "base_price_money": {
@@ -446,190 +786,6 @@
         ],
         "fulfillments": [
           {
-            "uid": "FULFILLMENT_UID_17",
-            "type": "PICKUP",
-            "state": "PROPOSED",
-            "pickup_details": {
-              "pickup_at": "2026-12-22T14:00:00.000Z",
-              "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "placed_at": "2026-12-15T20:45:57.844Z",
-              "schedule_type": "SCHEDULED",
-              "recipient": {
-                "display_name": "Display Name",
-                "email_address": "customer@example.com",
-                "phone_number": "+15555550100"
-              }
-            }
-          }
-        ],
-        "metadata": {
-          "order_flow": "order-page",
-          "site_version": "1.0.0"
-        },
-        "created_at": "2026-12-15T20:45:20.872Z",
-        "updated_at": "2026-12-15T20:46:03.166Z",
-        "state": "OPEN",
-        "version": 11,
-        "reference_id": "NFF-2610-FIXT",
-        "total_tax_money": {
-          "amount": 0,
-          "currency": "USD"
-        },
-        "total_discount_money": {
-          "amount": 500,
-          "currency": "USD"
-        },
-        "total_tip_money": {
-          "amount": 0,
-          "currency": "USD"
-        },
-        "total_money": {
-          "amount": 5500,
-          "currency": "USD"
-        },
-        "tenders": [
-          {
-            "id": "PAYMENT_ID_15",
-            "location_id": "LOCATION_ID_1",
-            "transaction_id": "ORDER_ID_22",
-            "created_at": "2026-12-15T20:45:57.575Z",
-            "note": "North Foster Farm order NFF-2610-FIXT",
-            "amount_money": {
-              "amount": 5500,
-              "currency": "USD"
-            },
-            "type": "CARD",
-            "card_details": {
-              "status": "CAPTURED",
-              "card": {
-                "card_brand": "VISA",
-                "last_4": "5858",
-                "exp_month": 12,
-                "exp_year": 2028,
-                "fingerprint": "FINGERPRINT_1",
-                "card_type": "CREDIT",
-                "prepaid_type": "NOT_PREPAID",
-                "bin": "453275"
-              },
-              "entry_method": "KEYED"
-            },
-            "payment_id": "PAYMENT_ID_15"
-          }
-        ],
-        "total_service_charge_money": {
-          "amount": 0,
-          "currency": "USD"
-        },
-        "net_amounts": {
-          "total_money": {
-            "amount": 5500,
-            "currency": "USD"
-          },
-          "tax_money": {
-            "amount": 0,
-            "currency": "USD"
-          },
-          "discount_money": {
-            "amount": 500,
-            "currency": "USD"
-          },
-          "tip_money": {
-            "amount": 0,
-            "currency": "USD"
-          },
-          "service_charge_money": {
-            "amount": 0,
-            "currency": "USD"
-          },
-          "card_surcharge_money": {
-            "amount": 0,
-            "currency": "USD"
-          }
-        },
-        "source": {
-          "name": "northfosterfarm.com v1.0"
-        },
-        "customer_id": "CUSTOMER_ID_1",
-        "net_amount_due_money": {
-          "amount": 0,
-          "currency": "USD"
-        },
-        "total_card_surcharge_money": {
-          "amount": 0,
-          "currency": "USD"
-        }
-      },
-      {
-        "id": "ORDER_ID_21",
-        "location_id": "LOCATION_ID_1",
-        "line_items": [
-          {
-            "uid": "LINE_ITEM_UID_17",
-            "quantity": "2",
-            "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
-            "base_price_money": {
-              "amount": 3000,
-              "currency": "USD"
-            },
-            "gross_sales_money": {
-              "amount": 6000,
-              "currency": "USD"
-            },
-            "total_tax_money": {
-              "amount": 0,
-              "currency": "USD"
-            },
-            "total_discount_money": {
-              "amount": 500,
-              "currency": "USD"
-            },
-            "total_money": {
-              "amount": 5500,
-              "currency": "USD"
-            },
-            "variation_total_price_money": {
-              "amount": 6000,
-              "currency": "USD"
-            },
-            "applied_discounts": [
-              {
-                "uid": "APPLIED_DISCOUNT_UID_41",
-                "discount_uid": "APPLIED_DISCOUNT_UID_42",
-                "applied_money": {
-                  "amount": 500,
-                  "currency": "USD"
-                }
-              }
-            ],
-            "item_type": "ITEM",
-            "total_service_charge_money": {
-              "amount": 0,
-              "currency": "USD"
-            },
-            "total_card_surcharge_money": {
-              "amount": 0,
-              "currency": "USD"
-            }
-          }
-        ],
-        "discounts": [
-          {
-            "uid": "APPLIED_DISCOUNT_UID_42",
-            "name": "Discount",
-            "amount_money": {
-              "amount": 500,
-              "currency": "USD"
-            },
-            "applied_money": {
-              "amount": 500,
-              "currency": "USD"
-            },
-            "type": "FIXED_AMOUNT",
-            "scope": "ORDER"
-          }
-        ],
-        "fulfillments": [
-          {
             "uid": "FULFILLMENT_UID_16",
             "type": "PICKUP",
             "state": "CANCELED",
@@ -642,7 +798,7 @@
                 "email_address": "customer@example.com",
                 "phone_number": "+15555550100"
               },
-              "canceled_at": "2026-12-15T20:45:18.014Z"
+              "canceled_at": "2026-12-15T21:54:40.429Z"
             }
           }
         ],
@@ -650,8 +806,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:45:16.865Z",
-        "updated_at": "2026-12-15T20:45:19.066Z",
+        "created_at": "2026-12-15T21:54:37.087Z",
+        "updated_at": "2026-12-15T21:54:42.786Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -671,7 +827,7 @@
           "amount": 5500,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:45:19.066Z",
+        "closed_at": "2026-12-15T21:54:42.786Z",
         "total_service_charge_money": {
           "amount": 0,
           "currency": "USD"
@@ -708,6 +864,187 @@
         "customer_id": "CUSTOMER_ID_1",
         "net_amount_due_money": {
           "amount": 5500,
+          "currency": "USD"
+        },
+        "total_card_surcharge_money": {
+          "amount": 0,
+          "currency": "USD"
+        }
+      },
+      {
+        "id": "ORDER_ID_21",
+        "location_id": "LOCATION_ID_1",
+        "line_items": [
+          {
+            "uid": "LINE_ITEM_UID_18",
+            "quantity": "1",
+            "name": "Gift card No. 2026-902",
+            "base_price_money": {
+              "amount": 5000,
+              "currency": "USD"
+            },
+            "note": "Sold in Rhode Island. No expiration.",
+            "gross_sales_money": {
+              "amount": 5000,
+              "currency": "USD"
+            },
+            "total_tax_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_discount_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_money": {
+              "amount": 5000,
+              "currency": "USD"
+            },
+            "variation_total_price_money": {
+              "amount": 5000,
+              "currency": "USD"
+            },
+            "item_type": "ITEM",
+            "total_service_charge_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_card_surcharge_money": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          },
+          {
+            "uid": "LINE_ITEM_UID_19",
+            "quantity": "1",
+            "name": "Gift card No. 2026-903",
+            "base_price_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "note": "Sold in Rhode Island. No expiration.",
+            "gross_sales_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "total_tax_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_discount_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "variation_total_price_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "item_type": "ITEM",
+            "total_service_charge_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_card_surcharge_money": {
+              "amount": 0,
+              "currency": "USD"
+            }
+          }
+        ],
+        "metadata": {
+          "order_flow": "order-page",
+          "site_version": "1.0.0"
+        },
+        "created_at": "2026-12-15T21:54:15.087Z",
+        "updated_at": "2026-12-15T21:54:22.471Z",
+        "state": "COMPLETED",
+        "version": 3,
+        "reference_id": "NFF-2610-FIXT",
+        "total_tax_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_discount_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_tip_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "total_money": {
+          "amount": 7500,
+          "currency": "USD"
+        },
+        "closed_at": "2026-12-15T21:54:22.488Z",
+        "tenders": [
+          {
+            "id": "PAYMENT_ID_16",
+            "location_id": "LOCATION_ID_1",
+            "transaction_id": "ORDER_ID_21",
+            "created_at": "2026-12-15T21:54:22.226Z",
+            "note": "North Foster Farm order NFF-2610-FIXT",
+            "amount_money": {
+              "amount": 7500,
+              "currency": "USD"
+            },
+            "type": "CARD",
+            "card_details": {
+              "status": "CAPTURED",
+              "card": {
+                "card_brand": "VISA",
+                "last_4": "5858",
+                "exp_month": 12,
+                "exp_year": 2028,
+                "fingerprint": "FINGERPRINT_1",
+                "card_type": "CREDIT",
+                "prepaid_type": "NOT_PREPAID",
+                "bin": "453275"
+              },
+              "entry_method": "KEYED"
+            },
+            "payment_id": "PAYMENT_ID_16"
+          }
+        ],
+        "total_service_charge_money": {
+          "amount": 0,
+          "currency": "USD"
+        },
+        "net_amounts": {
+          "total_money": {
+            "amount": 7500,
+            "currency": "USD"
+          },
+          "tax_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "discount_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "tip_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "service_charge_money": {
+            "amount": 0,
+            "currency": "USD"
+          },
+          "card_surcharge_money": {
+            "amount": 0,
+            "currency": "USD"
+          }
+        },
+        "source": {
+          "name": "northfosterfarm.com v1.0"
+        },
+        "customer_id": "CUSTOMER_ID_1",
+        "net_amount_due_money": {
+          "amount": 0,
           "currency": "USD"
         },
         "total_card_surcharge_money": {
@@ -736,11 +1073,11 @@
               "currency": "USD"
             },
             "total_discount_money": {
-              "amount": 500,
+              "amount": 2500,
               "currency": "USD"
             },
             "total_money": {
-              "amount": 5500,
+              "amount": 3500,
               "currency": "USD"
             },
             "variation_total_price_money": {
@@ -749,10 +1086,18 @@
             },
             "applied_discounts": [
               {
-                "uid": "APPLIED_DISCOUNT_UID_39",
-                "discount_uid": "APPLIED_DISCOUNT_UID_40",
+                "uid": "APPLIED_DISCOUNT_UID_41",
+                "discount_uid": "APPLIED_DISCOUNT_UID_39",
                 "applied_money": {
                   "amount": 500,
+                  "currency": "USD"
+                }
+              },
+              {
+                "uid": "APPLIED_DISCOUNT_UID_42",
+                "discount_uid": "APPLIED_DISCOUNT_UID_40",
+                "applied_money": {
+                  "amount": 2000,
                   "currency": "USD"
                 }
               }
@@ -766,12 +1111,51 @@
               "amount": 0,
               "currency": "USD"
             }
+          },
+          {
+            "uid": "LINE_ITEM_UID_17",
+            "quantity": "1",
+            "name": "Gift card No. 2026-901",
+            "base_price_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "note": "Sold in Rhode Island. No expiration.",
+            "gross_sales_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "total_tax_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_discount_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "variation_total_price_money": {
+              "amount": 2500,
+              "currency": "USD"
+            },
+            "item_type": "ITEM",
+            "total_service_charge_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "total_card_surcharge_money": {
+              "amount": 0,
+              "currency": "USD"
+            }
           }
         ],
         "discounts": [
           {
-            "uid": "APPLIED_DISCOUNT_UID_40",
-            "name": "Discount",
+            "uid": "APPLIED_DISCOUNT_UID_39",
+            "name": "Bulk discount ($50+)",
             "amount_money": {
               "amount": 500,
               "currency": "USD"
@@ -781,24 +1165,46 @@
               "currency": "USD"
             },
             "type": "FIXED_AMOUNT",
-            "scope": "ORDER"
+            "scope": "LINE_ITEM"
+          },
+          {
+            "uid": "APPLIED_DISCOUNT_UID_40",
+            "name": "Store credit",
+            "amount_money": {
+              "amount": 2000,
+              "currency": "USD"
+            },
+            "applied_money": {
+              "amount": 2000,
+              "currency": "USD"
+            },
+            "type": "FIXED_AMOUNT",
+            "scope": "LINE_ITEM"
           }
         ],
         "fulfillments": [
           {
             "uid": "FULFILLMENT_UID_15",
-            "type": "PICKUP",
-            "state": "CANCELED",
-            "pickup_details": {
-              "pickup_at": "2026-12-22T14:00:00.000Z",
-              "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "schedule_type": "SCHEDULED",
+            "type": "DELIVERY",
+            "state": "PROPOSED",
+            "delivery_details": {
               "recipient": {
                 "display_name": "Display Name",
                 "email_address": "customer@example.com",
-                "phone_number": "+15555550100"
+                "phone_number": "+15555550100",
+                "address": {
+                  "address_line_1": "ADDRESS_LINE_1",
+                  "locality": "LOCALITY",
+                  "administrative_district_level_1": "ST",
+                  "postal_code": "00000",
+                  "country": "US"
+                }
               },
-              "canceled_at": "2026-12-15T20:45:15.353Z"
+              "schedule_type": "SCHEDULED",
+              "placed_at": "2026-12-15T21:54:04.366Z",
+              "deliver_at": "2026-12-22T15:00:00.000Z",
+              "note": "prefers text · cooler: yes · heard via Fixture recorder",
+              "managed_delivery": false
             }
           }
         ],
@@ -806,9 +1212,9 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:45:14.399Z",
-        "updated_at": "2026-12-15T20:45:16.140Z",
-        "state": "CANCELED",
+        "created_at": "2026-12-15T21:54:02.475Z",
+        "updated_at": "2026-12-15T21:54:04.346Z",
+        "state": "OPEN",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
         "total_tax_money": {
@@ -816,7 +1222,7 @@
           "currency": "USD"
         },
         "total_discount_money": {
-          "amount": 500,
+          "amount": 2500,
           "currency": "USD"
         },
         "total_tip_money": {
@@ -824,17 +1230,71 @@
           "currency": "USD"
         },
         "total_money": {
-          "amount": 5500,
+          "amount": 6500,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:45:16.140Z",
+        "tenders": [
+          {
+            "id": "PAYMENT_ID_15",
+            "location_id": "LOCATION_ID_1",
+            "transaction_id": "ORDER_ID_20",
+            "created_at": "2026-12-15T21:54:04.087Z",
+            "note": "North Foster Farm order NFF-2610-FIXT",
+            "amount_money": {
+              "amount": 6500,
+              "currency": "USD"
+            },
+            "type": "CARD",
+            "card_details": {
+              "status": "CAPTURED",
+              "card": {
+                "card_brand": "VISA",
+                "last_4": "5858",
+                "exp_month": 12,
+                "exp_year": 2028,
+                "fingerprint": "FINGERPRINT_1",
+                "card_type": "CREDIT",
+                "prepaid_type": "NOT_PREPAID",
+                "bin": "453275"
+              },
+              "entry_method": "KEYED"
+            },
+            "payment_id": "PAYMENT_ID_15"
+          }
+        ],
+        "service_charges": [
+          {
+            "uid": "SERVICE_CHARGE_UID_6",
+            "name": "Delivery fee",
+            "amount_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "applied_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "calculation_phase": "SUBTOTAL_PHASE",
+            "taxable": false,
+            "total_money": {
+              "amount": 500,
+              "currency": "USD"
+            },
+            "total_tax_money": {
+              "amount": 0,
+              "currency": "USD"
+            },
+            "type": "CUSTOM",
+            "treatment_type": "LINE_ITEM_TREATMENT"
+          }
+        ],
         "total_service_charge_money": {
-          "amount": 0,
+          "amount": 500,
           "currency": "USD"
         },
         "net_amounts": {
           "total_money": {
-            "amount": 5500,
+            "amount": 6500,
             "currency": "USD"
           },
           "tax_money": {
@@ -842,7 +1302,7 @@
             "currency": "USD"
           },
           "discount_money": {
-            "amount": 500,
+            "amount": 2500,
             "currency": "USD"
           },
           "tip_money": {
@@ -850,7 +1310,7 @@
             "currency": "USD"
           },
           "service_charge_money": {
-            "amount": 0,
+            "amount": 500,
             "currency": "USD"
           },
           "card_surcharge_money": {
@@ -863,7 +1323,7 @@
         },
         "customer_id": "CUSTOMER_ID_1",
         "net_amount_due_money": {
-          "amount": 5500,
+          "amount": 0,
           "currency": "USD"
         },
         "total_card_surcharge_money": {
@@ -1003,7 +1463,7 @@
                 }
               },
               "schedule_type": "SCHEDULED",
-              "placed_at": "2026-12-15T20:45:05.934Z",
+              "placed_at": "2026-12-15T21:53:52.436Z",
               "deliver_at": "2026-12-22T15:00:00.000Z",
               "note": "prefers text · cooler: yes · heard via Fixture recorder",
               "managed_delivery": false
@@ -1014,8 +1474,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:45:04.116Z",
-        "updated_at": "2026-12-15T20:45:09.467Z",
+        "created_at": "2026-12-15T21:53:50.541Z",
+        "updated_at": "2026-12-15T21:53:56.995Z",
         "state": "OPEN",
         "version": 7,
         "reference_id": "NFF-2610-FIXT",
@@ -1040,7 +1500,7 @@
             "id": "PAYMENT_ID_14",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_18",
-            "created_at": "2026-12-15T20:45:05.652Z",
+            "created_at": "2026-12-15T21:53:52.167Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 2500,
@@ -1245,7 +1705,7 @@
               "schedule_type": "SCHEDULED",
               "deliver_at": "2026-12-22T15:00:00.000Z",
               "note": "prefers text · cooler: yes · gift card paid $5 of the fees · heard via Fixture recorder",
-              "canceled_at": "2026-12-15T20:45:02.436Z",
+              "canceled_at": "2026-12-15T21:53:48.892Z",
               "managed_delivery": false
             }
           }
@@ -1254,8 +1714,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:45:00.602Z",
-        "updated_at": "2026-12-15T20:45:03.337Z",
+        "created_at": "2026-12-15T21:53:45.054Z",
+        "updated_at": "2026-12-15T21:53:49.723Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -1275,7 +1735,7 @@
           "amount": 0,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:45:03.337Z",
+        "closed_at": "2026-12-15T21:53:49.723Z",
         "total_service_charge_money": {
           "amount": 0,
           "currency": "USD"
@@ -1431,7 +1891,7 @@
               "schedule_type": "SCHEDULED",
               "deliver_at": "2026-12-22T15:00:00.000Z",
               "note": "prefers text · cooler: yes · gift card paid $3 of the fees · heard via Fixture recorder",
-              "canceled_at": "2026-12-15T20:44:58.041Z",
+              "canceled_at": "2026-12-15T21:53:42.639Z",
               "managed_delivery": false
             }
           }
@@ -1440,8 +1900,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:56.040Z",
-        "updated_at": "2026-12-15T20:44:59.459Z",
+        "created_at": "2026-12-15T21:53:41.183Z",
+        "updated_at": "2026-12-15T21:53:44.326Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -1461,7 +1921,7 @@
           "amount": 200,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:44:59.459Z",
+        "closed_at": "2026-12-15T21:53:44.326Z",
         "service_charges": [
           {
             "uid": "SERVICE_CHARGE_UID_4",
@@ -1643,7 +2103,7 @@
               "schedule_type": "SCHEDULED",
               "deliver_at": "2026-12-22T15:00:00.000Z",
               "note": "prefers text · cooler: yes · store credit paid $3 of the fees · heard via Fixture recorder",
-              "canceled_at": "2026-12-15T20:44:54.253Z",
+              "canceled_at": "2026-12-15T21:53:39.802Z",
               "managed_delivery": false
             }
           }
@@ -1652,8 +2112,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:51.961Z",
-        "updated_at": "2026-12-15T20:44:55.077Z",
+        "created_at": "2026-12-15T21:53:38.412Z",
+        "updated_at": "2026-12-15T21:53:40.459Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -1673,7 +2133,7 @@
           "amount": 200,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:44:55.077Z",
+        "closed_at": "2026-12-15T21:53:40.459Z",
         "service_charges": [
           {
             "uid": "SERVICE_CHARGE_UID_3",
@@ -1855,7 +2315,7 @@
               "schedule_type": "SCHEDULED",
               "deliver_at": "2026-12-22T15:00:00.000Z",
               "note": "prefers text · cooler: yes · store credit paid $5 of the fees · heard via Fixture recorder",
-              "canceled_at": "2026-12-15T20:44:49.209Z",
+              "canceled_at": "2026-12-15T21:53:36.957Z",
               "managed_delivery": false
             }
           }
@@ -1864,8 +2324,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:46.823Z",
-        "updated_at": "2026-12-15T20:44:50.999Z",
+        "created_at": "2026-12-15T21:53:35.059Z",
+        "updated_at": "2026-12-15T21:53:37.678Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -1885,7 +2345,7 @@
           "amount": 0,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:44:50.999Z",
+        "closed_at": "2026-12-15T21:53:37.678Z",
         "total_service_charge_money": {
           "amount": 0,
           "currency": "USD"
@@ -2019,7 +2479,7 @@
               "schedule_type": "SCHEDULED",
               "deliver_at": "2026-12-22T15:00:00.000Z",
               "note": "prefers text · cooler: yes · heard via Fixture recorder",
-              "canceled_at": "2026-12-15T20:44:44.719Z",
+              "canceled_at": "2026-12-15T21:53:33.505Z",
               "managed_delivery": false
             }
           }
@@ -2028,8 +2488,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:42.478Z",
-        "updated_at": "2026-12-15T20:44:45.675Z",
+        "created_at": "2026-12-15T21:53:31.897Z",
+        "updated_at": "2026-12-15T21:53:34.209Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -2049,7 +2509,7 @@
           "amount": 5500,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:44:45.675Z",
+        "closed_at": "2026-12-15T21:53:34.209Z",
         "service_charges": [
           {
             "uid": "SERVICE_CHARGE_UID_2",
@@ -2202,7 +2662,7 @@
                 "email_address": "customer@example.com",
                 "phone_number": "+15555550100"
               },
-              "canceled_at": "2026-12-15T20:44:38.898Z"
+              "canceled_at": "2026-12-15T21:53:30.317Z"
             }
           }
         ],
@@ -2210,8 +2670,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:34.143Z",
-        "updated_at": "2026-12-15T20:44:41.277Z",
+        "created_at": "2026-12-15T21:53:28.848Z",
+        "updated_at": "2026-12-15T21:53:31.171Z",
         "state": "CANCELED",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -2231,7 +2691,7 @@
           "amount": 5400,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:44:41.277Z",
+        "closed_at": "2026-12-15T21:53:31.171Z",
         "total_service_charge_money": {
           "amount": 0,
           "currency": "USD"
@@ -2322,8 +2782,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:27.354Z",
-        "updated_at": "2026-12-15T20:44:30.738Z",
+        "created_at": "2026-12-15T21:53:25.588Z",
+        "updated_at": "2026-12-15T21:53:27.206Z",
         "state": "COMPLETED",
         "version": 2,
         "reference_id": "NFF-2610-FIXT",
@@ -2343,7 +2803,7 @@
           "amount": 0,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:44:31.090Z",
+        "closed_at": "2026-12-15T21:53:27.532Z",
         "total_service_charge_money": {
           "amount": 0,
           "currency": "USD"
@@ -2464,7 +2924,7 @@
             "pickup_details": {
               "pickup_at": "2026-12-22T14:00:00.000Z",
               "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "placed_at": "2026-12-15T20:44:23.938Z",
+              "placed_at": "2026-12-15T21:53:24.291Z",
               "schedule_type": "SCHEDULED",
               "recipient": {
                 "display_name": "Display Name",
@@ -2478,8 +2938,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:22.001Z",
-        "updated_at": "2026-12-15T20:44:23.916Z",
+        "created_at": "2026-12-15T21:53:23.313Z",
+        "updated_at": "2026-12-15T21:53:24.267Z",
         "state": "OPEN",
         "version": 3,
         "reference_id": "NFF-2610-FIXT",
@@ -2504,7 +2964,7 @@
             "id": "PAYMENT_ID_13",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_10",
-            "created_at": "2026-12-15T20:44:23.798Z",
+            "created_at": "2026-12-15T21:53:24.150Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5500,
@@ -2644,14 +3104,14 @@
             "pickup_details": {
               "pickup_at": "2026-12-22T14:00:00.000Z",
               "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "placed_at": "2026-12-15T20:44:12.519Z",
+              "placed_at": "2026-12-15T21:53:17.123Z",
               "schedule_type": "SCHEDULED",
               "recipient": {
                 "display_name": "Display Name",
                 "email_address": "customer@example.com",
                 "phone_number": "+15555550100"
               },
-              "canceled_at": "2026-12-15T20:44:20.533Z"
+              "canceled_at": "2026-12-15T21:53:22.662Z"
             }
           }
         ],
@@ -2659,8 +3119,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:44:09.951Z",
-        "updated_at": "2026-12-15T20:44:20.520Z",
+        "created_at": "2026-12-15T21:53:16.147Z",
+        "updated_at": "2026-12-15T21:53:22.652Z",
         "state": "OPEN",
         "version": 8,
         "reference_id": "NFF-2610-FIXT",
@@ -2685,7 +3145,7 @@
             "id": "PAYMENT_ID_12",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_8",
-            "created_at": "2026-12-15T20:44:12.390Z",
+            "created_at": "2026-12-15T21:53:16.986Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5500,
@@ -2820,14 +3280,14 @@
             "pickup_details": {
               "pickup_at": "2026-12-22T14:00:00.000Z",
               "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "placed_at": "2026-12-15T20:43:57.710Z",
+              "placed_at": "2026-12-15T21:53:09.157Z",
               "schedule_type": "SCHEDULED",
               "recipient": {
                 "display_name": "Display Name",
                 "email_address": "customer@example.com",
                 "phone_number": "+15555550100"
               },
-              "canceled_at": "2026-12-15T20:44:06.240Z"
+              "canceled_at": "2026-12-15T21:53:15.354Z"
             }
           }
         ],
@@ -2835,8 +3295,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:43:55.972Z",
-        "updated_at": "2026-12-15T20:44:06.230Z",
+        "created_at": "2026-12-15T21:53:08.062Z",
+        "updated_at": "2026-12-15T21:53:15.343Z",
         "state": "OPEN",
         "version": 8,
         "reference_id": "NFF-2610-FIXT",
@@ -2861,7 +3321,7 @@
             "id": "PAYMENT_ID_11",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_6",
-            "created_at": "2026-12-15T20:43:57.439Z",
+            "created_at": "2026-12-15T21:53:08.885Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5500,
@@ -3005,14 +3465,14 @@
             "pickup_details": {
               "pickup_at": "2026-12-22T14:00:00.000Z",
               "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "placed_at": "2026-12-15T20:43:50.428Z",
+              "placed_at": "2026-12-15T21:53:05.332Z",
               "schedule_type": "SCHEDULED",
               "recipient": {
                 "display_name": "Display Name",
                 "email_address": "customer@example.com",
                 "phone_number": "+15555550100"
               },
-              "canceled_at": "2026-12-15T20:43:53.048Z"
+              "canceled_at": "2026-12-15T21:53:06.724Z"
             }
           }
         ],
@@ -3020,8 +3480,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:43:48.876Z",
-        "updated_at": "2026-12-15T20:43:53.036Z",
+        "created_at": "2026-12-15T21:53:04.310Z",
+        "updated_at": "2026-12-15T21:53:06.712Z",
         "state": "OPEN",
         "version": 4,
         "reference_id": "NFF-2610-FIXT",
@@ -3046,7 +3506,7 @@
             "id": "PAYMENT_ID_10",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_5",
-            "created_at": "2026-12-15T20:43:50.295Z",
+            "created_at": "2026-12-15T21:53:05.192Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5500,
@@ -3194,8 +3654,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:43:42.214Z",
-        "updated_at": "2026-12-15T20:43:46.358Z",
+        "created_at": "2026-12-15T21:53:00.788Z",
+        "updated_at": "2026-12-15T21:53:02.999Z",
         "state": "OPEN",
         "version": 5,
         "reference_id": "NFF-2610-FIXT",
@@ -3220,7 +3680,7 @@
             "id": "PAYMENT_ID_8",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_4",
-            "created_at": "2026-12-15T20:43:44.195Z",
+            "created_at": "2026-12-15T21:53:01.666Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5600,
@@ -3247,7 +3707,7 @@
             "id": "PAYMENT_ID_9",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_4",
-            "created_at": "2026-12-15T20:43:46.072Z",
+            "created_at": "2026-12-15T21:53:02.706Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5400,
@@ -3378,7 +3838,7 @@
               "schedule_type": "SCHEDULED",
               "deliver_at": "2026-12-22T15:00:00.000Z",
               "note": "prefers text · cooler: yes · heard via Fixture recorder",
-              "canceled_at": "2026-12-15T20:43:36.251Z",
+              "canceled_at": "2026-12-15T21:52:57.712Z",
               "managed_delivery": false
             }
           }
@@ -3387,8 +3847,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:43:19.426Z",
-        "updated_at": "2026-12-15T20:43:37.560Z",
+        "created_at": "2026-12-15T21:52:49.441Z",
+        "updated_at": "2026-12-15T21:52:58.523Z",
         "state": "CANCELED",
         "version": 8,
         "reference_id": "NFF-2610-FIXT",
@@ -3408,13 +3868,13 @@
           "amount": 6500,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:43:37.560Z",
+        "closed_at": "2026-12-15T21:52:58.523Z",
         "tenders": [
           {
             "id": "PAYMENT_ID_3",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_3",
-            "created_at": "2026-12-15T20:43:21.209Z",
+            "created_at": "2026-12-15T21:52:50.301Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 6500,
@@ -3448,7 +3908,7 @@
             "id": "PAYMENT_ID_4",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_3",
-            "created_at": "2026-12-15T20:43:22.974Z",
+            "created_at": "2026-12-15T21:52:51.421Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 6500,
@@ -3482,7 +3942,7 @@
             "id": "PAYMENT_ID_5",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_3",
-            "created_at": "2026-12-15T20:43:24.250Z",
+            "created_at": "2026-12-15T21:52:52.498Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 6500,
@@ -3516,7 +3976,7 @@
             "id": "PAYMENT_ID_6",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_3",
-            "created_at": "2026-12-15T20:43:25.736Z",
+            "created_at": "2026-12-15T21:52:53.451Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 6500,
@@ -3693,16 +4153,16 @@
             "pickup_details": {
               "pickup_at": "2026-12-22T14:00:00.000Z",
               "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-              "placed_at": "2026-12-15T20:43:01.989Z",
-              "accepted_at": "2026-12-15T20:43:14.082Z",
-              "ready_at": "2026-12-15T20:43:14.082Z",
+              "placed_at": "2026-12-15T21:52:37.283Z",
+              "accepted_at": "2026-12-15T21:52:45.862Z",
+              "ready_at": "2026-12-15T21:52:45.862Z",
               "schedule_type": "SCHEDULED",
               "recipient": {
                 "display_name": "Display Name",
                 "email_address": "customer@example.com",
                 "phone_number": "+15555550100"
               },
-              "picked_up_at": "2026-12-15T20:43:14.082Z"
+              "picked_up_at": "2026-12-15T21:52:45.862Z"
             }
           }
         ],
@@ -3710,8 +4170,8 @@
           "order_flow": "order-page",
           "site_version": "1.0.0"
         },
-        "created_at": "2026-12-15T20:43:00.292Z",
-        "updated_at": "2026-12-15T20:43:14.071Z",
+        "created_at": "2026-12-15T21:52:36.031Z",
+        "updated_at": "2026-12-15T21:52:45.853Z",
         "state": "COMPLETED",
         "version": 8,
         "reference_id": "NFF-2610-FIXT",
@@ -3731,13 +4191,13 @@
           "amount": 5500,
           "currency": "USD"
         },
-        "closed_at": "2026-12-15T20:43:14.071Z",
+        "closed_at": "2026-12-15T21:52:45.853Z",
         "tenders": [
           {
             "id": "PAYMENT_ID_1",
             "location_id": "LOCATION_ID_1",
             "transaction_id": "ORDER_ID_1",
-            "created_at": "2026-12-15T20:43:01.724Z",
+            "created_at": "2026-12-15T21:52:36.999Z",
             "note": "North Foster Farm order NFF-2610-FIXT",
             "amount_money": {
               "amount": 5500,

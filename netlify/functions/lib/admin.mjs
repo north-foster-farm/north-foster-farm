@@ -23,6 +23,8 @@ import { completeInSquare } from "./complete.mjs";
 import { holderOf } from "./holder.mjs";
 import { perksOf } from "../../../assets/scripts/order/lib/perks.mjs";
 import { getLedger, mergeLedger, restoreCredit } from "./credit.mjs";
+import { cardLines, cardsKept, centsIn } from "./giftcard-cart.mjs";
+import { voidCard } from "./giftcards.mjs";
 import { audit, auditLog, noteJoin, refOf } from "./group-log.mjs";
 import {
   GROUPS, getGroupRecord, groupOf, memberKeyOf, setGroupHost,
@@ -859,24 +861,87 @@ export const refundOrder = async (stores, id, {
   }
 
   const payments = paymentsOf(order);
-  const kept = keptFee(order);
-  const { left } = refundPlan(order);
+  // A refund of all that is left voids each gift card nobody has used,
+  // and keeps back the value of each one used (#1029, step 4). One of
+  // an amount never reaches a card that still works.
+  const fee = keptFee(order);
+  const cards = await cardsKept(stores, order, {
+    voiding: amount === undefined, voidCard, now, by: source,
+  });
+  const kept = centsIn(cards.kept);
+  const left = refundPlan(order).left - kept - centsIn(cards.held);
 
   if (!payments.length) throw new Error("This order has no payment to refund.");
-  if (left <= 0 && kept && refundedTotal(order) < paidTotal(order)) {
-    throw new Error(`Only the delivery fee is left (${dollars(kept)}), ` +
-      "and an attempted delivery keeps it.");
-  }
-  if (left <= 0) {
-    throw new Error(`Already refunded in full (${
-      dollars(refundedTotal(order))}).`);
+  if (left <= 0 && (fee || kept)
+    && refundedTotal(order) < paidTotal(order)) {
+    throw new Error(fee
+      ? `Only the delivery fee is left (${dollars(fee)}), and an ` +
+        "attempted delivery keeps it."
+      : `Only gift cards already used are left (${dollars(kept)}), ` +
+        "and they stay good.");
   }
 
   const cents = amount === undefined ? left : amount;
 
+  refundFits(cents, { left, held: cards.held, order });
+
+  const marked = await refundMarked(stores, order, {
+    now, env, reason, square, paypal, fetchImpl, base, source, edit,
+    cents,
+  });
+
+  // Which cards kept how much back, for whoever asked.
+  return withKept(marked, cards.kept);
+};
+
+// An order holding gift cards answers with `kept` beside its record:
+// each used card's value a refund kept back ([{ card, cents }]). Any
+// other order answers with its record alone.
+const withKept = (order, kept) => (order && cardLines(order).length
+  ? { ...order, kept } : order);
+
+// Why a refund of `cents` that reaches the cards `held` is refused:
+// each card named, with the command that voids it, and how much may go
+// back without them, if any.
+export const reachesCards = (cents, held, left) => {
+  const named = held.map((h) => `gift card No. ${h.card} (${
+    dollars(h.cents)})`).join(" and ");
+  const many = held.length > 1;
+  const voids = held.map((h) => `bin/nff giftcards void ${h.card} ` +
+    "--refunded").join(", then ");
+  const them = many ? "the cards" : "the card";
+  const instead = left > 0 ? `Refund at most ${dollars(left)}, or void ${
+    them} first` : `Void ${them} first`;
+
+  return `A refund of ${dollars(cents)} would reach ${named}, ${
+    many ? "which still work" : "which still works"}. ${instead}: ${
+    voids}.`;
+};
+
+// The refund of `cents` checked against what may go back, `left`: one
+// that reaches a card that still works names it and the command that
+// voids it.
+const refundFits = (cents, { left, held, order }) => {
+  const reach = left + centsIn(held);
+
+  if (reach <= 0) {
+    throw new Error(`Already refunded in full (${
+      dollars(refundedTotal(order))}).`);
+  }
+  if (Number.isInteger(cents) && cents > left && cents <= reach) {
+    throw new Error(reachesCards(cents, held, left));
+  }
   if (!Number.isInteger(cents) || cents <= 0 || cents > left) {
     throw new Error(`The refund must be between $0.01 and ${dollars(left)}.`);
   }
+};
+
+// The refund made, marked as the CLI's while it is under way. -> the
+// order.
+const refundMarked = async (stores, order, {
+  now, env, reason, square, paypal, fetchImpl, base, source, edit, cents,
+}) => {
+  const { id } = order;
 
   // The time, in base 36, and how many refunds the order has already:
   // two partial refunds at one instant would otherwise share a key,
@@ -906,6 +971,24 @@ export const refundOrder = async (stores, id, {
       await stores.orders.delete(refundingKey(id));
     }
   }
+};
+
+// What a refund of the order would give back now, writing nothing:
+// `cents`, of `amount` or of all that is left, and `kept`, each used
+// gift card's value kept back ([{ card, cents }]). `held` is each
+// unused card an amount may not reach (#1029, step 4). bin/nff prints
+// it before a cancel or a refund.
+export const refundPreview = async (stores, id, { amount } = {}) => {
+  const order = need(await getOrder(stores, id), "order");
+  const { kept, held } = await cardsKept(stores, order, {
+    voiding: amount === undefined, dry: true,
+  });
+  const left = refundPlan(order).left - centsIn(kept) - centsIn(held);
+
+  return {
+    cents: amount === undefined ? Math.max(left, 0) : amount, left, kept,
+    held,
+  };
 };
 
 // A refund the CLI is making stands marked this long at most: one
@@ -1124,16 +1207,16 @@ export const cancelOrder = async (stores, id, {
   }
 
   // Whatever has not gone back yet, less a fee an attempted delivery
-  // keeps; a refund made earlier stays as it was.
+  // keeps and each used gift card's value; a refund made earlier stays
+  // as it was.
+  const preview = await refundPreview(stores, id, { amount });
   const refundNow = refund
-    && paidTotal(order) - keptFee(order) > refundedTotal(order);
-
-  if (refundNow) {
-    await refundOrder(stores, id, {
-      now, env, amount, reason: reasonText || reason, square, paypal,
-      fetchImpl, source, key,
-    });
-  }
+    && paidTotal(order) - keptFee(order) > refundedTotal(order)
+    && (amount !== undefined || preview.cents > 0);
+  const { kept } = refundNow ? await refundOrder(stores, id, {
+    now, env, amount, reason: reasonText || reason, square, paypal,
+    fetchImpl, source, key,
+  }) : preview;
 
   const { order: cancelled, moved } = await moveStatus(stores, id,
     "cancelled", now, { extra: { source } });
@@ -1168,7 +1251,8 @@ export const cancelOrder = async (stores, id, {
       }), { mail, env, now });
   }
 
-  return getOrder(stores, id);
+  // Which gift cards kept how much back, for whoever asked.
+  return withKept(await getOrder(stores, id), kept);
 };
 
 const WHERE = { square: "Square", paypal: "PayPal" };
@@ -1184,10 +1268,11 @@ const WHERE = { square: "Square", paypal: "PayPal" };
 // recorded the refund. Safe to run again: only the run that cancels
 // the order does the rest. A refund the CLI is making is the CLI's
 // (refundOrder), and an unpaid order being paid this minute is left
-// as cancelOrder leaves it. -> the order.
+// as cancelOrder leaves it. `voided` is each gift card the refund
+// voided (#1029, step 4), which the notice names. -> the order.
 export const closeRefunded = async (stores, id, {
   now = new Date(), env = process.env, mail = sendMail,
-  square = squareApi, fetchImpl, source,
+  square = squareApi, fetchImpl, source, voided = [],
 } = {}) => {
   const order = await getOrder(stores, id);
   const closes = (o) => OPEN.includes(o.status) && refundedInFull(o);
@@ -1220,7 +1305,7 @@ export const closeRefunded = async (stores, id, {
   });
   await notifyFarm(stores, cancelled, "farmRefundedClosed",
     farmRefundedClosed(cancelled, {
-      where: WHERE[source] || "Square", links: mailLinks(env),
+      where: WHERE[source] || "Square", links: mailLinks(env), voided,
     }), { mail, env, now });
 
   return getOrder(stores, id);
@@ -1356,10 +1441,12 @@ export const tellMissed = async (stores, order, {
       question: { ...order.question, until },
     }, "question.held", now);
 
+  const { cents } = await refundPreview(stores, order.id);
+
   return sendForOrder(stores, held, "missedDelivery",
     missedDelivery(held, {
       pickUrl: orderUrlFor(env, order.id), links: mailLinks(env), now,
-      schedule: pickupSchedule(env),
+      schedule: pickupSchedule(env), cents,
     }), {
       mail, env, now,
       idempotencyKey: `${order.id}-missedDelivery-${order.attempted.date}`,
@@ -1430,7 +1517,10 @@ export const moveDelivery = async (stores, id, date, {
   const links = mailLinks(env);
   const orderUrl = orderUrlFor(env, id);
   const message = email === "movedDelivery"
-    ? movedDelivery(saved, { pickUrl: orderUrl, links, now })
+    ? movedDelivery(saved, {
+      pickUrl: orderUrl, links, now,
+      cents: (await refundPreview(stores, id)).cents,
+    })
     : orderChanged(saved, { orderUrl, links });
 
   return sendForOrder(stores, saved, `${email}-${date}`, message,

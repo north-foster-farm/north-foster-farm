@@ -321,7 +321,9 @@ const USAGE = `Usage:
                                       rung up there already, and --paid
                                       card needs it. Logged
   bin/nff giftcards show <number>     one card: value, balance, state
-  bin/nff giftcards list              every card, one line each
+  bin/nff giftcards list [--held]     every card, one line each;
+                                      --held lists each card held by
+                                      its inbox's count, to send
   bin/nff giftcards redeem <number> --amount N [--note ".."]
                                       takes N whole dollars off a card
                                       at the stall, logged
@@ -333,6 +335,8 @@ const USAGE = `Usage:
   bin/nff giftcards resend <number> [--to <email>]
                                       a lost card's new code, emailed;
                                       the old code stops working
+  bin/nff giftcards send <number>     emails a card held by its inbox's
+                                      count now, counting nothing, logged
   bin/nff giftcards report [--year YYYY]
                                       the register and what is
                                       outstanding
@@ -780,7 +784,7 @@ const [
   { dollars, toCents },
   { snapshot },
   {
-    allOrders, dueOn, keptFee, paidTotal, refundedTotal, refundsOf,
+    allOrders, dueOn, refundedTotal, refundsOf,
   },
   { library },
   review,
@@ -971,6 +975,13 @@ const byHandLine = (before, after) => {
   out(`Hand back ${dollars(sum)} yourself: it was paid by ${
     paymentPhrase(after)}, which Square only notes. The record says it ` +
     "went back.");
+};
+// Each used gift card a refund keeps back, and why (#1029, step 4).
+const keptLines = (kept = []) => {
+  for (const { card, cents } of kept) {
+    out(`Keeping back ${dollars(cents)} for gift card No. ${card}: it was ` +
+      "already used, so it stays good.");
+  }
 };
 const kv = (pairs) => Object.fromEntries(pairs.map((p) => {
   const eq = p.indexOf("=");
@@ -1679,19 +1690,22 @@ const run = async () => {
 
     const amount = typeof flags.amount === "string" ? toCents(flags.amount)
       : undefined;
-    const left = paidTotal(order) - keptFee(order) - refundedTotal(order);
+    // What really goes back: all that is left, less each used gift
+    // card's value, which stays good (#1029, step 4).
+    const preview = await admin.refundPreview(stores, rest[0], { amount });
 
     // James is told what goes back, and the way out, every time
     // (W11a-1, #233).
     if (flags["no-refund"]) {
       out("Canceling without a refund (--no-refund).");
-    } else if (left > 0 && order.status === "paid") {
+    } else if (preview.cents > 0 && order.status === "paid") {
       // "Visa ending 4242", "Visa ending 4242, then Venmo".
       const to = paymentPhrase(order).replace(/\$[\d,.]+ by /g, "");
 
-      out(`Refunding ${dollars(amount === undefined ? left : amount)} to ${
+      out(`Refunding ${dollars(preview.cents)} to ${
         to}… Pass --no-refund to cancel without refunding.`);
     }
+    if (!flags["no-refund"]) keptLines(preview.kept);
 
     const cancelled = await admin.cancelOrder(stores, rest[0], {
       // A refund unless the farm says otherwise (T1c); --refund,
@@ -1715,6 +1729,7 @@ const run = async () => {
     });
 
     out(summaryLine(refunded));
+    keptLines(refunded.kept);
     byHandLine(before, refunded);
 
     return out(`Refunded ${dollars(refundedTotal(refunded)

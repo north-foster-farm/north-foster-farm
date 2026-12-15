@@ -43,6 +43,8 @@ import {
   releaseHolds, spendBalances, wantsBalance,
 } from "./lib/balance-spend.mjs";
 import { LedgerClosing, LedgerMoving } from "./lib/credit.mjs";
+import { heldOf, numberCards } from "./lib/giftcard-cart.mjs";
+import { CAPS as GIFT_CAPS } from "./lib/giftcard-records.mjs";
 import { json, ORDER_BUDGET_MS, readJson } from "./lib/http.mjs";
 import { alert, count } from "./lib/health.mjs";
 import { log } from "./lib/log.mjs";
@@ -103,8 +105,10 @@ export { ID_LENGTH, orderId };
 
 // What the page shows once the order is paid: the payment just taken,
 // the money when there is any (balance-spend.mjs answerPayment). Only
-// ever this submission's own record (checked by `own` first).
-const paidResponse = (order) => {
+// ever this submission's own record (checked by `own` first). Each
+// card line held by its inbox's count (`held`, its numbers) is marked
+// so, for the page to say the farm sends it.
+const paidResponse = (order, held = new Set()) => {
   const p = answerPayment(paymentsOf(order));
 
   return json(200, {
@@ -112,7 +116,8 @@ const paidResponse = (order) => {
     status: order.status,
     totals: order.totals,
     fulfilment: order.fulfilment,
-    lines: order.lines,
+    lines: order.lines.map((l) => (held.has(l.card) ? { ...l, held: true }
+      : l)),
     customer: {
       firstName: order.customer.firstName || "",
       name: order.customer.name,
@@ -238,9 +243,11 @@ const place = async (req, {
   // another's is refused and the farm alerted (#253).
   const own = async (record) => {
     try {
-      return paidResponse(await ownRecord(stores, record, key, {
+      const owned = await ownRecord(stores, record, key, {
         stage: "answer", env, mail, now,
-      }));
+      });
+
+      return paidResponse(owned, await heldOf(stores, owned));
     } catch (error) {
       if (error && error.name === "OrderCollisionError") return collided();
       throw error;
@@ -375,6 +382,7 @@ const place = async (req, {
     credit: held.credit,
     giftCard: held.giftCard,
     use,
+    giftCaps: GIFT_CAPS,
     schedule: pickupSchedule(env),
     waive: {
       minimum: !!passCode && !problem,
@@ -530,10 +538,14 @@ const place = async (req, {
     });
   }
 
+  // Each gift card line takes its number now (#1029, step 4), so
+  // Square's line can name it: the same number on every attempt.
+  const lines = await numberCards(stores, result.order.lines, { key, now });
   const order = {
     id,
     submittedAt: now.toISOString(),
     ...result.order,
+    lines,
     pass: waived ? pass.code : null,
     passWaivesFee: waived && waivesFee(pass),
     // The group tag (#471): which group, the round the order falls in,

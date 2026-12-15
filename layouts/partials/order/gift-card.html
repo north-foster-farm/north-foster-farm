@@ -1,0 +1,15 @@
+{{/* Gift cards bought in the cart (#1029, step 4; docs/gift-cards.md,
+     "Buying a card"), above the products. The button opens
+     order/gift-dialog.html; order/form/gift-cards.js does the rest.
+     The words are drafts. */}}
+{{ $caps := index hugo.Data "gift-cards" }}
+<section class="order-gift mb-4" aria-labelledby="order-gift-h">
+  <h3 class="order-cat-title" id="order-gift-h">
+    <span class="order-cat-text">Gift cards</span>
+  </h3>
+  <p class="mb-2">A gift card of any whole-dollar amount from ${{ $caps.min }} to ${{ $caps.max }}. We email it on the day you choose, or print it to go with your order.</p>
+  <button type="button" class="btn btn-outline-primary" data-buy-gift-card>Buy a gift card</button>
+  {{/* A refusal of a card in the cart, the server's or the page's own
+       check, said here, at the cards (#1029, step 4). */}}
+  <div class="invalid-feedback" id="err-gift-card" role="alert" data-error-for="giftCard"></div>
+</section>

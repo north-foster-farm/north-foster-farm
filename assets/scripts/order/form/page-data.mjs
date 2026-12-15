@@ -29,6 +29,8 @@ export const pageData = (data) => {
     contact: data.contact,
     // Discount codes, by hash; the plain codes stay on the server.
     codes: data.codes || [],
+    // What a gift card may be (data/gift-cards.json, #1029).
+    giftCaps: data.giftCaps || null,
     // The page embeds nothing of a group, so its places are folded
     // into the model from the answer (`raw` is what the page embeds).
     raw: { locations: data.locations, series: data.series },

@@ -32,6 +32,9 @@ import {
 } from "../../../assets/scripts/order/lib/totals.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
 import {
+  cardChange, giftLinesOf, isGiftLine,
+} from "../../../assets/scripts/order/lib/gift-lines.mjs";
+import {
   currentSkus, indexCatalog,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
 import {
@@ -122,7 +125,8 @@ export const payloadFor = (order, body = {}) => {
     },
     lines: Array.isArray(body.lines)
       ? body.lines
-      : order.lines.map(({ sku, qty }) => ({ sku, qty })),
+      : order.lines.map((l) => (isGiftLine(l) ? l
+        : { sku: l.sku, qty: l.qty })),
     code: body.code !== undefined ? body.code : order.code,
     notes: order.notes,
     source: order.source,
@@ -194,6 +198,11 @@ export const planEdit = async (stores, record, asked, {
   const body = Array.isArray(asked && asked.lines)
     ? { ...asked, lines: currentSkus(asked.lines, aliases) } : asked;
   const index = hold ? heldPrices(catalog, order) : catalog;
+  // Its gift cards stay as they were (#1029, step 4).
+  const cards = cardChange(order.lines, body && Array.isArray(body.lines)
+    ? body.lines : order.lines);
+
+  if (cards) return fail(422, { giftCard: cards });
 
   // A buying group's order (#471), or a member's, is offered the
   // group's pickup and priced by its lock through every change. A
@@ -228,7 +237,9 @@ export const planEdit = async (stores, record, asked, {
     kept: modelled(terms, order.fulfilment).occurrence || null,
     keptDate: order.fulfilment.method === "delivery"
       ? order.fulfilment.date : null,
-    held: Object.fromEntries(order.lines.map((l) => [l.sku, l.qty])),
+    held: Object.fromEntries(order.lines.filter((l) => !isGiftLine(l))
+      .map((l) => [l.sku, l.qty])),
+    keepCards: giftLinesOf(order.lines),
     waive: {
       minimum: !!order.pass,
       fee: !!order.passWaivesFee,
@@ -245,7 +256,8 @@ export const planEdit = async (stores, record, asked, {
   // The tag follows the order's new date (#471).
   next.group = retag(order, locked, terms, next.fulfilment.date);
 
-  const change = diffLines(order.lines, next.lines);
+  const change = diffLines(order.lines.filter((l) => !isGiftLine(l)),
+    next.lines.filter((l) => !isGiftLine(l)));
   // Square's inventory is read only for what the change adds.
   const stock = change.added.length
     ? await checkLines(stores, change.added, {

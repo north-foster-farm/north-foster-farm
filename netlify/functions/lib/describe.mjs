@@ -28,6 +28,8 @@ export const methodName = (method) => ({
   scituate: "Pick-up days",
   market: "Pick-up days",
   onfarm: "On-farm pickup",
+  // Emailed gift cards alone (#1029, step 4). Draft.
+  email: "Gift cards by email",
 }[method] || method);
 
 // Whether a fulfilment is at a buying group's round (#749), by its

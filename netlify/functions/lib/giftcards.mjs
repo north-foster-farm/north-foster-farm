@@ -20,6 +20,7 @@ import { log } from "./log.mjs";
 export {
   claimCard, finishClaims, redeemCard,
 } from "./giftcard-claims.mjs";
+export { sendDueCards } from "./giftcard-cart.mjs";
 export {
   CAPS, cardBalance, findByCode, getCard, issueCard, reissueCode,
 } from "./giftcard-records.mjs";
@@ -86,6 +87,13 @@ export const voidCard = async (stores, number, {
       throw new Error(`Gift card ${number} is being added to an account, ` +
         "and the claim hasn't finished. Nothing changed. Run this again " +
         "once the claim has finished: the jobs finish it within minutes.");
+    }
+    // Its value is on an account now, so no refund voids the card: this
+    // check and the void are one conditional write (#1029, step 4). The
+    // farm's own void of one, with nothing left on it, still stands.
+    if (stored.claimed && refunded) {
+      throw new Error(`Gift card ${number} was added to an account, so ` +
+        "a refund can't void it. Nothing changed.");
     }
     before = { status: stored.status, balance: cardBalance(stored) };
 
@@ -307,7 +315,9 @@ export const reportCards = async (stores, { year = null } = {}) => {
   const every = await allCards(stores);
   const cards = every
     .filter((c) => !year || c.number.startsWith(`${year}-`));
-  const onCards = cards.filter((c) => c.status === "active")
+  // A card bought in the cart and waiting for its email is owed too.
+  const onCards = cards
+    .filter((c) => ["active", "pending"].includes(c.status))
     .reduce((s, c) => s + cardBalance(c), 0);
   const onAccounts = year ? 0 : await onLedgers(stores,
     new Map(every.map((c) => [c.number, c])));

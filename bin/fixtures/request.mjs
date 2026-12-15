@@ -18,6 +18,7 @@ import catalog from "../../data/catalog.json" with { type: "json" };
 import terms from "../../data/delivery.json" with { type: "json" };
 import { indexCatalog } from "../../assets/scripts/order/lib/catalog.mjs";
 import { moneyOn } from "../../assets/scripts/order/lib/money-on.mjs";
+import { giftLine } from "../../assets/scripts/order/lib/gift-lines.mjs";
 import { computeTotals } from "../../assets/scripts/order/lib/totals.mjs";
 import { today } from "../../assets/scripts/order/lib/zoned.mjs";
 import {
@@ -35,36 +36,19 @@ const day = (days) => new Date(Date.now() + days * 864e5)
 
 const SAMPLE_SKU = "NFF-CHK-WHL-35-39";
 
-// The totals checkout prices the sample's line with, as step 2 of
-// gift cards does (#1029): its discount, its fees and what each
-// balance the customer chose pays. `pricing` is { credit, giftCard,
-// use, zipStatus, day }, `day` the prices' date (today by default),
-// so a test can price an order as it was on the day it was recorded.
-export const pricedTotals = (kind, pricing) => computeTotals({
-  lines: [{ sku: SAMPLE_SKU, qty: 2 }],
-  method: kind === "delivery" ? "delivery" : "onfarm",
-  index: indexCatalog(catalog),
-  money: moneyOn(terms.money,
-    pricing.day || today(new Date(), terms.timeZone)),
-  zipStatus: pricing.zipStatus || "approved",
-  credit: pricing.credit || 0,
-  giftCard: pricing.giftCard || 0,
-  use: pricing.use || null,
-});
+// The gift card lines of `pricing`, numbered, as checkout stores them.
+const cardsOf = (pricing) => ((pricing && pricing.cards) || [])
+  .map(({ card, ...giftCard }) => giftLine({
+    message: "", on: null, email: null, ...giftCard,
+  }, card));
 
-// The order record the order function hands square.mjs (see the
-// `order` helper in test/square.test.mjs). `kind` picks the shape.
-export const sampleOrder = ({
-  kind = "pickup", email, variationId, totals, pricing,
-}) => ({
-  id: "NFF-2610-FIXT",
-  customer: {
-    name: "Pat Fixture",
-    email,
-    phone: "401-555-0100",
-    contact: "text",
-  },
-  fulfilment: kind === "delivery"
+// The way the sample goes, by `kind`.
+const fulfilmentOf = (kind) => {
+  if (kind === "email") {
+    return { method: "email", date: null, onfarm: null, delivery: null };
+  }
+
+  return kind === "delivery"
     ? {
       method: "delivery",
       date: day(7),
@@ -79,8 +63,44 @@ export const sampleOrder = ({
       date: day(7),
       onfarm: { window: "morning" },
       delivery: null,
-    },
-  lines: [{
+    };
+};
+
+// The totals checkout prices the sample's line with, as step 2 of
+// gift cards does (#1029): its discount, its fees and what each
+// balance the customer chose pays. `pricing` is { credit, giftCard,
+// use, zipStatus, day, cards }, `day` the prices' date (today by
+// default), so a test can price an order as it was on the day it was
+// recorded. `cards` are gift card lines bought in the cart (step 4):
+// [{ amount, by, to, email, card }], each amount in cents; kind
+// "email" holds those cards alone.
+export const pricedTotals = (kind, pricing) => computeTotals({
+  lines: kind === "email" ? [] : [{ sku: SAMPLE_SKU, qty: 2 }],
+  method: { delivery: "delivery", email: "email" }[kind] || "onfarm",
+  index: indexCatalog(catalog),
+  money: moneyOn(terms.money,
+    pricing.day || today(new Date(), terms.timeZone)),
+  zipStatus: pricing.zipStatus || "approved",
+  credit: pricing.credit || 0,
+  giftCard: pricing.giftCard || 0,
+  use: pricing.use || null,
+  giftCards: cardsOf(pricing).reduce((s, l) => s + l.giftCard.amount, 0),
+});
+
+// The order record the order function hands square.mjs (see the
+// `order` helper in test/square.test.mjs). `kind` picks the shape.
+export const sampleOrder = ({
+  kind = "pickup", email, variationId, totals, pricing,
+}) => ({
+  id: "NFF-2610-FIXT",
+  customer: {
+    name: "Pat Fixture",
+    email,
+    phone: "401-555-0100",
+    contact: "text",
+  },
+  fulfilment: fulfilmentOf(kind),
+  lines: [...(kind === "email" ? [] : [{
     sku: SAMPLE_SKU,
     label: "Whole Chicken, 3.5 - 3.9 lbs",
     name: "Whole Chicken (per each), 3.5 - 3.9 lbs",
@@ -88,7 +108,7 @@ export const sampleOrder = ({
     qty: 2,
     lineTotal: 60,
     squareVariationId: kind === "catalog" ? variationId : null,
-  }],
+  }]), ...cardsOf(pricing)],
   // `totals` overrides fields, for the discount shapes the recorder asks
   // for (line-item member prices, a waived delivery fee). `pricing`
   // prices the order as checkout does instead, for the balances.

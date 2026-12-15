@@ -18,7 +18,10 @@
 <fieldset class="order-section mb-5" id="pickup">
   <legend class="h2" tabindex="-1">Pickup or delivery</legend>
   <div class="invalid-feedback d-block mb-2" data-error-for="fulfilment.method"></div>
-  <div class="order-methods" role="radiogroup" aria-label="How to get your order">
+  {{/* An order of emailed gift cards alone has nothing to pick up: this
+       stands in for the ways (order/form/gift-cards.js, #1029). */}}
+  <p class="order-no-pickup" data-no-pickup hidden></p>
+  <div class="order-methods" role="radiogroup" aria-label="How to get your order" data-ways>
 
     <div class="order-method">
       {{/* Each radio is named by its title alone (#534): the label
