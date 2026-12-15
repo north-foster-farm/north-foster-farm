@@ -388,6 +388,15 @@ git log --grep '^Record-shape:' <old>..<new>
    again with `--apply` (2026-11-22, #794). It is the same step the
    release that first ships #787 runs right after its deploy, on
    staging and then production.
+7. **Rolled back past the feet's rename** (#287, 2026-12-15)? Once
+   any stock write has moved the feet's count to `NFF-CHK-FET-10-14`,
+   code from before the rename finds no count under
+   `NFF-CHK-FET-0075-0125`, so while Square doesn't answer it sells
+   the feet by their `inStock` flag alone. Rolled forward, a count
+   that code wrote under the old key loses to the one under the new
+   key. Read the feet's count with `bin/nff --production stock list`
+   and, if it is wrong, set it with `bin/nff --production stock set
+   NFF-CHK-FET-10-14 <count>`.
 
 Republishing an older release deploy brings back its env snapshot.
 If an env var changed after it was built, redeploy (a new build, with

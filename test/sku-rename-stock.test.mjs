@@ -5,7 +5,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { currentSkus } from "../assets/scripts/order/lib/catalog.mjs";
+import {
+  currentSkus, heldOf, linesByCurrent,
+} from "../assets/scripts/order/lib/catalog.mjs";
 import {
   adjust, COUNTS, getCounts, setCount, setCounts,
 } from "../netlify/functions/lib/stock.mjs";
@@ -99,5 +101,39 @@ describe("currentSkus", () => {
     const odd = [null, { qty: 1 }, { sku: 7, qty: 1 }];
 
     assert.deepEqual(currentSkus(odd, aliases), odd);
+  });
+});
+
+// The sweep after QA's review (#287): every place that compares a
+// stored order's lines with another set reads them by current SKU.
+describe("heldOf", () => {
+  const aliases = { OLD: "NEW" };
+
+  it("sums a product stored under both SKUs into its current one", () => {
+    assert.deepEqual(heldOf([
+      { sku: "OLD", qty: 2 }, { sku: "NEW", qty: 1 }, { sku: "X", qty: 4 },
+    ], aliases), { NEW: 3, X: 4 });
+  });
+
+  it("holds nothing for no lines", () => {
+    assert.deepEqual(heldOf(undefined, aliases), {});
+  });
+});
+
+describe("linesByCurrent", () => {
+  const aliases = { OLD: "NEW" };
+
+  it("keys each line by its current SKU, the first line's fields kept " +
+    "and the quantities summed", () => {
+    const map = linesByCurrent([
+      { sku: "OLD", label: "Feet", qty: 2 },
+      { sku: "NEW", label: "Feet, new", qty: 3 },
+      { sku: "X", label: "Eggs", qty: 1 },
+    ], aliases);
+
+    assert.deepEqual([...map], [
+      ["NEW", { sku: "NEW", label: "Feet", qty: 5 }],
+      ["X", { sku: "X", label: "Eggs", qty: 1 }],
+    ]);
   });
 });

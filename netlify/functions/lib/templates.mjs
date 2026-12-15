@@ -24,7 +24,7 @@ import {
 import { pickupSchedule } from "./pickups.mjs";
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
 import {
-  current, indexCatalog,
+  current, currentSkus, heldOf, indexCatalog,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
 import {
   addDays, dayName, label, today, weekday,
@@ -341,9 +341,14 @@ const lines = (order, { prices = false } = {}) => list(order.lines.map(
 // in their own group at the top of every email that lists a change,
 // never "0 ×" or a struck-through or muted line, since an email client
 // may strip the styling.
+//
+// The order and its record before compare by each line's current SKU,
+// since a change saves a renamed one under its new SKU (#287).
+const heldBy = (lines) => new Map(Object.entries(heldOf(lines, aliases)));
+
 const removedGroup = (order, before) => {
-  const now = new Map(order.lines.map((l) => [l.sku, l.qty]));
-  const gone = before.lines
+  const now = heldBy(order.lines);
+  const gone = currentSkus(before.lines, aliases)
     .map((l) => ({ ...l, qty: l.qty - (now.get(l.sku) || 0) }))
     .filter((l) => l.qty > 0)
     .map((l) => `${l.qty} × ${lineLabel(l)}`);
@@ -354,17 +359,17 @@ const removedGroup = (order, before) => {
 // The lines of an order a customer changed: what was removed first,
 // then the order as it stands, an increase marked "3 × Eggs (1 added)".
 const changedLines = (order, before) => {
-  const was = new Map(before.lines.map((l) => [l.sku, l.qty]));
+  const was = heldBy(before.lines);
   const removed = removedGroup(order, before);
-  const current = list(order.lines.map((l) => {
-    const d = l.qty - (was.get(l.sku) || 0);
+  const standing = list(order.lines.map((l) => {
+    const d = l.qty - (was.get(current(l.sku, aliases)) || 0);
 
     return `${l.qty} × ${lineLabel(l)}${d > 0 ? ` (${d} added)` : ""}`;
   }));
 
   return removed.length
-    ? [...removed, heading("Your order now"), current]
-    : [current];
+    ? [...removed, heading("Your order now"), standing]
+    : [standing];
 };
 
 // `total` follows the Total line: "(was $94, you paid $7 more)".

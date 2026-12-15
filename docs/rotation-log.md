@@ -19,8 +19,9 @@ evidence: an Actions secret that exists by name (`gh secret list`) or
 James's word on GitHub. The #237 checklist tracks each planned row.
 On 2026-12-15 production's `PICKUP_SCHEDULE_HOOK` row went from
 planned to dated: the coordinator made the build hook that day and
-set it on Netlify's production context, on James's word on GitHub
-(https://github.com/north-foster-farm/nff-agentic-workflow/issues/18#issuecomment-7731535060).
+set it on Netlify's production context, on James's word in chat,
+recorded by the coordinator at
+<https://github.com/north-foster-farm/nff-agentic-workflow/issues/18#issuecomment-7731535060>.
 
 A routine rotation leaves the old credential valid for 31 days
 (`docs/secrets.md`, rule 6); the day it is revoked gets a second line,

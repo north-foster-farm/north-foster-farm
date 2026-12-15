@@ -15,6 +15,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { roundSummary } from "../netlify/functions/lib/groups.mjs";
 import { runJobs } from "../netlify/functions/lib/jobs.mjs";
 import { samplePacket } from "../netlify/functions/lib/library.mjs";
 import {
@@ -1178,5 +1179,52 @@ describe("a printed snapshot from before the full format (#616)", () => {
       assert.deepEqual(changes.filter((c) => /^Window:/.test(c)), [],
         `${kind}: "${window}" against "${now.window}"`);
     }
+  });
+});
+
+// The feet's SKU changed on 2026-12-15 (#287): an order stored before
+// holds the old one, one placed or edited since the new one. Both are
+// the same product to pack.
+describe("a renamed SKU in stored orders (#287)", () => {
+  const OLD_FEET = "NFF-CHK-FET-0075-0125";
+  const NEW_FEET = "NFF-CHK-FET-10-14";
+  const FEET = "Feet, 1.0 – 1.4 lbs";
+  const EGGS = "NFF-CHK-EGG-LG";
+  const feet = (sku, qty) => ({ sku, label: FEET, qty, lineTotal: qty * 5 });
+  const eggs = (qty) => ({
+    sku: EGGS, label: "Eggs, Large", qty, lineTotal: qty * 7,
+  });
+  const isFeet = (text) => text.includes("Feet");
+
+  it("counts a product once on the packing slip's revision sheet, the " +
+    "day's pick list and a group's totals, under its current SKU, " +
+    "whatever SKU string a stored order holds", () => {
+    // Printed before an edit that changed the eggs and left the feet.
+    const printed = snapshotOf(order("A", {
+      lines: [eggs(2), feet(OLD_FEET, 2)],
+    }));
+    const edited = snapshotOf(order("A", {
+      lines: [eggs(3), feet(NEW_FEET, 2)],
+    }));
+
+    assert.deepEqual(changesBetween(printed, edited).filter(isFeet), []);
+
+    // One order from before the change and one from after, on one day.
+    const day = [
+      order("OLD", { lines: [feet(OLD_FEET, 2)] }),
+      order("NEW", { lines: [feet(NEW_FEET, 3)] }),
+    ].map((o) => ({ order: o, kind: "new", changes: [] }));
+
+    assert.deepEqual(pickList(day).filter((l) => isFeet(l.label)),
+      [{ label: FEET, qty: 5 }]);
+
+    // The same two in a buying group's round, one member's.
+    const group = { key: "vff", round: "2026-11-22", viaCode: true };
+    const sum = roundSummary(day.map(({ order: o }) => ({ ...o, group })));
+
+    assert.deepEqual(sum.pickList.filter((l) => isFeet(l.label))
+      .map((l) => [l.sku, l.qty]), [[NEW_FEET, 5]]);
+    assert.deepEqual(sum.members[0].lines.filter((l) => isFeet(l.label))
+      .map((l) => [l.sku, l.qty]), [[NEW_FEET, 5]]);
   });
 });

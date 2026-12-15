@@ -159,7 +159,7 @@ of every row.
 | `DEV_NOTIFICATIONS_EMAIL` | address (dev@northfosterfarm.com), configuration | each environment | env file | us |
 | `ESCALATED_NOTIFICATIONS_EMAIL` | address (office@northfosterfarm.com), configuration | each environment | env file | us |
 | `NETLIFY_AUTH_TOKEN` | secret | macOS Keychain only | password manager | Netlify |
-| `PICKUP_SCHEDULE_HOOK` | build hook URL | env file; production on Netlify too, for the dated rebuild (2026-12-15: this said env file only) | password manager | Netlify |
+| `PICKUP_SCHEDULE_HOOK` | build hook URL | env file, and production on Netlify too, for the dated rebuild (2026-12-15: this said env file only) | password manager | Netlify |
 | `PAYPAL_*_EMAIL`, `_PASSWORD` | sandbox logins | `.env.staging` only | password manager | PayPal |
 
 *Set on* names the Netlify contexts that hold the value, each with
@@ -917,10 +917,10 @@ so the personal access token can be deleted.
 
 **`PICKUP_SCHEDULE_HOOK`**: a build hook URL. Leaked, anyone can start
 production builds. Site configuration → Build hooks → delete and
-recreate; update `.env.production`, the password manager and the
+recreate, then update `.env.production`, the password manager and the
 production context's secret on Netlify, which the jobs' dated rebuild
-reads (`docs/monitoring.md`; 2026-12-15: this left out Netlify, where
-the coordinator set the hook that day on James's word).
+reads (`docs/monitoring.md`). 2026-12-15: this left out Netlify, where
+the coordinator set the hook that day on James's word.
 
 **`MAINTENANCE_SECRET`** signs the phone links that flip maintenance
 mode (`docs/maintenance.md`). Whoever holds a link can flip it.

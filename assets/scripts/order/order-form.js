@@ -1,4 +1,4 @@
-import { current } from "./lib/catalog.mjs";
+import { current, heldOf } from "./lib/catalog.mjs";
 import { bookedDay, cutoffFor, keptDelivery } from "./lib/dates.mjs";
 import {
   draftOccurrence, locationCount,
@@ -397,9 +397,11 @@ export class OrderForm {
       booked: bookedDay(order),
     } });
     this.keepBooked();
-    for (const line of order.lines) {
-      this.stock.held[line.sku] = line.qty;
-      this.hold(line);
+    // Held and capped under each line's current SKU, the one its row
+    // carries (#287).
+    this.stock.held = heldOf(order.lines, this.aliases);
+    for (const [sku, qty] of Object.entries(this.stock.held)) {
+      this.hold({ sku, qty });
     }
 
     const who = await me().catch(() => ({}));

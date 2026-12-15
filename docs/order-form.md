@@ -36,9 +36,9 @@ ZIP rule exists once. `npm test` covers it.
 
 ### The catalog
 
-`data/catalog.json` is price list 2026-v10 (its `version`, with its
-`date`, 2026-12-15; James, 6305650920; v10 renames the feet, below):
-37 SKUs in 11 render groups,
+`data/catalog.json` is price list 2026-v10, its `version`, dated
+2026-12-15 by its `date` (James, 6305650920). v10 renames the feet,
+below. It holds 37 SKUs in 11 render groups,
 every item in one array with an `inStock` flag. The identifier is the
 SKU. One sold by weight carries its tier's bounds in tenths of a
 pound, two digits each, inclusive: `NFF-CHK-WHL-20-24` is
@@ -46,18 +46,28 @@ pound, two digits each, inclusive: `NFF-CHK-WHL-20-24` is
 sausage carry no bounds (`NFF-CHK-EGG-LG`, `NFF-CHK-SAUMPL`). The
 SKUs took this form on 2026-10-21 (#267, #287), and the feet's,
 `NFF-CHK-FET-10-14` for "Feet, 1.0 – 1.4 lbs", on 2026-12-15 (James,
-#287; Square's variation carries it too). Every SKU sold by weight
+#287). Square's variation carries it too. Every SKU sold by weight
 now meets the tier rule. `docs/sku-map.csv` lists each old SKU with
 its new one and the date, and `test/sku.test.mjs` holds the catalog
-to both. Past orders still name the old SKUs, and every reader maps an
-old one to its new one through `data/skuAliases.json`, a copy of the
-map the test keeps equal to it: the order page in a Reorder link
-(`?add=`), a saved cart and a paid order being changed, the functions
-in an order's change (`canChange`, `planEdit`, `farmEdit`), its
-emails, and the store's stock counts, so a count kept under an old SKU
-counts for the new one and the next write moves it to the new key
+to both. Past orders still name the old SKUs, and every reader of a
+stored order's lines maps an old one to its new one through
+`data/skuAliases.json`, a copy of the map the test keeps equal to it:
+
+- the order page, in a Reorder link (`?add=`), a saved cart, and a
+  paid order being changed, whose lines it shows and holds as
+  available under their current SKUs (`heldOf`)
+- an order's change (`canChange`, `planEdit`, `farmEdit`), which
+  saves a renamed line under its new SKU
+- the emails about a changed order, which list a line as added or
+  removed only when its quantity moved
+- the packing slip's revision sheet, the day's pick list and a buying
+  group's totals (`linesByCurrent`, `pickList`, `roundSummary`)
+- the store's stock counts: a count kept under an old SKU counts for
+  the new one, and the next write moves it to the new key
+  (`docs/rollback.md` covers a rollback across that move)
+
 (2026-12-15, #287: this said an order holding an old SKU can't be
-changed). A Reorder link's SKU the page can't name gets "Some items
+changed.) A Reorder link's SKU the page can't name gets "Some items
 from that order have changed. Please add them again.", never the SKU
 itself. An order holding a SKU no rename leads to can't be changed
 (`canChange` is false), only cancelled, so a save can never drop and
@@ -1333,9 +1343,9 @@ Flags that take a value accept both `--reason "..."` and
 - **No Google Sheet.** Square is the system of record; the function log
   is the fallback record.
 - **Catalog version 2026-v10 today, keyed by SKU** (2026-12-15, #287:
-  this said 2026-v9; v10 renames the feet. 2026-11-01, #494: it said
-  2026-v8; v9 archived the Cornish hens and ground chicken, as under
-  the restock types above). The spec's 2026-v5 list of
+  this said 2026-v9, and v10 renames the feet. 2026-11-01, #494: it
+  said 2026-v8, and v9 archived the Cornish hens and ground chicken, as
+  under the restock types above). The spec's 2026-v5 list of
   31 keyed by `group.item` is superseded. Its 20 in-stock items are the
   same 20; v6 adds Medium and Pullet eggs, Cornish Hens, Ground Chicken
   and splits the sausage flavors. 2026-v7 (#275, 2026-10-20) changes

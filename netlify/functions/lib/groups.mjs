@@ -23,7 +23,9 @@ import groupData from "../../../data/groups.json" with { type: "json" };
 import locationData from "../../../data/locations.json" with {
   type: "json",
 };
+import aliases from "../../../data/skuAliases.json" with { type: "json" };
 import seriesData from "../../../data/series.json" with { type: "json" };
+import { current } from "../../../assets/scripts/order/lib/catalog.mjs";
 import {
   occurrenceId, seriesDates,
 } from "../../../assets/scripts/order/lib/events.mjs";
@@ -370,7 +372,7 @@ export const roundSummary = (orders) => {
     if (o.status === "cancelled") m.cancelled += 1;
     if (o.status !== "cancelled") {
       for (const l of o.lines) {
-        const key = l.sku;
+        const key = current(l.sku, aliases);
         const label = l.label || l.name || l.sku;
 
         m.lines.set(key, { sku: key, label,

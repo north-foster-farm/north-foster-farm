@@ -117,3 +117,43 @@ test.describe("old SKUs (#267)", () => {
     })).toHaveCount(0);
   });
 });
+
+// The feet, renamed 2026-12-15 (#287), in a paid order of two packs
+// stored under the old SKU, opened for editing while the feet are sold
+// out, then with one left: the packs the order holds count as
+// available (order/stock.js, `held`), under the row's new SKU.
+const OLD_FEET = "NFF-CHK-FET-0075-0125";
+const NEW_FEET = "NFF-CHK-FET-10-14";
+const FEET = {
+  ...ORDER,
+  lines: [{ sku: OLD_FEET, label: "Feet, 1.0 – 1.4 lbs", qty: 2,
+    unitPrice: 5, lineTotal: 10 }],
+  totals: { ...ORDER.totals, subtotal: 1000, total: 1000 },
+  canChange: true,
+};
+
+for (const [left, when] of [[0, "sold out"], [1, "one left"]]) {
+  test.describe(`a renamed SKU held by a paid order, ${when} (#287)`, () => {
+    test.use({ stockPins: { ...SUITE_STOCK, [HEN]: 0, [NEW_FEET]: left } });
+
+    test("A paid order holding a renamed SKU, opened for editing while " +
+      "that product is sold out or short, keeps its line at the quantity " +
+      `the order holds (${when})`, async ({ page }) => {
+      await canned(page, FEET);
+
+      const stock = page.waitForResponse("**/api/stock");
+
+      await page.goto(`/order/?edit=${ORDER.id}`);
+      await stock;
+
+      // Stock has marked the row (order/stock.js, apply): a few left,
+      // or out.
+      const row = page.locator(`.order-item[data-sku="${NEW_FEET}"]`);
+
+      await expect(row.and(page.locator(":is([data-stock], [data-out])")))
+        .toHaveCount(1);
+      await expect(row).not.toHaveAttribute("data-out");
+      await expect(qty(page, NEW_FEET)).toHaveValue("2");
+    });
+  });
+}

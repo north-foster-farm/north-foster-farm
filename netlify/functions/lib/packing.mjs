@@ -55,7 +55,11 @@
 import { createHash } from "node:crypto";
 
 import terms from "../../../data/delivery.json" with { type: "json" };
+import aliases from "../../../data/skuAliases.json" with { type: "json" };
 import signatures from "../../../data/signatures.json" with { type: "json" };
+import {
+  current, linesByCurrent,
+} from "../../../assets/scripts/order/lib/catalog.mjs";
 import { pickupTimes } from "../../../assets/scripts/order/lib/schedule.mjs";
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
 import {
@@ -222,7 +226,9 @@ const same = (a, b) => {
     === JSON.stringify(strip(b, a.occurrence === undefined));
 };
 
-const linesOf = (snap) => new Map(snap.lines.map((l) => [l.sku, l]));
+// By current SKU, so a line stored under a renamed one matches its
+// product (#287).
+const linesOf = (snap) => linesByCurrent(snap.lines, aliases);
 
 // Each difference between what was printed and the order now, as a
 // line for the revision sheet.
@@ -434,7 +440,7 @@ export const pickList = (entries) => {
 
   for (const { order } of slipsOf(entries)) {
     for (const l of order.lines) {
-      const key = l.sku || l.label;
+      const key = l.sku ? current(l.sku, aliases) : l.label;
       const seen = totals.get(key) || { label: l.label, qty: 0 };
 
       totals.set(key, { label: seen.label, qty: seen.qty + l.qty });

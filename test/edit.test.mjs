@@ -856,6 +856,67 @@ describe("a paid order holding the feet's old SKU", () => {
       assert.deepEqual(back.calls.filter((c) => c[0] === "refund")
         .map((c) => c[2]), [refunded.paid]);
     });
+
+  // The lines an email lists under its "Removed" heading.
+  const removedIn = (text) => {
+    const lines = text.split("\n");
+    const at = lines.indexOf("Removed");
+
+    if (at < 0) return [];
+
+    const rest = lines.slice(at + 1);
+    const end = rest.findIndex((l) => !l.startsWith("- "));
+
+    return end < 0 ? rest : rest.slice(0, end);
+  };
+  const feetIn = (lines) => lines.filter((l) => l.includes("Feet"));
+
+  // The customer's email and the farm's notice of one edit.
+  const mailsOf = async (body) => {
+    const placed = await withOldFeet();
+    const sent = [];
+    const mail = async (m) => {
+      sent.push(m);
+
+      return { id: `m${sent.length}`, driver: "test" };
+    };
+    const result = await edit(placed.stores, placed.id, {
+      idempotencyKey: editKey(), ...body,
+    }, fakeSquare().square, { mail });
+
+    assert.equal(result.ok, true, JSON.stringify(result.errors));
+
+    return {
+      customer: sent.find((m) => m.subject === "Your order is updated").text,
+      farm: sent.find((m) => /^Order changed: /.test(m.subject)).text,
+    };
+  };
+
+  it("lists a line in the emails about a changed order, the customer's " +
+    "and the farm's, as added, removed or changed only when its quantity " +
+    "changed, whatever SKU string the stored order holds", async () => {
+    // Only the birds change: the feet are named as they stand, nowhere
+    // as removed or added.
+    const birds = await mailsOf({
+      lines: [{ sku: SKU, qty: 1 }, { sku: OLD_FEET, qty: 2 }],
+    });
+
+    for (const text of [birds.customer, birds.farm]) {
+      assert.deepEqual(feetIn(removedIn(text)), []);
+      assert.doesNotMatch(text, /Feet[^\n]*added/);
+    }
+
+    // The feet go from 2 to 3: one changed line, no removal.
+    const more = await mailsOf({
+      lines: [{ sku: SKU, qty: 2 }, { sku: OLD_FEET, qty: 3 }],
+      payment: { method: "card", sourceId: "cnon:tok" },
+    });
+
+    assert.deepEqual(removedIn(more.customer), []);
+    assert.deepEqual(removedIn(more.farm), []);
+    assert.deepEqual(feetIn(more.customer.split("\n")),
+      ["- 3 × Feet, 1.0 – 1.4 lbs (1 added)"]);
+  });
 });
 
 // The farm changes an order for the customer (#306).

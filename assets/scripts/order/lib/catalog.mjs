@@ -75,6 +75,35 @@ export const currentLines = (lines, aliases) => {
   return [...kept.values()];
 };
 
+// What a paid order holds, by SKU as the catalog knows it now: { [sku]:
+// qty }, a renamed line summed into its new SKU (#287). The order page
+// counts it as available while the order is changed, so a line that
+// sold out since can stay.
+export const heldOf = (lines, aliases) => {
+  const held = {};
+
+  for (const { sku, qty } of currentSkus(lines || [], aliases)) {
+    held[sku] = (held[sku] || 0) + qty;
+  }
+
+  return held;
+};
+
+// Lines keyed by SKU as the catalog knows it now: each SKU to its first
+// line, under that SKU, with the quantity of every line it covers
+// (#287). A product stored under two SKUs is one entry.
+export const linesByCurrent = (lines, aliases) => {
+  const out = new Map();
+
+  for (const line of currentSkus(lines || [], aliases)) {
+    const seen = out.get(line.sku);
+
+    out.set(line.sku, seen ? { ...seen, qty: seen.qty + line.qty } : line);
+  }
+
+  return out;
+};
+
 // What of a saved cart the header can show: its current lines the
 // catalog sells, at one or more. The count and the mini cart read
 // this, so the badge never counts what the mini cart can't show.
