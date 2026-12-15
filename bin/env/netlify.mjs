@@ -64,6 +64,14 @@ export const OPTIONAL = new Set([
 export const isOptional = (sample, name) => OPTIONAL.has(name)
   || (sample.optional || []).includes(name);
 
+// Optional keys whose value Netlify itself makes. One on Netlify that
+// the env file lacks means the file is behind, so env check says where
+// to copy it from and never offers to unset it.
+const FROM_NETLIFY = new Map([
+  ["PICKUP_SCHEDULE_HOOK", "the build hook's URL from Netlify (Project " +
+    "configuration, Build & deploy, Continuous deployment, Build hooks)"],
+]);
+
 // Set by Netlify or by netlify.toml, never by a sample.
 export const NETLIFY_PROVIDED = new Set([
   "BRANCH", "BUILD_ID", "CACHED_COMMIT_REF", "COMMIT_REF", "CONTEXT",
@@ -406,6 +414,9 @@ export const checkEnv = ({ env, sample, local, remote, file }) => {
 
     if (value === undefined && !isOptional(sample, name)) {
       problems.push(`${name}: in the sample, not in ${file}.`);
+    } else if (!value && FROM_NETLIFY.has(name) && there) {
+      problems.push(`${name}: on Netlify's ${context}, missing from ${
+        file}. Paste ${FROM_NETLIFY.get(name)} into ${file}.`);
     } else if (!value && isOptional(sample, name) && there) {
       problems.push(`${name}: empty in ${file}, set on Netlify's ${
         context}.`);

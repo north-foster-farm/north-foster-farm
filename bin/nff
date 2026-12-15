@@ -485,7 +485,8 @@ const USAGE = `Usage:
                                       sample lists on Netlify, secrets as
                                       secret, and read the rest back.
                                       Never deletes; skips local-only keys
-                                      Then asks "Deploy <context> now?
+                                      and any key the file has no value
+                                      for. Then asks "Deploy <context> now?
                                       [Y/n]", or --allow-deploy goes
                                       ahead; otherwise ends on a "not
                                       live until deployed" line
@@ -1143,9 +1144,19 @@ const envCommand = async () => {
     }
 
     const pushed = await pushEnv(cli, plan, target, site);
+    // Netlify keeps whatever it holds for a name the file leaves empty.
+    const blank = plan.skipped.filter((n) => !sample.local.includes(n));
+    const said = [`Set ${pushed.set.length} keys on ${target} of site ${
+      site}`];
 
-    out(`Set ${pushed.set.length} keys on ${target} of site ${site}${
-      plan.skipped.length ? `; skipped ${plan.skipped.join(", ")}` : ""}.`);
+    if (sample.local.length) {
+      said.push(`skipped ${sample.local.join(", ")} (local only)`);
+    }
+    if (blank.length) {
+      said.push(`left ${blank.join(", ")} alone on Netlify, with no value ` +
+        `in ${file}`);
+    }
+    out(`${said.join("; ")}.`);
     if (pushed.error) {
       const { name, message } = pushed.error;
       const took = pushed.set.filter((n) => n !== name);

@@ -79,7 +79,8 @@ sees, so a dead page and a silent failure both reach the phone.
   changes` in `data/delivery.json`, 1 January 2027 for the first), the
   first run posts the build hook once so the pages Hugo rendered catch
   up; `rebuilt` in that run's report, `rebuild/<day>` in the jobs
-  store. It needs `PICKUP_SCHEDULE_HOOK` set on Netlify too (`netlify
+  store. It needs `PICKUP_SCHEDULE_HOOK` on Netlify, which `bin/nff env
+  push` sets from the env file (2026-12-15: this said `netlify
   env:set`); unset, nothing is posted. A hook that fails is tried
   again each run and shows as a `rebuild` error, for a week.
 - **Refund check.** 07:00 daily: every refund not yet settled is asked

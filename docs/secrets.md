@@ -159,7 +159,7 @@ of every row.
 | `DEV_NOTIFICATIONS_EMAIL` | address (dev@northfosterfarm.com), configuration | each environment | env file | us |
 | `ESCALATED_NOTIFICATIONS_EMAIL` | address (office@northfosterfarm.com), configuration | each environment | env file | us |
 | `NETLIFY_AUTH_TOKEN` | secret | macOS Keychain only | password manager | Netlify |
-| `PICKUP_SCHEDULE_HOOK` | build hook URL | env file, and production on Netlify too, for the dated rebuild (2026-12-15: this said env file only) | password manager | Netlify |
+| `PICKUP_SCHEDULE_HOOK` | build hook URL, optional | production; staging, where the jobs read it for the dated rebuild (2026-12-15: this said env file, and production on Netlify by hand) | env file | Netlify |
 | `PAYPAL_*_EMAIL`, `_PASSWORD` | sandbox logins | `.env.staging` only | password manager | PayPal |
 
 *Set on* names the Netlify contexts that hold the value, each with
@@ -915,12 +915,15 @@ first.
 site's own admin API, behind an admin session or a scoped admin key,
 so the personal access token can be deleted.
 
-**`PICKUP_SCHEDULE_HOOK`**: a build hook URL. Leaked, anyone can start
-production builds. Site configuration → Build hooks → delete and
-recreate, then update `.env.production`, the password manager and the
-production context's secret on Netlify, which the jobs' dated rebuild
-reads (`docs/monitoring.md`). 2026-12-15: this left out Netlify, where
-the coordinator set the hook that day on James's word.
+**`PICKUP_SCHEDULE_HOOK`**: a build hook URL, one per context.
+`bin/nff schedule set` reads it from the env file, and the jobs' dated
+rebuild reads it on Netlify (`docs/monitoring.md`), so it lives in both,
+like any other secret, and `env push` sets it. Leaked, anyone can start
+that context's builds. Site configuration → Build hooks → delete and
+recreate, then update the env file and the password manager, and run
+`bin/nff env push`. 2026-12-15: this named production alone, and the
+samples marked the hook local only, so `env check` offered to unset the
+value the coordinator set on Netlify that day on James's word.
 
 **`MAINTENANCE_SECRET`** signs the phone links that flip maintenance
 mode (`docs/maintenance.md`). Whoever holds a link can flip it.
