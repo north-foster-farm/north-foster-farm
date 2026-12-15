@@ -1,0 +1,606 @@
+# Gift cards
+
+The design for #1029 (Gift cards and one account balance beside farm
+credit). James approves it in this file's pull request. Each numbered
+criterion under "Build order" becomes one test, written before the
+code by an agent that does not write the code.
+
+## What it does
+
+A customer adds a gift card to the cart on the order page, for a
+whole-dollar amount, and pays for it with the rest of the order. A
+card goes to its recipient by email on the day the buyer picks, or
+the farm prints it and packs it with the order. The buyer gets a
+numbered receipt. The card is a code. Whoever holds the code adds it
+to an account, and its value becomes that account's gift card
+balance. At checkout the customer chooses whether to use the gift
+card balance, the store credit, both or neither. Gift card money
+never expires and carries no fee.
+
+The farm issues, looks up, redeems, replaces and voids cards from
+`bin/nff giftcards`, prints blank cards to hand out at a market, and
+reads a register of every card sold, spent and outstanding.
+
+## Two balances, one ledger
+
+| | Gift card balance | Store credit |
+| --- | --- | --- |
+| Comes from | A card someone paid for | A grant from the farm |
+| Expires | Never | End of the year granted (December grants: the next year) |
+| Ledger entry | `from.kind: "giftcard"`, `expiresAt: null` | Any other `from.kind` |
+| Covers | Products, then the delivery fee | Products |
+| Voided for abuse | Never | `groups credit --void` |
+| On account deletion | Reissued as a new card | Given up |
+| In Square | Order discount "Gift card", and a lower delivery charge | Order discount "Store credit" |
+
+Both live in the ledger `lib/credit.mjs` already keeps, one record
+per account under `credit/<address hash>` in the customers store. An
+entry written before this change has no gift card kind, so it reads
+as store credit, and nothing migrates.
+
+The ledger keeps its functions and their meaning. `balanceOf`,
+`creditBalance`, `heldBy`, `spendCredit` and `restoreCredit` take a
+`kind` of `"credit"` (the default) or `"giftcard"` and touch only
+entries of that kind. `grantGiftCard(stores, email, { amount, card,
+now })` adds the gift card entry `giftcard/<card number>`, once per
+card.
+
+## Cards
+
+A card is one record in the orders store, which the nightly backup
+already covers whole.
+
+| Key | Holds |
+| --- | --- |
+| `giftcard/<number>` | The card: its sale, its value, where the value went |
+| `giftcard-code/<sha256 of code>` | `{ number }`, the only way from a code to its card |
+| `giftcard-seq/<year>` | The last number given out that year |
+| `giftcard-open/<number>` | A marker while the jobs still owe the card something |
+| `giftcard-key/<idempotency key>` | `{ number }`, so a retried purchase finds its card |
+
+```js
+{
+  number: "2026-002",            // the card's ID number, YEAR-NNN
+  receipt: "GC-2026-002",        // the numbered receipt, and Square's
+                                 // reference_id
+  amount: 5000,                  // cents, a whole number of dollars
+  soldAt, state: "RI",           // the record Rhode Island asks for
+  origin: "site" | "farm" | "print" | "reissue",
+  order: "NFF-2612-ABCD" | null, // the order that bought it
+  by: "email" | "print",         // how it travels
+  status: "blank" | "pending" | "active" | "void",
+  buyer: { name, email },
+  recipient: { name, email }, message, deliverOn,   // a date
+  codeHash, codeSetAt, codes,    // codes: how many have been minted
+  delivery: { sentAt, n } | null,
+  square: { orderId, paymentId, customerId } | null,
+  payment: { via, method, brand, last4, receiptUrl } | null,
+  spent: [{ at, amount, ref, note, by }],   // the farm redeems in person
+  claimed: { at, email, amount, grantedAt } | null,
+  voided: { at, amount, reason, refunded } | null,
+  emails: {},                    // which emails have gone, as on an order
+}
+```
+
+A card's balance is `amount` less its `spent`, `claimed` and `voided`
+amounts.
+
+**Numbers** continue the certificates issued by hand: `YEAR-NNN`,
+counted from 001 each year. `2026-001` is the certificate of
+2026-12-12, which the farm enters with `giftcards issue --number`.
+
+**Codes** are 16 characters from the 31-letter alphabet the passes
+use (no 0, O, 1, I or L), shown as `XXXX-XXXX-XXXX-XXXX`: 79 bits.
+Only the hash is stored. A code exists in plain text in the one email
+that carries it. Any resend mints a new code and the old one stops
+working. A code is never logged.
+
+**Wrong codes** count against a limit kept in the auth store
+(`auth.hit`): five misses an hour per address and per signed-in
+account, on the add and balance endpoints together. The refusal says
+what was tried: "Too many gift card codes tried. Wait an hour, then
+try again."
+
+## Buying a card
+
+A gift card is an item on the order page, in a section of its own
+above the products. Choosing it opens a dialog, because a card needs
+more than a quantity:
+
+- the amount: preset buttons and a typed amount, any whole dollar
+  from $1 to $500
+- how it travels: "Email it" or "Print it and pack it with my order"
+- by email: the recipient's name and email address, an optional
+  message, and the day to send it. The day starts as today, so a
+  buyer who leaves it alone never touches a date picker and the card
+  goes out as soon as the order is paid
+- printed: the name to write on it and an optional message
+
+Each card is its own line in the cart, with its amount and where it
+goes ("Gift card, $50, to Sam by email on December 24"), an Edit
+link that reopens the dialog, and Remove. A second card is a second
+line.
+
+A card line adds its amount to what is due and touches nothing else.
+No discount, tier, member price, perk or code applies to it. It does
+not count toward the delivery minimum or free delivery. It holds no
+stock. A balance never pays for it: store credit and gift card money
+come off the products and the fee only.
+
+**Pickup or delivery.** A printed card travels with the order, so
+the order needs a pickup or a delivery like any other, and the
+delivery minimum is met by products alone. An order holding only
+emailed cards has nothing to hand over: the Pickup or delivery
+section gives way to one line, "Nothing to pick up. Your gift card
+goes by email.", the order is recorded with `fulfilment.method:
+"email"`, and it closes itself once its cards are sent. An order
+with products and an emailed card is an ordinary order whose card
+goes by email.
+
+**Payment** is the order's own: card, the wallets or Venmo. When the
+payment is in, each card line becomes a card: the year's next
+number, its receipt number, its value, the date and the state. A
+decline makes none. A retry under the same key makes each once.
+
+Square gets one custom line for each card, "Gift card No. 2026-002",
+untaxed and outside every discount, with the note "Sold in Rhode
+Island. No expiration."
+
+**What goes out.** The buyer's confirmation lists each card by
+number and attaches one numbered receipt PDF per card, in the
+packing slip's style, from the script James used for 2026-001:
+receipt number, card number, value, date and state of sale, how it
+was paid, and the line "This gift card has no expiration date and
+carries no fees. Any balance left after a purchase stays available
+for later use." Every sale gets one, which covers the Rhode Island
+rule for cards over $50.
+
+An emailed card goes to its recipient at the jobs' first run after
+8:00 AM on its send day, or at once when the day is today. The email
+names the giver, the value and the message, shows the code, and
+links to `/gift-cards/redeem/#<code>`. The code rides in the
+fragment, so it never reaches the server's request log. A PDF of the
+card is attached, with the same link as a QR code.
+
+A printed card's PDF is attached to the farm's order notice, and the
+packing slip lists the card by number, so whoever packs the order
+prints it and puts it in.
+
+**Changes and refunds.** Change items leaves a paid order's card
+lines alone. Refunding an order voids each of its cards that is
+unspent and not yet added to an account, and refunds its amount. A
+card already added or spent stays good, and the refund covers the
+rest of the order.
+
+## Cards for a market
+
+The farm prints a batch ahead: `giftcards print --count 25` makes 25
+blank cards, each with a number and a code and no value, and one PDF
+sheet to print and cut. At the stall James writes the value on a
+card and hands it over. Afterward `giftcards activate <number>
+--amount N --paid cash` gives the card its value and its sale date.
+Until then its code is refused like any code that isn't valid. A
+blank card left over is voided or kept for the next market.
+
+## Adding a card to an account
+
+`/gift-cards/redeem/` reads a code from the fragment or a typed
+field and shows the card's number and balance. Signed in, one button
+adds it. Signed out, the page asks for an email address and sends the
+sign-in link. The link returns to this page, with the code kept in
+the browser's session storage, never in the link.
+
+`POST /api/gift-cards/redeem` needs a session. It moves the card's
+whole balance to the account: the card record is swapped to
+`claimed` first, then the ledger takes the grant. A grant that fails
+is finished by the same account's retry or by the jobs. A card
+already claimed by this account answers as done. Any other state
+answers "That code isn't valid."
+
+`POST /api/gift-cards/balance` needs no session and answers a valid
+code with the card's number and balance.
+
+The account page shows both balances and the same add field.
+
+## Paying with a balance
+
+Nothing applies by itself. The order page's Place your order pane
+shows a signed-in customer each balance they hold, with a checkbox:
+
+- "Use gift card balance ($50)"
+- "Use store credit ($12, expires December 31, 2026)"
+
+Both start unchecked. The cart shows a row for each one in use,
+above the total. The request carries `use: { credit, giftCard }`.
+
+Store credit comes off first, so the value that expires goes first.
+It covers products after discounts and never a fee, as the credit
+ledger has always worked. Gift card money then covers what is left
+of the products, then the delivery fee and the area fee. Neither
+pays for a gift card in the cart.
+
+On the order record, `totals.credit` and `totals.giftCard` hold what
+each paid, `totals.giftCardFee` the part of the gift card money that
+went to fees, and `payments` lists them after the money payment:
+money, then `{ via: "giftcard" }`, then `{ via: "credit" }`. An
+order that both cover in full takes no card.
+
+Square gets each as a named order discount on the products. Square
+applies no discount to a service charge, so gift card money spent on
+fees lowers the charges Square is sent: the "Delivery fee" charge
+first, then the "Outside-area fee" charge, and a charge brought to
+zero is left off the order. A note on the order says so. Square's
+total then equals the money due. The sale of the card was already
+counted as a sale in Square, so taking the value off at redemption
+keeps the money from being counted twice, as James worked out for
+2026-001. The site's
+own records hold the full picture: `giftcards report` lists every
+sale, every dollar redeemed and what is still owed.
+
+## Refunds, changes and cancellations
+
+A refund walks an order's payments newest first, as it does today:
+store credit goes back first, then gift card money, then the card or
+Venmo payment. Each goes back to the ledger entries it came from. A
+change to a paid order counts no balance: more to pay is paid in
+money.
+
+A card bought on the site is refunded with its order, as "Buying a
+card" says. `giftcards void <number>` stops any card.
+
+## When an account changes
+
+- **Email change and rename:** the ledger moves with the account.
+  Today it is left behind.
+- **Merge:** as today, every entry moves.
+- **Deletion:** store credit is given up and the ledger is deleted.
+  Today the ledger stays, holding the address. Gift card balance is
+  reissued first as a new card, emailed to the address before the
+  account goes, so nothing paid for is lost. The page says so before
+  the customer confirms.
+- **Retention:** a card's buyer and recipient addresses are scrubbed
+  on the customer records' schedule. The sale record stays: number,
+  value, date, state.
+
+## Email
+
+Every word is a draft for James, shown in the staging library.
+
+| Email | To | When |
+| --- | --- | --- |
+| Your gift card | Recipient | On the send day, card PDF attached |
+| Gift card added | Account | When a card is added to it |
+| Store credit granted | Account | When a grant lands, with its expiry date |
+| Your gift card balance | Account | At deletion, with the reissued card |
+
+A card's sale rides on the order's own email: the confirmation lists
+each card and carries its receipt, and the farm's notice lists each
+card and carries a printed card's PDF.
+
+The order confirmation, the farm's order notice and the packing slip
+gain a line for each balance used. The account page's head names
+each balance, "Store credit: $45" and "Gift card: $50". An order the
+balances cover in full reads "Your balance covers this order: $55,
+nothing to pay." The farm's notice says "from store credit" and
+"from a gift card". "Your payment of $0 came through"
+goes.
+
+## The farm's commands
+
+```
+bin/nff giftcards list [--outstanding] [--year YYYY]
+bin/nff giftcards show <number>
+bin/nff giftcards issue --amount N --buyer <email> [--buyer-name ..]
+                        [--to <email> --to-name .. --message ..]
+                        [--on YYYY-MM-DD] [--paid venmo|cash|check]
+                        [--square-order <id>] [--number YYYY-NNN]
+                        [--sold YYYY-MM-DD] [--no-send]
+bin/nff giftcards redeem <number> --amount N [--note ..]
+bin/nff giftcards claim <number> --to <email>
+bin/nff giftcards resend <number> [--to <email>]
+bin/nff giftcards void <number> --reason ..
+bin/nff giftcards print --count N [--out <file.pdf>]
+bin/nff giftcards activate <number> --amount N
+                        --paid cash|venmo|check|card
+bin/nff giftcards report [--year YYYY]
+bin/nff credit grant <email> <dollars> --reason ..
+```
+
+`issue` records a sale made by hand or at a market. With `--paid` it
+writes the Square customer, order and external payment James made by
+hand for 2026-001. With `--square-order` it attaches a sale already
+in Square. `redeem` takes value off a card presented in person: the
+farm rings the same amount in Square as a discount named for the
+card. `claim` moves a card to a customer's account for them.
+
+Every command that changes a production record writes a log line:
+who, the action, the card's number, the amounts before and after,
+addresses masked. `void`, `redeem`, `claim` and `credit grant` ask
+for the typed confirmation on production.
+
+## Caps
+
+Set in `data/gift-cards.json`, so a change is a data change.
+
+| Cap | Value |
+| --- | --- |
+| One card | $1 to $500, whole dollars |
+| Preset amounts | $25, $50, $75, $100 |
+| Gift card balance on one account | $500 |
+
+A card that would take an account past its cap is refused, and the
+card keeps its value. Both sit far under FinCEN's $2,000 a day.
+There is no cap on what one buyer spends in a day (James,
+2026-12-15).
+
+## The law, point by point
+
+| Rule | Where it is met |
+| --- | --- |
+| No expiry, no wording that suggests one | Gift card entries have no expiry. The receipt, the card and the page say so |
+| No fees | None exist in the code |
+| A record of each sale: date, value, ID number, state | The card record, and the Square order |
+| A numbered receipt over $50 | Every sale gets one |
+| Leftover value reissued | It stays on the card or the account. Balances are whole dollars, so no cash-out under $1 arises |
+| Promotional credit disclosed in writing when given | The grant email and the account page state the expiry |
+
+## Build order
+
+Four pull requests into `next`. Each has criteria tests first, then
+the build, then review by qa and security.
+
+### 1. Two balances on the ledger
+
+1. A ledger entry whose `from.kind` is `"giftcard"` is gift card
+   money. Every other entry, one written before this change
+   included, is store credit.
+2. `grantGiftCard` adds an entry with `expiresAt: null` and the id
+   `giftcard/<card>`, refuses an amount that is not a whole number of
+   dollars in cents above zero, and adds nothing the second time for
+   the same card.
+3. A gift card entry is live at any date, a year-end and ten years
+   on included.
+4. `balanceOf` and `creditBalance` report store credit by default and
+   gift card money with `kind: "giftcard"`. Neither includes the
+   other.
+5. `spendCredit` with a `kind` spends only entries of that kind and
+   throws when that kind's balance is short, whatever the other
+   holds.
+6. `heldBy` and `restoreCredit` with a `kind` read and restore only
+   that kind. A restore of gift card money returns to the gift card
+   entries the order spent.
+7. `voidCredit` voids store credit and leaves every gift card entry
+   as it was.
+8. `sweepStrandedCredit` returns a day-old hold of either kind whose
+   order never appeared.
+9. `mergeLedger` moves entries of both kinds.
+10. A customer's email change and the farm's rename move the ledger
+    to the new address, with both kinds, and leave none at the old.
+11. `/api/me` reports `giftCard` (cents) beside `credit`, and
+    `creditExpires`, the store credit's live grants as
+    `[{ amount, expiresAt }]`, soonest first. A member's are on
+    `member` as today's `credit` is.
+12. `bin/nff groups credit <email>` prints each entry's kind and
+    both balances.
+13. A write to a ledger while it is being moved is never discarded:
+    a spend, a restore or a grant that lands on the old address
+    between the move's read and its end either shows in the new
+    address's ledger afterward or was refused with nothing taken.
+14. After a move the old address holds no ledger, and a spend against
+    it is refused.
+15. A refund made after a customer's email change, after the farm's
+    rename and after a customer merge restores to the ledger at the
+    customer's current address, in the kind the order spent.
+16. A ledger move writes its log line even when a read after the move
+    fails, and a rerun of a finished move moves nothing and loses
+    nothing.
+17. Every ledger function that takes a `kind` throws on a value that
+    is neither `"credit"` nor `"giftcard"`.
+
+### 2. Checkout chooses
+
+1. `computeTotals` applies store credit only when `use.credit` is
+   true and gift card money only when `use.giftCard` is true. With
+   neither, the total is the same as for a customer with no balance.
+2. With both, store credit comes off first, on products after
+   discounts only. Gift card money then covers what is left of the
+   products, then the delivery fee and the area fee, and the total
+   never goes below zero.
+3. `POST /api/orders` refuses `use` without a session with "Sign in
+   to use your balance." and applies nothing for a session whose
+   request has no `use`.
+4. A paid order records `totals.credit` and `totals.giftCard`, and
+   its payments in the order money, gift card, store credit, each with
+   its amount.
+5. An order both balances cover in full is paid with no card, and
+   the ledger holds exactly what the order's totals say of each kind.
+6. A decline, a refusal or a failure that is not retried returns
+   both kinds in full. A retry under the same key spends neither
+   twice.
+7. The Square order carries an order discount named "Store credit"
+   for credit and one named "Gift card" for the gift card money spent
+   on products. Gift card money spent on fees lowers the delivery
+   charge, then the outside-area charge, by that amount, and Square's
+   total equals the money due.
+8. A full refund returns the store credit, then the gift card money,
+   then the money payment, each to where it came from. A partial
+   refund takes them in that order.
+9. The order page shows a checkbox for each balance the signed-in
+   customer holds, unchecked, each with its amount, and store credit
+   with its soonest expiry date. A customer with no balance sees
+   neither.
+10. Checking a box redraws the cart with a row for that balance and
+    a lower total. Unchecking it restores them.
+11. The account page shows the gift card balance and the store credit
+    as two lines, and only store credit shows an expiry date.
+12. One `paidWith`, shared by the order page and the account page,
+    names a gift card payment and a store credit payment, and says
+    nothing about a card for an order with no card payment (#732,
+    Credit and family orders read "paid with Card").
+13. The order confirmation and the farm's order notice list each
+    balance used, and no email says a payment of $0 came through.
+14. A store credit grant sends its account one email that states the
+    amount and the expiry date. A grant already told sends none.
+15. `bin/nff credit grant` adds a store credit grant with the year-end
+    expiry, logs it, and sends that email.
+
+### 3. Cards
+
+1. `issueCard` gives the year's next number, writes the card and
+   its `giftcard-code` record, and returns the plain code once. Two
+   cards issued at the same moment get different numbers.
+2. A code has 16 characters from the passes' alphabet. The card
+   record and every log line hold no plain code.
+3. Redeeming a valid code with a session moves the card's whole
+   balance to that account's gift card balance, once. The same
+   account's second try answers as done and moves nothing.
+4. A redeem whose grant fails after the claim is finished by a retry
+   and by the jobs, and the balance arrives once.
+5. An unknown code, a void card, a pending card, an empty card and a
+   card another account claimed all get the same answer and move
+   nothing.
+6. The sixth wrong code in an hour from one address or one account
+   is refused with the limit's message, and a right code is refused
+   too until the hour passes.
+7. A redeem that would take the account past its cap is refused, and
+   the card keeps its balance.
+8. The balance endpoint answers a valid code with the number and
+   balance, and nothing that names the buyer or recipient.
+9. `giftcards redeem` takes an amount off an unclaimed card and
+   refuses more than its balance. `claim` moves a card to an account.
+   `void` stops a card. `resend` mints a new code, sends it, and the
+   old code stops working. Each writes its log line with addresses
+   masked.
+10. `giftcards issue --number 2026-001 --sold 2026-12-12 --no-send`
+    enters a card with that number and date, sends nothing, and the
+    next card issued in 2026 is `2026-002`.
+11. `giftcards report` lists each card with its sale date, value,
+    amount spent, amount claimed and balance, and totals what is
+    outstanding.
+12. Deleting an account with a gift card balance issues a new card
+    for the balance, emails it to the address, and leaves no ledger.
+    Deleting one with only store credit leaves no ledger.
+13. Retention scrubs a card's buyer and recipient and keeps its
+    number, value, sale date and state.
+14. The redeem page adds a card for a signed-in customer, and takes
+    a signed-out one through sign-in and back with the code kept.
+15. The account page's add field adds a card and shows the new
+    balance.
+16. `lib/giftcards.mjs` is on the record-shape check's list.
+17. `giftcards print --count N` makes N blank cards, each with a
+    number and a code and no value, and one PDF sheet of them. A
+    blank card's code gets the answer an unknown code gets.
+18. `giftcards activate <number> --amount N --paid ..` gives a blank
+    card its value and sale date and makes it active, once, logs it,
+    and refuses an amount outside the card's caps.
+
+### 4. Cards in the cart
+
+1. The order page offers a gift card. Choosing it opens a dialog
+   that takes a whole-dollar amount within the caps, by preset or
+   typed, and how the card travels: by email (a name, an email
+   address, an optional message of 300 characters or fewer, a send
+   day from today to one year out) or printed (a name, an optional
+   message). The send day starts as today, and a card set up without
+   touching it is sent when the order is paid.
+2. Each card set up is its own cart line, showing its amount and
+   where it goes, and can be edited and removed.
+3. A card line adds its amount to the total and to nothing else: no
+   discount, tier, member price, perk or code applies to it, it does
+   not count toward the delivery minimum or free delivery, and it
+   holds no stock.
+4. Store credit and gift card money never pay for a card line.
+5. An order holding only emailed cards asks for no pickup or
+   delivery, is recorded with `fulfilment.method: "email"`, and
+   closes itself once its cards are sent.
+6. An order with a printed card needs a pickup or delivery, and its
+   delivery minimum is met by products alone.
+7. A paid order issues one card for each card line, with its number,
+   receipt number, value, date, state and the order's id, and Square's
+   order holds one untaxed line for each, named for its number and
+   outside every discount.
+8. A declined payment issues no card. A retry under the same key
+   issues each card once.
+9. The buyer's confirmation lists each card by number and attaches a
+   numbered receipt PDF for each, naming the receipt number, card
+   number, value, date and state of sale, and the no-expiry line.
+10. An emailed card reaches its recipient once, with a working code:
+    at once when its send day is today, otherwise on its day and not
+    before.
+11. A printed card's PDF goes to the farm with the order notice, and
+    the packing slip lists the card by number.
+12. Refunding an order voids each of its cards that is unspent and
+    not added to an account, and refunds its amount. A card added or
+    spent stays good and is left out of the refund.
+13. Change items leaves a paid order's card lines as they were.
+14. No page, email or PDF gives a gift card an expiry date or a fee.
+
+## Names the code uses
+
+| Thing | Name |
+| --- | --- |
+| Ledger kinds | `"credit"` (the default) and `"giftcard"` |
+| Gift card grant | `grantGiftCard(stores, email, { amount, card, now })`, entry `giftcard/<card number>`. `from.card` is the number, never the code |
+| Totals | `computeTotals({ ..., credit, giftCard, use })`, result `credit`, `giftCard`, `total` |
+| Order request | `use: { credit, giftCard }` |
+| Refusal with no session | 422, `errors.payment`: "Sign in to use your balance." |
+| Payments on the record | `{ via: "giftcard" }`, `{ via: "credit" }` |
+| A covered order's `payment.via` | `"giftcard"` if gift card money paid any part, else `"credit"` |
+| The order answer's `payment` | The money payment when there is one |
+| Paid with | `paidWith` in `assets/scripts/order/lib/paid-with.mjs`: "Gift card", "Store credit" |
+| Gift card money on fees | `totals.giftCardFee`, only when above zero |
+| A card in the cart | a line `{ giftCard: { amount, by, to, email, message, on } }`, `fulfilment.method: "email"` for an order of emailed cards only |
+| Grant email | `creditGranted`, sent by `tellGrants` in `lib/credit-notice.mjs`, entry marked `toldAt` |
+| Farm grant | `from: { kind: "farm", reason }`, log event `credit.grant` |
+| Cards | `netlify/functions/lib/giftcards.mjs`: `issueCard`, `getCard`, `cardBalance`, `findByCode`, `redeemCard`, `finishClaims`, `spendCard`, `claimCard`, `voidCard`, `reissueCode`, `reportCards`, `scrubCards` |
+| Redeem answers | `added`, `already`, `invalid`, `over_cap` |
+| Endpoints | `netlify/functions/gift-cards.mjs`: `POST /api/gift-cards/redeem` (401 with no session), `POST /api/gift-cards/balance`, 422 `errors.code` for a bad code, 429 at the limit |
+| CLI | `bin/giftcards.mjs`, log events `giftcard.issue`, `.redeem`, `.claim`, `.resend`, `.void` |
+| Emails | `giftCard`, `giftCardAdded`, `giftCardReissued`. The sale rides on the order's own confirmation and farm notice |
+| Caps | `data/gift-cards.json`: `min`, `max`, `presets`, `accountMax`, in dollars |
+| Page hooks | `[data-use-gift-card]`, `[data-use-credit]`, `[data-cart-gift-card]`, `[data-cart-credit]`, `[data-gift-card-balance]`, `[data-credit-balance]`, `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]` |
+| Test seeding | `giftCardGrant { email, amount, card }`, `giftCardIssue { amount }`, `giftCardDelete { number }` |
+
+The card's own record is what makes a grant happen once: the ledger
+alone would let one card reach two accounts. A card reissued when an
+account is deleted stores no address. Scrubbing follows
+`SCRUB_AFTER_YEARS` in `lib/forget.mjs`.
+
+## Rolling back
+
+Code from before step 1 reads a gift card entry as expired, and its
+spend sort throws on the entry's missing expiry, which breaks farm
+credit at checkout for that account. Once any card has been added to
+an account, a rollback past step 1 needs maintenance mode until the
+site rolls forward again. `docs/rollback.md` says so.
+
+## Decided
+
+James, 2026-12-15, in chat and on this document's pull request:
+
+- A gift card is bought in the cart, with a dialog to set it up, and
+  travels by email or printed with the order.
+- Using a card needs an account.
+- Gift card money can pay the delivery fee. Store credit cannot.
+- Refund order: store credit, then gift card money, then money.
+- Caps: a card is any whole dollar from $1 to $500, an account's
+  gift card balance tops out at $500, and there is none per buyer
+  per day.
+- The send day always starts as today, so buying a card needs no
+  date chosen.
+- At a market the farm hands out pre-printed cards and activates
+  them afterward.
+- A lost card that was never added to an account is replaced with a
+  new code.
+- The promotional balance is called store credit, on the site, in
+  email and in Square.
+- Gift cards ship with the release now waiting.
+
+Open, for the accountant: whether a card's sale belongs on the books
+as a sale, with its value taken off at redemption as built, or as a
+liability. The site's records support either.
+
+## Not in this build
+
+Cards mailed by a print service, a farm page for the stall, cash-outs
+and a reminder before store credit expires.
