@@ -53,7 +53,7 @@ jobs:
     # Every browser's system libraries, so no apt runs (#556). Keep
     # the tag and digest in step with @playwright/test, as in
     # e2e-run.yml (test/workflows.test.mjs checks the tag).
-    container: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 # v1.65.1-noble
+    container: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5 # v1.65.2-noble
     timeout-minutes: 120
     # A container job runs run: steps with sh (dash on this image) unless
     # a shell is declared, and Run and Alert are bash (#648). bash runs

@@ -154,9 +154,18 @@ Where installing a patched version would pull in young transitive
 packages, adopt an older patched version, or hold the transitive one
 with `overrides` in `package.json`.
 
-Overrides in force: none. The last, minimatch 11.0.3 for
-GHSA-g3hv-75wg-m249 (#522), went on 2026-11-22, once ESLint 10.15.0
-asked for the patched minimatch ^11.0.5 itself.
+Overrides in force (2026-12-15; this said none):
+
+- **css-what 8.1.0**, for GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942
+  and GHSA-9j36-46c5-8qff, fixed only in 8.1.0. svgo 4.1.0, the
+  latest, and its css-select 6.0.0 ask for `css-what ^7`. svgo gives
+  the same output on every tracked SVG (`npm run check:svg`) and on a
+  selector-heavy sample under either major. Drop the override once
+  svgo asks for a patched css-what itself.
+
+The last before it, minimatch 11.0.3 for GHSA-g3hv-75wg-m249 (#522),
+went on 2026-11-22, once ESLint 10.15.0 asked for the patched
+minimatch ^11.0.5 itself.
 
 ## Remediation runs on events, not deadlines
 
