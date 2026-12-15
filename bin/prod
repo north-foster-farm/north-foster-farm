@@ -43,7 +43,7 @@ if command -v sass; then
     tar -xvf "$DARTSASS_BINARY_TARBALL"
 
     echo "☞ Moving Dart Sass into bin directory..."
-    cp -r dart-sass/* "$BIN_DIR"
+    cp -R dart-sass/* "$BIN_DIR"
     rm -rf dart-sass*;
   fi
 else
@@ -57,7 +57,7 @@ else
   tar -xvf "$DARTSASS_BINARY_TARBALL"
 
   echo "☞ Moving Dart Sass into bin directory..."
-  cp -r dart-sass/* "$BIN_DIR"
+  cp -R dart-sass/* "$BIN_DIR"
   rm -rf dart-sass*;
 fi
 

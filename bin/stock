@@ -177,8 +177,8 @@ save() {
   echo "Wrote $rel"
   summary
 
-  if git -C "$root" --no-pager status --porcelain \
-    | grep -qvE "^.. $rel\$"; then
+  if grep -qvE "^.. $rel\$" \
+    < <(git -C "$root" --no-pager status --porcelain); then
     echo "Other changes in the working tree; commit $rel yourself."
     exit 0
   fi
