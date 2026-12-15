@@ -8,7 +8,8 @@ import {
   window,
 } from "../hotfix.mjs";
 import {
-  COMMAND, KEPT, NAME, REQUIRED, SPARES, dropRecord, lanesLine, writeRecord,
+  COMMAND, KEPT, NAME, REQUIRED, SPARES, dropRecord, holding, lanesLine,
+  writeRecord,
 } from "./common.mjs";
 import { pushing } from "./push.mjs";
 import { checkRebuilt, rebuild, refuseMerges } from "./rebuild.mjs";
@@ -63,11 +64,13 @@ const tookAny = async (git, heads) => {
 
 // The record goes before the push, so --abort can undo a push cut off
 // after origin took it, and goes again when origin took none of it. It
-// is never written over: a record already there refuses this run.
-const pushFirst = async (o, deps, heads, built) => {
+// is never written over: a record already there refuses this run. It
+// names this run as its owner, so no other run deletes it while this
+// one is under way (#1049).
+const pushFirst = (o, deps, heads, built) => holding(async (owner) => {
   writeRecord(o.record, {
     main: heads.main, staging: heads.staging, next: heads.next,
-    rebuiltStaging: built.staging, rebuiltNext: built.next,
+    rebuiltStaging: built.staging, rebuiltNext: built.next, owner,
   });
 
   let result;
@@ -86,7 +89,7 @@ const pushFirst = async (o, deps, heads, built) => {
     dropRecord(o.record);
   }
   raise(result);
-};
+});
 
 const reportFirst = (out, { main, next, staging }, built, lanes) => {
   for (const line of [

@@ -84,7 +84,7 @@ const planAbort = (out, heads, record, landed) => {
 
 // The commits kept on LANDED, and the git commands that bring them back
 // onto next once a fresh run has rebased it.
-const reportLanded = async (git, out, record, landed) => {
+export const reportLanded = async (git, out, record, landed) => {
   const base = record.rebuiltStaging;
   const commits = await git(["log", "--reverse", "--format=%h %s",
     `${base}..${landed}`]);

@@ -258,8 +258,11 @@ passed, and those run on a push to `next`.
    it replays, or a rebuilt branch whose tree differs from its old
    self merged with `main`. It records the commits it found and built
    in `nff-rebase-staging-record.json` in the git common directory,
-   written whole and never over another record, so it refuses while
-   one is there. Then, inside a window on the "no force-push or
+   written whole and linked into place, never over another record, so
+   it refuses while one is there. The record names the process that
+   wrote it, and while that run is under way every other run leaves
+   the record alone and refuses (2026-12-15, #1049). Then, inside a
+   window on the "no force-push or
    deletion" ruleset (25361439), force-pushes `next` to the rebuilt
    `staging` and keeps the rebuilt `next` as `rebase-staging/next` and
    the old one as `rebase-staging/was-next`. Pass: `git rev-parse
@@ -276,7 +279,10 @@ passed, and those run on a push to `next`.
    ```
    It refuses unless `main`, `staging`, `next` and both spare
    branches on origin are exactly as the record has them, naming any
-   that differs. Then, in a second window, it forces `staging` to
+   that differs, and pushes nothing from a record whose rebuilt `next`
+   is not built on its rebuilt `staging`, or whose rebuilt `staging`
+   is not built on its `main`. Then, in a second window, it forces
+   `staging` to
    that commit and `next` to the rebuilt `next`, and deletes both
    spare branches and the record. While a check is still running it
    refuses and says to run it again. A check that ended any other way
@@ -286,7 +292,12 @@ passed, and those run on a push to `next`.
    Ctrl-C, a failed restore of the ruleset) is never undone: run it
    again, and it moves `next` on if it has not moved, deletes what is
    left of the spare branches and the record, and says the rebase is
-   done. Pass: `git merge-base --is-ancestor origin/main
+   done. A record left by a second run that finished but died before
+   removing it, with `staging` promoted since, is no dead end: a
+   plain run sees no spare branch and origin's `staging` and `next`
+   built on the rebuilt commits, removes the record, says so and
+   stops, and a new rebase can start (2026-12-15, #1049). Pass:
+   `git merge-base --is-ancestor origin/main
    origin/staging; echo $?` and
    the same for `origin/staging` and `origin/next` each print `0`,
    and `git ls-remote --heads origin 'rebase-staging/*'` prints
@@ -308,7 +319,10 @@ passed, and those run on a push to `next`.
    keep a landing while `rebase-staging/landed` is already on origin.
    An abort that reached origin but reported a failure leaves only
    the record, which the next run of either form deletes, saying what
-   it found and starting nothing. Pass:
+   it found and starting nothing. When that abort kept a landing, the
+   run first prints the commands that bring it back, base commit
+   included, since the record that holds the base goes next
+   (2026-12-15, #1049). Pass:
    `git rev-parse origin/next` prints the old `next` the command
    named, and `git ls-remote --heads origin 'rebase-staging/*'`
    prints only `rebase-staging/landed`, if anything landed. Then
@@ -316,7 +330,9 @@ passed, and those run on a push to `next`.
    bring the landed commits back with the commands it printed:
    `git switch -c landed origin/rebase-staging/landed`, then
    `git rebase --onto origin/next <rebuilt staging>`, landed on
-   `next` as any change lands. Delete `rebase-staging/landed` after.
+   `next` as any change lands. `<rebuilt staging>` is the old one, the
+   SHA the abort printed, which the landing was built on, not the one
+   the fresh run made. Delete `rebase-staging/landed` after.
 6. **Tell the lanes it names to rebase,** once step 4 has passed,
    each with `git rebase --onto origin/next <old next>`, the SHA it
    prints, then open landings on `next` again and start the release
@@ -333,7 +349,15 @@ under hotfix's own filename (`nff-hotfix-ruleset-25361439.json`), so
 a later `bin/nff hotfix` refuses while the file is there. It restores
 the ruleset on exit and on INT, TERM and HUP, and reads the whole
 ruleset back, every guarded field, before it deletes the saved copy.
-A record that cannot be read is refused, never trusted, with its
+Each `gh` call and `git push` inside a window times out after
+`NFF_WINDOW_TIMEOUT_MS` milliseconds, five minutes when unset: the
+hung process is killed, the ruleset restored and read back, and the
+command exits non-zero with a refusal that says the call timed out
+and the ruleset is restored. A push that timed out may have reached
+origin all the same, so run it again with `--dry-run` to see where
+things stand. `staging` takes the rebuilt commit by promote's gate:
+only GitHub Actions runs of a check count, and the latest of them
+decides. A record that cannot be read is refused, never trusted, with its
 file named and what to do.
 Each push logs `rebase-staging.push` with the branch and its commits
 before and after: a line sent to the log store before the push
@@ -345,12 +369,13 @@ guards the ruleset is the admin scope of the `gh` token, and every
 local agent on this Mac shares that token.
 
 Some failures surface only at the next run of this command or of
-`bin/nff hotfix`: a `kill -9`, a hung `gh` call or push, or a laptop
-that sleeps inside a window leaves the ruleset narrowed and the saved
-copy in place until the next run refuses on it. That, with two older
-weaknesses, is #1049 (Release tools: check gate by app and latest
-run, hotfix's spare branch, window timeouts). (2026-12-15: this
-section said the command was not built and listed what it must do.)
+`bin/nff hotfix`: a `kill -9` or a laptop that sleeps inside a window
+leaves the ruleset narrowed and the saved copy in place until the
+next run refuses on it. (2026-12-15: this section said the command
+was not built and listed what it must do. Later that day, #1049,
+Release tools: check gate by app and latest run, hotfix's spare
+branch, window timeouts, took a hung `gh` call or push off this
+list, since both now time out.)
 
 ## A bad dependency: two cases
 

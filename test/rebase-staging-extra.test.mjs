@@ -15,33 +15,10 @@ import {
   readRecord, recordPath, writeRecord,
 } from "../bin/rebase-staging/common.mjs";
 import {
-  CHECKS_PATH, CONFLICT, PLAIN, commit, guards, F, head, ok, pushTargets,
-  refs, refused, world,
+  CHECKS_PATH, CONFLICT, PLAIN, guards, F, head, ok, pushTargets, refs,
+  refused,
 } from "./hotfix-world.mjs";
-
-// `main` one commit past where `staging` was cut, by `change`.
-const mainMoved = (change) => world({
-  shape: async (s, c, seed) => {
-    c.H = await commit(s, seed, ...change);
-    await s(["push", "-q", "origin", `${c.H}:refs/heads/main`]);
-  },
-});
-
-// One run, with no real waits. -> { error, text }.
-const go = async (t, flags = {}) => {
-  const printed = [];
-  let error;
-
-  try {
-    await rebaseStagingCommand([], {
-      flags, out: (line) => printed.push(String(line)),
-    }, { ...t.deps, sleep: async () => {} });
-  } catch (e) {
-    error = e;
-  }
-
-  return { error, text: [...printed, error?.message ?? ""].join("\n") };
-};
+import { go, mainMoved } from "./rebase-staging-world.mjs";
 
 const pushesMain = (args) => args[0] === "push"
   && pushTargets(args).some((x) => x.dst === "main");

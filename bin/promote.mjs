@@ -230,10 +230,33 @@ export const pushedAt = (activity, sha, types = PUSH_TYPES) => activity
   .filter((a) => types.includes(a.activity_type) && a.after === sha)
   .map((a) => a.timestamp).sort().at(-1);
 
-// The names of the checks that finished green on a commit.
-export const passedChecks = (runs) => new Set(runs
-  .filter((r) => r.status === "completed" && r.conclusion === "success")
-  .map((r) => r.name));
+// The only app whose check runs count (#1049): another app may make a
+// run of the same name.
+export const ACTIONS_APP = "github-actions";
+
+// When a run ended, or began if it has not ended. -> ms, or 0.
+const runTime = (r) => Date.parse(r.completed_at ?? r.started_at ?? "") || 0;
+
+// The run that decides check `name` on a commit (#1049): the latest of
+// its GitHub Actions runs, a skipped run set aside while any other run
+// of it exists. -> the run, or undefined when there is none, or every
+// run was skipped.
+export const decidingRun = (runs, name) => {
+  const mine = runs
+    .filter((r) => r.name === name && r.app?.slug === ACTIONS_APP);
+  const counted = mine.filter((r) => r.conclusion !== "skipped");
+
+  return counted.sort((a, b) => runTime(b) - runTime(a)
+    || Number(b.id ?? 0) - Number(a.id ?? 0))[0];
+};
+
+export const isGreen = (r) => r?.status === "completed"
+  && r.conclusion === "success";
+
+// The names of the checks whose deciding run finished green on a
+// commit.
+export const passedChecks = (runs) => new Set([...new Set(runs
+  .map((r) => r.name))].filter((name) => isGreen(decidingRun(runs, name))));
 
 export const missingChecks = (runs, target) => {
   const passed = passedChecks(runs);

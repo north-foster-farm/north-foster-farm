@@ -225,15 +225,17 @@ export const changedArgs = (base) => ["diff", "--name-only",
 // GitHub's REST API through gh, signed in already: parsed JSON, or the
 // text of a log. gh refuses an answer holding an escape sequence, as a
 // Playwright log's colors do, unless told to pass it (#623); what it
-// passes is printed only through printable().
+// passes is printed only through printable(). `signal`, when given,
+// kills gh once it aborts (bin/hotfix.mjs's window timeout, #1049).
 export const ghArgs = (path, { method = "GET", body } = {}) => ["api",
   "-X", method, "--allow-escape-sequences", path,
   ...(body === undefined ? [] : ["--input", "-"])];
 
-export const ghApi = (path, { method = "GET", body } = {}) =>
+export const ghApi = (path, { method = "GET", body, signal } = {}) =>
   new Promise((resolve, reject) => {
     const args = ghArgs(path, { method, body });
-    const child = spawn("gh", args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("gh", args,
+      { stdio: ["pipe", "pipe", "pipe"], signal });
     let stdout = "";
     let stderr = "";
 

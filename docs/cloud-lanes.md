@@ -623,7 +623,9 @@ prints the plan and changes nothing.
    drop the hotfix in. It names
    each commit dropped because `main` has a copy of it, and each the
    rebuild emptied otherwise. Then it force-pushes `next` to the rebuilt
-   staging and keeps the rebuilt next as `hotfix/rebuilt`. `staging`
+   staging and keeps the rebuilt next as `hotfix/rebuilt`, writing
+   that commit first to `nff-hotfix-rebuilt` in the git common
+   directory. `staging`
    stays at `main`, since the "required checks" ruleset (25361919)
    lets it take only a commit whose checks passed, and those run only
    on a push to `next`, `staging` or `main`.
@@ -631,8 +633,13 @@ prints the plan and changes nothing.
    `next`, `bin/nff hotfix finish` again moves `staging` to that
    commit and `next` to `hotfix/rebuilt`, both fast-forwards. It
    refuses, naming each check not yet green, until all three are. It
-   then deletes the `hotfix/*` branches and names the lanes that must
-   rebase. So `staging` takes only what a push to `next` proved.
+   refuses too, pushing nothing and naming both commits, unless
+   `hotfix/rebuilt` on origin is exactly the commit that file holds,
+   so a commit added to the branch since rides nowhere; on a machine
+   without the file it refuses as well (2026-12-15, #1049). It then
+   deletes the `hotfix/*` branches and the file and names the lanes
+   that must rebase. So `staging` takes only what a push to `next`
+   proved.
 
 `start` and the first `finish` force-push inside a window on the
 "no force-push or deletion" ruleset (25361439). Each refuses unless
@@ -644,7 +651,13 @@ that copy, up to three tries, and reads it back; Ctrl-C, SIGTERM and
 SIGHUP restore it too before the command exits. A signal before the
 push keeps the push from starting; one during it cannot, so the
 message says the push may have gone through and to run the command
-with `--dry-run` to see where things stand. The file goes once
+with `--dry-run` to see where things stand. Each `gh` call and
+`git push` inside the window gives up after `NFF_WINDOW_TIMEOUT_MS`
+milliseconds, five minutes when unset, read as the window opens: the
+hung process is killed, the ruleset restored, and the command exits
+with a refusal that says the call timed out and the ruleset is
+restored (2026-12-15, #1049). A push that timed out may still have
+reached origin, so `--dry-run` comes next. The file goes once
 the read-back matches. A read-back that differs is an error naming
 the ruleset, and the file stays. The second `finish` only
 fast-forwards and opens no window. Neither the "linear history"
@@ -655,7 +668,8 @@ checks.
 Every `start` and `finish` first refuses while that file is left or
 the live ruleset lacks `next` or `staging`, and never restores it by
 itself. A run killed hard inside the window (a crash, `kill -9`, the
-laptop asleep mid-push) leaves both, and the refusal says what to do:
+laptop asleep mid-push, which no timeout reaches) leaves both, and the
+refusal says what to do:
 
 1. `gh api repos/north-foster-farm/north-foster-farm/rulesets/25361439`
    shows the live ruleset. If it covers `next`, `staging` and `main`,

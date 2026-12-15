@@ -19,7 +19,9 @@
 // undoes run one from its record while `staging` is untouched. A run
 // two that origin took is finished by the next run, never undone, and
 // a record origin holds nothing of is removed (rebase-staging/
-// finish.mjs). It never pushes `main` and rebases no lane, but names
+// finish.mjs), as is one whose rebase origin has since built on. A
+// record whose run one is still under way is left alone (#1049). It
+// never pushes `main` and rebases no lane, but names
 // the lanes that must rebase. Each push is logged before it is sent
 // and after (rebase-staging/push.mjs).
 
@@ -30,9 +32,11 @@ import {
 import { shipNow } from "./promote-release.mjs";
 import { abortRun } from "./rebase-staging/abort.mjs";
 import {
-  KEPT, NAME, phaseOf, readRecord, recordPath,
+  KEPT, NAME, phaseOf, readRecord, recordPath, refuseInUse,
 } from "./rebase-staging/common.mjs";
-import { finishRun, leftRun } from "./rebase-staging/finish.mjs";
+import {
+  clearedRun, finishRun, isDone, leftRun,
+} from "./rebase-staging/finish.mjs";
 import { firstRun } from "./rebase-staging/first.mjs";
 import { secondRun } from "./rebase-staging/second.mjs";
 
@@ -127,12 +131,21 @@ const RUNS = {
   second: [finishRun, abortRun],
 };
 
+// A record whose run one is under way is left alone, and one whose
+// rebase is done is removed (#1049).
 const route = async (o, d, heads, abort) => {
   const record = readRecord(o.record);
 
   if (!record) return abort ? abortRun(o, d, heads) : fresh(o, d, heads);
+  refuseInUse(o.record, record);
 
-  return RUNS[phaseOf(record, heads)][abort ? 1 : 0](o, d, heads, record);
+  const phase = phaseOf(record, heads);
+
+  if (phase === "first" && await isDone(d.git, heads, record)) {
+    return clearedRun(o, d, heads, record);
+  }
+
+  return RUNS[phase][abort ? 1 : 0](o, d, heads, record);
 };
 
 export const rebaseStagingCommand = async (rest, { flags = {}, out },

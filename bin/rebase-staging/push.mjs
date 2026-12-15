@@ -40,12 +40,13 @@ const send = async (out) => {
 
 // One atomic push of `updates` ({ ref, was, to }), each ref leased on
 // where it was ("" for one that must not exist yet) and deleted when it
-// has no `to`. -> the push, for window() to run.
-export const pushing = ({ git, out }, updates) => async () => {
+// has no `to`. -> the push, for window() to run with its own git, which
+// times out (#1049).
+export const pushing = ({ git, out }, updates) => async (timed = { git }) => {
   note(updates, "starting");
   await send(out);
   try {
-    await git(["push", "--atomic",
+    await timed.git(["push", "--atomic",
       ...updates.map((u) => `--force-with-lease=refs/heads/${u.ref}:${u.was}`),
       "origin", ...updates.map((u) => `${u.to ?? ""}:refs/heads/${u.ref}`)]);
   } catch (error) {

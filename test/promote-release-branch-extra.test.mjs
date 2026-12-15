@@ -166,7 +166,10 @@ describe("bin/promote-release.mjs", () => {
 const E2E = JSON.parse(readFileSync(
   new URL("fixtures/github/e2e-staging-runs.json", import.meta.url), "utf8"));
 const GREEN = [...new Set(Object.values(REQUIRED_CHECKS).flat())]
-  .map((name) => ({ name, status: "completed", conclusion: "success" }));
+  .map((name) => ({
+    name, status: "completed", conclusion: "success",
+    app: { slug: "github-actions" },
+  }));
 
 const githubAt = (head) => [
   [/check-runs/, () => ({ "check_runs": GREEN })],

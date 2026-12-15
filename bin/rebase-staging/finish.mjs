@@ -11,7 +11,10 @@ import {
   RULESET, fetchHeads, isAncestor, lanesToRebase, listed, raise, short,
   window,
 } from "../hotfix.mjs";
-import { COMMAND, KEPT, LANDED, NAME, SPARES, dropRecord } from "./common.mjs";
+import { reportLanded } from "./abort.mjs";
+import {
+  COMMAND, KEPT, LANDED, NAME, SPARES, dropRecord, refuseUnsound,
+} from "./common.mjs";
 import { pushing } from "./push.mjs";
 import { reportSecond } from "./second.mjs";
 
@@ -63,6 +66,7 @@ const planFinish = (out, updates) => {
 };
 
 export const finishRun = async (o, deps, heads, record) => {
+  await refuseUnsound(deps.git, o.record, record);
   await refuseStrays(deps.git, heads, record);
 
   const updates = updatesOf(heads, record);
@@ -84,14 +88,28 @@ export const finishRun = async (o, deps, heads, record) => {
   deps.out("The rebase is done.");
 };
 
-// What a record origin holds nothing of means, and what an abort kept.
-const found = (file, record, now) => `${printable(file)} records a first `
+// What a record origin holds nothing of means.
+const found = (file, record) => `${printable(file)} records a first `
   + `run of ${NAME} origin holds nothing of: next is at ${
     short(record.next)} and staging at ${short(record.staging)}, where `
   + `that run found them, and ${SPARES} are gone. An --abort that reached `
   + "origin but reported a failure leaves this, as does a first run whose "
-  + `push origin refused.${now[LANDED] ? ` ${LANDED} (${
-    short(now[LANDED])}) holds what an abort kept.` : ""}`;
+  + "push origin refused.";
+
+// What an abort kept on LANDED, with the commands that bring it back,
+// printed while the record that holds their base commit is still there
+// (#1049). A LANDED not built on the record's rebuilt staging is only
+// named: this record holds no base for it.
+const keptLanding = async ({ git, out }, record, landed) => {
+  if (await isAncestor(git, record.rebuiltStaging, landed)) {
+    await reportLanded(git, out, record, landed);
+
+    return;
+  }
+  out(`${LANDED} (${short(landed)}) is on origin, but it is not built on `
+    + `this record's rebuilt staging (${short(record.rebuiltStaging)}), so `
+    + "it is left as it is for a person to bring back.");
+};
 
 // A record origin holds nothing of, removed unless origin moved since
 // this run fetched it, as when another run is under way.
@@ -105,15 +123,46 @@ export const leftRun = async (o, deps, heads, record) => {
       + `${COMMAND} --dry-run to see where things stand. Nothing changed.`);
   }
 
-  const what = found(o.record, record, now);
+  const what = found(o.record, record);
+
+  deps.out(o.dryRun ? `--dry-run: nothing is changed. ${what} This run `
+    + "would delete the record." : what);
+  if (now[LANDED]) await keptLanding(deps, record, now[LANDED]);
+  if (o.dryRun) return;
+  dropRecord(o.record);
+  deps.out(`The record is deleted. To rebase staging onto main from the `
+    + `start: ${COMMAND}.`);
+};
+
+// Whether a record's rebase is done though its record is left (#1049):
+// no spare branch on origin, and origin's staging and next built on the
+// rebuilt staging and next, as when a run two that died before removing
+// the record was followed by an ordinary promote.
+export const isDone = async (git, heads, record) => {
+  const { staging, next } = heads;
+
+  if (Object.values(KEPT).some((name) => heads[name])) return false;
+  if (!staging || !next
+    || !await isAncestor(git, record.rebuiltStaging, staging)) return false;
+
+  return isAncestor(git, record.rebuiltNext, next);
+};
+
+// A done rebase's record, removed: nothing else changes.
+export const clearedRun = (o, { out }, heads, record) => {
+  const what = `${printable(o.record)} records a rebase of ${NAME} that `
+    + `is done: staging (${short(heads.staging)}) and next (${
+      short(heads.next)}) are built on the rebuilt staging (${
+      short(record.rebuiltStaging)}) and next (${short(record.rebuiltNext)}) `
+    + "it records, and no spare branch is left.";
 
   if (o.dryRun) {
-    deps.out(`--dry-run: nothing is changed. ${what} This run would `
-      + "delete the record.");
+    out(`--dry-run: nothing is changed. ${what} This run would remove the `
+      + "record.");
 
     return;
   }
   dropRecord(o.record);
-  deps.out(`${what} The record is deleted. To rebase staging onto main `
-    + `from the start: ${COMMAND}.`);
+  out(`${what} The record is removed. To rebase staging onto main again, `
+    + `once main is ahead of it: ${COMMAND}.`);
 };

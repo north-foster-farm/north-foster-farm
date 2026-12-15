@@ -10,10 +10,10 @@ import { printable } from "../e2e/dispatch.mjs";
 import {
   RULESET, checkRuns, lanesToRebase, listed, raise, short, window,
 } from "../hotfix.mjs";
-import { missingChecks } from "../promote.mjs";
+import { ACTIONS_APP, decidingRun, missingChecks } from "../promote.mjs";
 import {
   ABORT, COMMAND, KEPT, NAME, REQUIRED, SPARES, drift, dropRecord,
-  lanesLine,
+  lanesLine, refuseUnsound,
 } from "./common.mjs";
 import { pushing } from "./push.mjs";
 
@@ -43,15 +43,22 @@ const recorded = (file, heads, record) => {
   return record;
 };
 
-// The required checks not yet passed on a commit: those whose every run
-// has ended, with how, and those still to finish or start.
-const verdictOf = (runs) => {
-  const ended = (name) => {
-    const mine = runs.filter((r) => r.name === name);
+// How a required check ended, by promote's gate (#1049): its deciding
+// run's conclusion, "skipped" when every GitHub Actions run of it was
+// skipped, or "" while it has not ended or not run.
+const endedAs = (runs, name) => {
+  const run = decidingRun(runs, name);
 
-    return mine.length && mine.every((r) => r.status === "completed")
-      ? [...new Set(mine.map((r) => r.conclusion))].join(" and ") : "";
-  };
+  if (run) return run.status === "completed" ? String(run.conclusion) : "";
+
+  return runs.some((r) => r.name === name && r.app?.slug === ACTIONS_APP)
+    ? "skipped" : "";
+};
+
+// The required checks not yet passed on a commit: those whose deciding
+// run has ended, with how, and those still to finish or start.
+const verdictOf = (runs) => {
+  const ended = (name) => endedAs(runs, name);
   const missing = missingChecks(runs, "staging");
 
   return {
@@ -108,6 +115,9 @@ export const reportSecond = (out, record, lanes) => {
 export const secondRun = async (o, deps, heads, given) => {
   const { git, api } = deps;
   const record = recorded(o.record, heads, given);
+
+  await refuseUnsound(git, o.record, record);
+
   const lanes = await lanesToRebase(git, heads, record.next, record.main);
   const verdict = verdictOf(await checkRuns(api, record.rebuiltStaging));
 

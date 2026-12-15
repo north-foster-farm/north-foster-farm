@@ -285,7 +285,17 @@ this said three rulesets, none with a bypass actor):
 - `no force-push or deletion: next, staging, main` (25361439).
   `bin/nff hotfix start` and `finish` narrow it to `main` alone for
   their force-pushes and restore it after ("Hotfix" in
-  `docs/cloud-lanes.md`).
+  `docs/cloud-lanes.md`), as `bin/nff rebase-staging` does. Inside
+  that window each `gh` call and `git push` times out after
+  `NFF_WINDOW_TIMEOUT_MS`, five minutes by default, and the command
+  kills it, restores the ruleset and exits non-zero (2026-12-15,
+  #1049). What still relies on the next run to report a window left
+  open is a process that cannot run its restore: a `kill -9`, a crash
+  of Node itself, or a laptop that sleeps inside the window, whose
+  timers stop with it. The ruleset then stays narrowed to `main`, and
+  the saved copy stays in the git common directory, until the next
+  run of either command refuses on the file or on the narrowed
+  ruleset and says how to restore it.
 - Linear history (25898866) on all three, though GitHub still names it
   `linear history: next, staging` (2026-11-18, #612: this said linear
   history on `next` and `staging` only, so that `main` could take a
@@ -320,7 +330,13 @@ check belongs to its SHA. So:
   agreed ruleset for that branch requires (`REQUIRED_CHECKS` in
   `bin/promote.mjs`): `lint-and-test`, `supply-chain`, `codeql` and
   `build`, plus `record-shape` for `staging` and `release-audit` for
-  `main`. For `main` it also requires the commit to be the head of an
+  `main`. A check counts only from the GitHub Actions app, and only
+  its latest run on the commit, by its end time, decides: a run of
+  the same name by another app, or an older success under a later
+  failure, does not pass. A skipped run is set aside while another
+  run of the check exists (2026-12-15, #1049; `decidingRun` in
+  `bin/promote.mjs`, which `rebase-staging` and `hotfix finish`
+  share). For `main` it also requires the commit to be the head of an
   open staging-to-main pull request from this repository's `staging`,
   with an `LGTM` label put on after the push that brought the commit
   to `staging` (from the repository's activity, not the commit date,

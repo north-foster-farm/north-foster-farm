@@ -157,7 +157,17 @@ export const world = async ({ base = {}, shape } = {}) => {
   // CI's verdict on a commit origin took as a head: "green", "partial"
   // (codeql has not run) or "none" (nothing has run yet).
   const ci = () => t.ci;
-  const heads = () => new Set(t.pushes()
+  // Every push origin took, the world's own set-up pushes first. CI ran
+  // on those too, but t.pushes() leaves them out (2026-12-15, #1049):
+  // a test asks what came after the world was built.
+  const logged = () => readFileSync(log, "utf8").split("\n").filter(Boolean)
+    .map((line) => {
+      const [push, old, now, ref] = line.split(" ");
+
+      return { push, old, now, ref };
+    });
+  const built = logged().length;
+  const heads = () => new Set(logged()
     .filter((p) => /^refs\/heads\/(next|staging|main)$/.test(p.ref))
     .map((p) => p.now));
   const gh = github(events, { ci, heads });
@@ -206,12 +216,7 @@ export const world = async ({ base = {}, shape } = {}) => {
         return t.answer;
       },
     },
-    pushes: () => readFileSync(log, "utf8").split("\n").filter(Boolean)
-      .map((line) => {
-        const [push, old, now, ref] = line.split(" ");
-
-        return { push, old, now, ref };
-      }),
+    pushes: () => logged().slice(built),
   };
 
   return t;

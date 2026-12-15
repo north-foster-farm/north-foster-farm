@@ -28,7 +28,10 @@
 // `staging` and `main`, writes the saved copy to a file in the git
 // common directory, narrows the ruleset to `main` alone, pushes,
 // restores the saved copy in a finally (three tries) and reads it back.
-// SIGINT, SIGTERM and SIGHUP restore it too before the process exits.
+// SIGINT, SIGTERM and SIGHUP restore it too before the process exits,
+// and each git or gh call inside it times out after
+// NFF_WINDOW_TIMEOUT_MS (#1049). Step 2 moves nothing unless
+// `hotfix/rebuilt` is exactly the commit step 1 recorded pushing there.
 // The file goes only once the read-back matches; a read-back that
 // differs is an error naming the ruleset. Every run first refuses while
 // that file is left or the live ruleset is narrowed, and never restores
@@ -50,7 +53,7 @@ import { createInterface } from "node:readline/promises";
 import { promisify } from "node:util";
 
 import { ghApi, printable } from "./e2e/dispatch.mjs";
-import { REPO } from "./promote.mjs";
+import { REPO, decidingRun, isGreen } from "./promote.mjs";
 
 const execute = promisify(execFile);
 
@@ -79,6 +82,10 @@ export const COVERED = ["next", "staging", "main"];
 export const FLAGS = ["dry-run", "yes"];
 // The waits between the restore's three tries, in milliseconds.
 export const BACKOFF = [1000, 2000];
+// How long one `gh` call or `git push` inside the window may take, in
+// milliseconds, unless NFF_WINDOW_TIMEOUT_MS says otherwise (#1049).
+export const WINDOW_TIMEOUT_MS = 5 * 60 * 1000;
+const TIMEOUT_VAR = "NFF_WINDOW_TIMEOUT_MS";
 // The signals that restore the ruleset before the process exits, with
 // the exit code each leaves.
 export const SIGNALS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
@@ -125,10 +132,11 @@ export const USAGE = `
 export const tidy = (args, stdout) => (args.includes("-z")
   ? String(stdout) : String(stdout).replace(/\s+$/, ""));
 
-const realGit = async (args) => {
+// `signal`, when given, kills the git process once it aborts.
+const realGit = async (args, { signal } = {}) => {
   try {
     return tidy(args, (await execute("git", args,
-      { maxBuffer: 64 * 1024 * 1024 })).stdout);
+      { maxBuffer: 64 * 1024 * 1024, signal })).stdout);
   } catch (error) {
     throw Object.assign(new Error(printable(`git ${args.join(" ")}: ${
       String(error.stderr || error.message).trim()}`)), {
@@ -370,16 +378,69 @@ const restoreSaved = async ({ api, sleep }, body, file) => {
     + `${printable(file)}. ${howToRestore(file)}`);
 };
 
-// The force-push window. `push()` runs while ruleset 25361439 covers
-// `main` alone; the saved copy is written to `file` first, goes back
-// after the push whatever happens, on a signal too, and is read back.
-// Throws only before it narrows anything (the ruleset not whole, the
-// file already there). A signal before the push starts stops it from
-// starting; one after cannot, so its message says the push may have
-// gone through. `command` names the command after bin/nff ("hotfix
-// start", "rebase-staging"), for that message.
+// NFF_WINDOW_TIMEOUT_MS, read when a window opens. -> milliseconds.
+export const windowTimeout = (env = process.env) => {
+  const raw = env[TIMEOUT_VAR];
+
+  if (raw === undefined || raw === "") return WINDOW_TIMEOUT_MS;
+
+  const ms = Number(raw);
+
+  if (!Number.isSafeInteger(ms) || ms <= 0) {
+    throw new Error(`Refused: ${TIMEOUT_VAR} is ${printable(raw)}, not a `
+      + "whole number of milliseconds above 0. Nothing is pushed.");
+  }
+
+  return ms;
+};
+
+// What a timed-out call was, for its message.
+const gitName = (args) => `git ${printable(args.slice(0, 1).join(" "))}`;
+const apiName = (path, { method = "GET" } = {}) => `gh api ${
+  printable(method)} ${printable(path)}`;
+
+// `call` (git or api) given up on after `ms`: its signal aborts, which
+// kills a child process, and it rejects with an error that says it
+// timed out.
+const bounded = (call, ms, name) => (first, options = {}) => {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(Object.assign(new Error(`${name(first, options)} timed out `
+        + `after ${ms} ms and was stopped`), { timedOut: true }));
+    }, ms);
+  });
+
+  return Promise.race([call(first, { ...options, signal: controller.signal }),
+    timeout]).finally(() => clearTimeout(timer));
+};
+
+// The deps a window works through: each git and api call bounded by
+// NFF_WINDOW_TIMEOUT_MS.
+const timedDeps = (deps) => {
+  const ms = windowTimeout();
+
+  return {
+    ...deps, git: bounded(deps.git, ms, gitName),
+    api: bounded(deps.api, ms, apiName),
+  };
+};
+
+// The force-push window. `push(timed)` runs while ruleset 25361439
+// covers `main` alone; the saved copy is written to `file` first, goes
+// back after the push whatever happens, on a signal too, and is read
+// back. Every git and gh call in it, the push's through `timed`, times
+// out after NFF_WINDOW_TIMEOUT_MS (#1049), so a hung one is given up on
+// and the ruleset restored. Throws only before it narrows anything (the
+// ruleset not whole, the file already there). A signal before the push
+// starts stops it from starting; one after cannot, so its message says
+// the push may have gone through. `command` names the command after
+// bin/nff ("hotfix start", "rebase-staging"), for that message.
 // -> { pushError, rulesetError }.
-export const window = async (deps, file, push, command) => {
+export const window = async (given, file, push, command) => {
+  const deps = timedDeps(given);
   const { api, signals, out } = deps;
   const saved = await api(RULESET_PATH);
   const why = notWhole(saved);
@@ -438,7 +499,7 @@ export const window = async (deps, file, push, command) => {
     await api(RULESET_PATH, { method: "PUT", body: narrowed(saved) });
     halt();
     pushing = true;
-    await push();
+    await push(deps);
   } catch (error) {
     pushError = error;
   } finally {
@@ -455,6 +516,13 @@ export const raise = ({ pushError, rulesetError }) => {
       rulesetError.message += ` The push failed too: ${said(pushError)}`;
     }
     throw rulesetError;
+  }
+  if (pushError?.timedOut) {
+    throw new Error(`Refused: ${printable(pushError.message)} inside the `
+      + `window, so this run stopped waiting. Ruleset ${RULESET} is `
+      + "restored and read back. A push may have gone through all the "
+      + "same: check where origin stands before you run it again.",
+    { cause: pushError });
   }
   if (pushError) {
     throw new Error(`The push failed and ruleset ${RULESET} is restored: ${
@@ -647,7 +715,8 @@ const start = async ({ dryRun, yes, out, file }, deps) => {
 
   try {
     result = await window(deps, file,
-      () => forcePush(git, { next, staging }, { next: main, staging: main }),
+      (timed) => forcePush(timed.git, { next, staging },
+        { next: main, staging: main }),
       "hotfix start");
   } catch (error) {
     // The window refused before it narrowed anything: nothing moved.
@@ -1018,6 +1087,70 @@ const putBack = async (git) => {
   await tryGit(git, ["config", "--local", "--unset", FROM_KEY]);
 };
 
+// What step 1 pushes to `hotfix/rebuilt`, on this machine (#1049): a
+// file in the git common directory, written before the push and
+// deleted with the hotfix branches. Step 2 moves nothing unless
+// `hotfix/rebuilt` on origin is exactly that commit.
+const KEPT_REBUILT = "nff-hotfix-rebuilt";
+const SHA = /^[0-9a-f]{40}$/;
+
+export const rebuiltPath = async (git) => join(await git(["rev-parse",
+  "--path-format=absolute", "--git-common-dir"]), KEPT_REBUILT);
+
+// -> the commit step 1 pushed, or undefined when none is kept.
+const keptRebuilt = (file) => {
+  const text = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+
+  return SHA.test(text) ? text : undefined;
+};
+
+// One atomic push: `next` to the rebuilt staging (`rs`), forced and
+// leased on main, and the rebuilt next (`rn`) as a new branch, not
+// forced, kept on this machine first. When the rebuilt staging is main
+// itself, `next` stays and no window is needed.
+// -> { pushError, rulesetError }.
+const pushRebuilt = async (deps, file, { main, rs, rn }) => {
+  const { git } = deps;
+  const keep = `${rn}:refs/heads/${REBUILT}`;
+
+  writeFileSync(await rebuiltPath(git), `${rn}\n`, { mode: 0o600 });
+  if (rs !== main) {
+    return window(deps, file, (timed) => timed.git(["push", "--atomic",
+      `--force-with-lease=refs/heads/next:${main}`, "origin",
+      `${rs}:refs/heads/next`, keep]), "hotfix finish");
+  }
+  try {
+    await git(["push", "origin", keep]);
+  } catch (error) {
+    return { pushError: error };
+  }
+
+  return {};
+};
+
+// Refused unless `hotfix/rebuilt` on origin (`rebuilt`) is the commit
+// step 1 pushed there. -> the file that keeps it.
+const refuseMovedRebuilt = async (git, rebuilt) => {
+  const file = await rebuiltPath(git);
+  const kept = keptRebuilt(file);
+
+  if (kept === rebuilt) return file;
+  if (kept) {
+    throw new Error(`Refused: ${REBUILT} on origin is ${short(rebuilt)}, `
+      + `not ${short(kept)}, the commit the first hotfix finish pushed `
+      + `there (kept in ${printable(file)}), so it moved since. Nothing is `
+      + `pushed. Put ${REBUILT} back at ${short(kept)} and land what was `
+      + "added by its pull request once the hotfix is done, then run "
+      + "bin/nff hotfix finish again.");
+  }
+  throw new Error("Refused: this machine has no record of the commit the "
+    + `first hotfix finish pushed to ${REBUILT} (${printable(file)}), so `
+    + `it cannot tell whether ${REBUILT} (${short(rebuilt)}) is that `
+    + "commit. Run bin/nff hotfix finish on the machine that ran the "
+    + "first; with no such machine, the branches need a person. Nothing "
+    + "is pushed.");
+};
+
 // Step 1 of `finish`: rebuild, check, then `next` to the rebuilt staging
 // and the rebuilt next to `hotfix/rebuilt`.
 const finishFirst = async ({ dryRun, out, file }, deps, heads) => {
@@ -1205,23 +1338,7 @@ const finishFirst = async ({ dryRun, out, file }, deps, heads) => {
     }
   }
 
-  // One atomic push: `next` to the rebuilt staging, forced and leased on
-  // main, and the rebuilt next as a new branch, not forced. When the
-  // rebuilt staging is main itself, `next` stays and no window is needed.
-  const keep = `${rn}:refs/heads/${REBUILT}`;
-  let result = {};
-
-  if (rs === main) {
-    try {
-      await git(["push", "origin", keep]);
-    } catch (error) {
-      result = { pushError: error };
-    }
-  } else {
-    result = await window(deps, file, () => git(["push", "--atomic",
-      `--force-with-lease=refs/heads/next:${main}`, "origin",
-      `${rs}:refs/heads/next`, keep]), "hotfix finish");
-  }
+  const result = await pushRebuilt(deps, file, { main, rs, rn });
 
   if (!result.pushError) {
     out(`next is now ${short(rs)}, the rebuilt staging, and the rebuilt `
@@ -1259,11 +1376,11 @@ export const checkRuns = async (api, sha) => {
   return runs;
 };
 
-// The required checks with no completed run that succeeded. A skipped
-// run of the same name neither passes nor fails one.
-export const unproven = (runs) => REQUIRED.filter((name) => !runs.some(
-  (run) => run.name === name && run.status === "completed"
-    && run.conclusion === "success"));
+// The required checks not green by promote's gate (#1049): the latest
+// GitHub Actions run of each decides, a skipped run set aside while any
+// other run of it exists.
+export const unproven = (runs) => REQUIRED
+  .filter((name) => !isGreen(decidingRun(runs, name)));
 
 // Whether step 2's pushes already went through, so a run again after a
 // failed delete only deletes (round 3, F). They did when `next` is
@@ -1309,6 +1426,7 @@ const deleteHotfixBranches = async (git, heads, branches, out) => {
       + `${said(error)}. staging and next have moved; run bin/nff hotfix `
       + "finish again, which then only deletes them.", { cause: error });
   }
+  rmSync(await rebuiltPath(git), { force: true });
   out(`Deleted ${branches.map(printable).join(", ")}.`);
 };
 
@@ -1333,6 +1451,7 @@ const finishSecond = async ({ dryRun, out }, { git, api }, heads) => {
   const rebuilt = heads[REBUILT];
   const hn = heads[PLACEHOLDER.next];
 
+  await refuseMovedRebuilt(git, rebuilt);
   if (!await isAncestor(git, next, rebuilt)) {
     throw new Error(`Refused: next (${short(next)}) is not part of `
       + `${REBUILT} (${short(rebuilt)}), so next has moved since the first `
