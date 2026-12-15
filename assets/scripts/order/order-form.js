@@ -7,6 +7,7 @@ import {
 import {
   nextRoundOpens, roundsWhen, withPlaces,
 } from "./lib/group.mjs";
+import { balanceNote } from "./lib/balance-words.mjs";
 import { postedDelivery } from "./lib/posted.mjs";
 import { summarize } from "./lib/summary.mjs";
 import { computeTotals, dollars } from "./lib/totals.mjs";
@@ -27,6 +28,7 @@ import {
   formatPhone, prefill, showContact, wirePhone,
 } from "./form/contact.js";
 import { all, pulse, qs } from "./form/dom.js";
+import { chosenBalances, drawBalances } from "./form/balances.js";
 import { Links } from "./form/links.js";
 import { createStore, initialState } from "./form/order-state.mjs";
 import { editIdFrom, pageData } from "./form/page-data.mjs";
@@ -339,10 +341,16 @@ export class OrderForm {
       && !this.state.editing) {
       this.applyGroup("").catch(() => {});
     }
-    // Credit kept after leaving a group (#495): it comes off any order
-    // signed in, as the server takes it.
-    this.update({ ownCredit: Number(who.credit) || 0 });
-    if (this.state.ownCredit && !this.state.member && !this.state.editing) {
+    // The account's balances (#1029): a member's on `member`, and the
+    // store credit kept after leaving a group (#495) beside the gift
+    // card money otherwise. Each is offered with a box, and comes off
+    // only once its box is checked, as the server takes it.
+    const held = who.member || who;
+
+    this.update({ ownCredit: Number(held.credit) || 0 });
+    this.update({ giftCard: Number(held.giftCard) || 0 });
+    this.update({ creditExpires: held.creditExpires || [] });
+    if (!this.state.editing) {
       this.update({ credit: this.state.ownCredit });
       this.refresh();
     }
@@ -781,6 +789,8 @@ export class OrderForm {
       passFee: s.passFee,
       editing: s.editing,
       credit: s.credit,
+      giftCard: s.giftCard,
+      use: this.use(),
       perks: this.perkTypes(),
     }));
   }
@@ -1002,16 +1012,46 @@ export class OrderForm {
     return lockOf({ member: this.state.member, ...this.pricedOn() });
   }
 
-  // A member's credit in the payment section (#471): what it covers
-  // and what is left to pay. Covering the whole order, it is the
-  // payment: the card and the wallets step aside and the button
-  // places the order with nothing to charge. Draft wording.
+  // The balances the customer chose (#1029), from the boxes in Place
+  // your order (form/balances.js). A change to a paid order uses none.
+  use() {
+    return this.state.editing ? null : chosenBalances(this.form);
+  }
+
+  // The order's `use`, only when a box is checked, so an order that
+  // uses no balance posts as it always has.
+  useField() {
+    const use = this.use();
+
+    return use && (use.credit || use.giftCard) ? { use } : {};
+  }
+
+  // A box for each balance the account holds, none while a paid order
+  // is being changed.
+  renderBalances() {
+    const s = this.state;
+
+    drawBalances(this.form, {
+      held: {
+        credit: s.credit, giftCard: s.giftCard,
+        creditExpires: s.creditExpires,
+      },
+      shown: s.signedIn && !s.editing,
+      timeZone: s.terms.timeZone,
+    });
+  }
+
+  // The account's balances in the payment section (#471, #1029): what
+  // they cover and what is left to pay. Covering the whole order, they
+  // are the payment: the card and the wallets step aside and the
+  // button places the order with nothing to charge.
   renderCredit(totals) {
     const note = qs(this.form, "[data-credit-note]");
 
     if (!note) return;
 
-    const used = (totals && totals.credit) || 0;
+    const used = ((totals && totals.credit) || 0)
+      + ((totals && totals.giftCard) || 0);
     // A family order (#514) has nothing to pay either, and places the
     // same way.
     const family = !!totals && totals.discountPerk === "family"
@@ -1023,10 +1063,7 @@ export class OrderForm {
       // Approved by James (#514, 2026-11-02).
       note.textContent = "There's nothing to pay on this order.";
     } else if (used > 0) {
-      note.textContent = covered
-        ? `Your credit covers this order: ${dollars(used)}, nothing to pay.`
-        : `${dollars(used)} of your credit comes off; ${
-          dollars(totals.total)} to pay.`;
+      note.textContent = balanceNote(used, totals.total);
     }
     if (covered !== this.covered) {
       this.covered = covered;
@@ -1083,6 +1120,9 @@ export class OrderForm {
 
     const method = this.method();
     const way = this.way();
+
+    this.renderBalances();
+
     const totals = this.totals();
 
     this.renderWindows();
@@ -1483,6 +1523,8 @@ export class OrderForm {
       // Whether that code came by the group's link (#495).
       ...(this.state.groupCode && this.state.groupLinked
         ? { groupLink: true } : {}),
+      // The balances chosen (#1029), only when any is.
+      ...this.useField(),
       claimedTotal: this.totals().total,
       website: qs(this.form, "[name='website']").value,
     };
@@ -1671,7 +1713,8 @@ export class OrderForm {
       index: this.index, terms: s.terms, now: this.dates.now(),
       editing: s.editing, group: s.group, code: s.code,
       schedule: this.dates.schedule(), lock: this.lock(), credit: s.credit,
-      pass: s.pass, passFee: s.passFee, perks: this.perkTypes(),
+      giftCard: s.giftCard, use: this.use(), pass: s.pass, passFee: s.passFee,
+      perks: this.perkTypes(),
     }));
 
     // Group orders posts as a pickup day (#749), so a missing round

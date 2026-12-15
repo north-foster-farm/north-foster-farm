@@ -231,8 +231,10 @@ export const recordRefund = async (
         ...(refund.edit ? { edit: refund.edit } : {}),
         // Handed back by the farm itself (#181): no processor to ask.
         ...(refund.byHand ? { byHand: true } : {}),
-        // Credit put back on the member's ledger (#471).
-        ...(refund.via === "credit" ? { via: "credit" } : {}),
+        // A balance put back on the account's ledger: store credit
+        // (#471) or gift card money (#1029).
+        ...(refund.via === "credit" || refund.via === "giftcard"
+          ? { via: refund.via } : {}),
       }],
     });
   }, "refund.recorded", now).catch(async (error) => {

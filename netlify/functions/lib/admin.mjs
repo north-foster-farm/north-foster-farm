@@ -43,9 +43,10 @@ import {
   deleteByEmail, deleteCustomer, deleteOrder, dueOn, getCartOf, getCustomer,
   getOrder, keptFee,
   listCheckouts, moveStatus, ordersFor, paidByHand, paidTotal, paymentRef,
-  paymentsOf, questionOpen, refundedTotal, saveCustomer, setStatus,
-  settledRefunds, supportKey,
+  paymentsOf, questionOpen, refundedTotal, refundsOf, saveCustomer,
+  setStatus, settledRefunds, supportKey,
 } from "./records.mjs";
+import { balancePaid } from "./balance-spend.mjs";
 import { paymentPending } from "./pay-pending.mjs";
 import { mailLinks, orderUrlFor } from "./site.mjs";
 import * as squareApi from "./square.mjs";
@@ -876,7 +877,14 @@ export const refundOrder = async (stores, id, {
     throw new Error(`The refund must be between $0.01 and ${dollars(left)}.`);
   }
 
-  const stamp = now.getTime();
+  // The time, in base 36, and how many refunds the order has already:
+  // two partial refunds at one instant would otherwise share a key,
+  // and the ledger, which goes back once per key (#684), would take the
+  // second for the first (#1029, step 2). Base 36 keeps the key Square
+  // is sent within its 45 characters (square.mjs squareKey). Each
+  // refund the farm makes takes a new key, so none from before this
+  // form is ever sent again.
+  const stamp = `${now.getTime().toString(36)}n${refundsOf(order).length}`;
   const marker = { key: base || `refund-${id}-${stamp}`,
     at: now.toISOString() };
 
@@ -941,24 +949,28 @@ const refundPayments = async (stores, order, {
     const key = `${base || `refund-${id}-${stamp}`}-${i}`;
     let refund;
 
-    if (p.via === "credit") {
-      // A member's credit (#471) goes back on the ledger it came
-      // from, first (it is the newest payment), and the record says
-      // so. Nothing is asked of Square or PayPal. The refund's key
-      // names it on the ledger, so it goes back once (#684), even
-      // when an edit's refund is retried by its key.
+    if (balancePaid(p)) {
+      // Store credit (#471) and gift card money (#1029) go back on the
+      // ledger they came from, store credit first, then gift card money
+      // (the newest payments), and the record says so. Nothing is asked
+      // of Square or PayPal. The refund's key names it on the ledger,
+      // so it goes back once (#684), even when an edit's refund is
+      // retried by its key.
       // All of it or nothing: a ledger that holds less against the
       // order fails the refund before anything is recorded or asked
       // of a processor (QA on gift cards, step 1).
       const { restored } = await restoreCredit(stores,
-        order.creditFrom || order.customer.email,
-        { orderId: id, amount: take, refundId: key, now, whole: true });
+        order.creditFrom || order.customer.email, {
+          orderId: id, amount: take, refundId: key, now, whole: true,
+          kind: p.via,
+        });
 
       if (restored < take) {
         throw new Error(`Only ${dollars(restored)} of the ${dollars(take)} ` +
-          `of credit on ${id} went back. Nothing was recorded.`);
+          `of ${p.via === "credit" ? "store credit" : "gift card money"} ` +
+          `on ${id} went back. Nothing was recorded.`);
       }
-      refund = { status: "COMPLETED", via: "credit", restored };
+      refund = { status: "COMPLETED", via: p.via, restored };
     } else if (paidByHand(p)) {
       // Money the farm took by hand (#181): Square holds a note of it,
       // not the money, so the farm hands it back itself and the record

@@ -14,7 +14,9 @@ import {
 } from "./admin.mjs";
 import { requestLink } from "./auth.mjs";
 import { MAX_OFFSET } from "./clock.mjs";
-import { balanceOf, deleteLedger, grantCredit } from "./credit.mjs";
+import {
+  GIFT_CARD, balanceOf, deleteLedger, grantCredit, grantGiftCard,
+} from "./credit.mjs";
 import { getGroupRecord, joinGroup, setGroupCode } from "./groups.mjs";
 import terms from "./terms.mjs";
 import { runJobs } from "./jobs.mjs";
@@ -294,7 +296,18 @@ export const OPS = {
 
     return { balance: balanceOf(ledger, new Date()) };
   },
-  // The spec's credit, spent or not, gone when the run is done.
+  // Gift card money for the spec to spend (#1029): `amount` in cents,
+  // once per `card`, straight onto the ledger as a redeemed card would
+  // put it. -> the account's gift card balance.
+  giftCardGrant: async (stores, { email, amount, card }) => {
+    const ledger = await grantGiftCard(stores, need(email, "email"), {
+      amount: Number(amount), card: need(card, "card"),
+    });
+
+    return { balance: balanceOf(ledger, new Date(), GIFT_CARD) };
+  },
+  // The spec's store credit and gift card money, spent or not, gone
+  // when the run is done: the whole ledger goes.
   creditClear: async (stores, { email }) => {
     await deleteLedger(stores, need(email, "email"));
 

@@ -4,6 +4,7 @@
 // carry exactly what the Orders and Receipts tabs show. Pure: the
 // page names the file and saves it.
 
+import { paidWith } from "../../order/lib/paid-with.mjs";
 import { today } from "../../order/lib/zoned.mjs";
 
 export const METHOD = {
@@ -24,11 +25,6 @@ const STATUS = {
   // From before the checkout moved onto the page.
   submitted: "Awaiting payment",
   abandoned: "Not paid",
-};
-
-const WALLETS = {
-  applepay: "Apple Pay", googlepay: "Google Pay", cashapp: "Cash App Pay",
-  venmo: "Venmo",
 };
 
 // Cents as a plain number a spreadsheet sums: 1250 -> "12.50".
@@ -77,19 +73,6 @@ export const howOf = (order) => {
   if (p) return p.gone || !p.name ? type : `${type}, ${p.name}`;
 
   return METHOD[f.method] || f.method || "";
-};
-
-// "Visa ending 4242", "Apple Pay", "Venmo".
-export const paidWith = (payment) => {
-  const p = payment || {};
-
-  if (WALLETS[p.method]) return WALLETS[p.method];
-
-  const brand = String(p.brand || "card").toLowerCase()
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
-
-  return p.last4 ? `${brand} ending ${p.last4}` : brand;
 };
 
 const sum = (items) => (items || []).reduce((s, x) => s + (x.amount || 0), 0);

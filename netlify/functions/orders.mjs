@@ -36,9 +36,13 @@ import {
   payWithSquare, startVenmo,
 } from "./lib/checkout.mjs";
 import { now as clock, real } from "./lib/clock.mjs";
+import { IN_FLIGHT, awaitAttempt, unlockAttempt } from "./lib/attempts.mjs";
 import {
-  balanceOf, creditBalance, getLedger, heldBy, restoreCredit, spendCredit,
-} from "./lib/credit.mjs";
+  MOVING, NO_SESSION, PLENTY, answerPayment, available, balanceMoved,
+  changedMessage, endVenmoCheckout, giveBackBalances, holdsAny, readUse,
+  releaseHolds, spendBalances, wantsBalance,
+} from "./lib/balance-spend.mjs";
+import { LedgerMoving } from "./lib/credit.mjs";
 import { json, ORDER_BUDGET_MS, readJson } from "./lib/http.mjs";
 import { alert, count } from "./lib/health.mjs";
 import { log } from "./lib/log.mjs";
@@ -73,6 +77,9 @@ const index = indexCatalog(catalog);
 
 const KEY = /^[A-Za-z0-9-]{16,64}$/;
 const MAX_ATTEMPT = 50;
+// What an attempt that waited for another keeps of its budget for its
+// own calls to the processors.
+const PAY_BUDGET_MS = 5_000;
 
 // Per-instance, best effort. Enough to blunt a runaway script.
 const RATE = { windowMs: 10 * 60_000, max: 12 };
@@ -94,10 +101,11 @@ const rateLimited = (ip, now) => {
 // importers.
 export { ID_LENGTH, orderId };
 
-// What the page shows once the order is paid: the payment just taken.
-// Only ever this submission's own record (checked by `own` first).
+// What the page shows once the order is paid: the payment just taken,
+// the money when there is any (balance-spend.mjs answerPayment). Only
+// ever this submission's own record (checked by `own` first).
 const paidResponse = (order) => {
-  const p = paymentsOf(order).at(-1) || {};
+  const p = answerPayment(paymentsOf(order));
 
   return json(200, {
     orderId: order.id,
@@ -150,7 +158,10 @@ const collided = () => json(502, {
   message: "Something went wrong taking your payment.",
 });
 
-export const handle = async (req, {
+// Places one attempt of a submission. `scope` carries its lock out to
+// `handle`, which lets it go however the attempt answers.
+const place = async (req, {
+  scope,
   stores = defaultStores(),
   mail = sendMail,
   env = process.env,
@@ -260,6 +271,17 @@ export const handle = async (req, {
   // A signed-in customer's discount group comes from their record,
   // never from the payload.
   const session = await sessionFrom(stores, req, { now });
+  // Nothing applies by itself (#1029): a balance comes off only when
+  // the request's `use` chose it, and only for a signed-in account.
+  const use = readUse(payload.use);
+
+  if (!use) {
+    return json(422, { errors: { payment: "Choose which balance to use." } });
+  }
+  if (wantsBalance(use) && !session) {
+    return json(422, { errors: { payment: NO_SESSION } });
+  }
+
   const group = session && session.customer
     ? session.customer.discountGroup || null
     : null;
@@ -296,24 +318,24 @@ export const handle = async (req, {
       errors: { "fulfilment.method": NOT_MEMBER }, notMember: true,
     });
   }
-  // Credit (#471) spends only when signed in: the account
-  // is what says the credit is theirs. As much as the order needs
-  // comes off, and the rest of the total is paid as usual.
-  // A retry of this submission (a timeout kept the spend for it)
-  // already holds credit against the id it reserved; that hold counts
-  // as available, or the retry would price the order without it and
-  // the hold would be lost (security re-re-review, 6427102482).
-  // Credit is the account's (James, #495 decision 6): a member who
-  // left or was removed spends it on any signed-in order, with or
-  // without a group, until it expires.
-  const reserved = session
-    ? await stores.orders.get(submissionKey(key)) : null;
-  const ledger = session
-    ? await getLedger(stores, session.email) : null;
-  const creditAvailable = ledger
-    ? balanceOf(ledger, now)
-      + (reserved && reserved.id ? heldBy(ledger, reserved.id) : 0)
-    : 0;
+  // Store credit (#471) and gift card money (#1029) spend only when
+  // signed in, and only those the request's `use` chose: the account
+  // is what says the balance is theirs. As much as the order needs
+  // comes off, and the rest of the total is paid as usual. A retry's
+  // reserved id counts what it already holds of the account's own
+  // (lib/balance-spend.mjs). Credit is the account's (James, #495
+  // decision 6): a member who left or was removed spends it on any
+  // signed-in order, with or without a group, until it expires.
+  const reserved = await stores.orders.get(submissionKey(key));
+  const balances = session && wantsBalance(use)
+    ? await available(stores, session.email, {
+      reservedId: reserved && reserved.id, now,
+    })
+    : { credit: 0, giftCard: 0, moving: false };
+
+  // A ledger frozen for its move to a new address spends nothing until
+  // it lands: said so, with nothing charged (the copy deck, E).
+  if (balances.moving) return json(422, { errors: { payment: MOVING } });
   // A pass (#182) lifts the delivery minimum for this one order, and
   // the fee if it was issued so. It is checked against the order's
   // email, held for this submission (its key: the id is reserved
@@ -336,7 +358,8 @@ export const handle = async (req, {
     return json(422, { errors: { pass: PASS_MESSAGES[problem] } });
   }
 
-  const result = validateOrder(payload, {
+  // How the order is checked and priced, on the balances given.
+  const checks = (held) => ({
     index, terms: memberTerms(terms, buying), now, group,
     codes: discountCodes.codes,
     // The lock holds through its last day, by the order's day in the
@@ -345,7 +368,9 @@ export const handle = async (req, {
       ? lockOn(buying.priceLock || null, today(now, terms.timeZone))
       : null,
     deliverTo: buying ? terms.model.location(buying.location) || null : null,
-    credit: creditAvailable,
+    credit: held.credit,
+    giftCard: held.giftCard,
+    use,
     schedule: pickupSchedule(env),
     waive: {
       minimum: !!passCode && !problem,
@@ -353,6 +378,20 @@ export const handle = async (req, {
     },
     perks,
   });
+  const result = validateOrder(payload, checks(balances));
+  // The total with `held` balances, for the page that priced it.
+  const priced = (held) => {
+    const again = validateOrder(payload, checks(held));
+
+    return again.ok ? again.order.totals.total : Infinity;
+  };
+  // The Venmo checkout this request would capture, ended.
+  const endCapture = () => (method === "venmo"
+    && payment.stage === "capture" && payment.paypalOrderId
+    ? endVenmoCheckout(stores, {
+      key, paypalOrderId: String(payment.paypalOrderId), id: null,
+    })
+    : null);
 
   if (!result.ok) {
     return json(result.status, {
@@ -376,6 +415,23 @@ export const handle = async (req, {
   // differs (a price changed under them, a group they did not know
   // of) they see the new total and decide again; nothing is charged.
   if (result.order.flags.totalMismatch) {
+    // A balance spent elsewhere since the page priced the order is
+    // said as the copy deck says it (E), for every checkout. At a Venmo
+    // capture, the payment the customer approved on the old total is
+    // never captured, by the page or by the jobs (security review of
+    // step 2).
+    const moved = balanceMoved({
+      use, claimed: payload.claimedTotal, total: result.order.totals.total,
+      plenty: () => priced(PLENTY),
+    });
+
+    if (moved) {
+      await endCapture();
+
+      return json(422, {
+        errors: { total: moved }, totals: result.order.totals,
+      });
+    }
     // No id yet: one is reserved only for an order about to be paid.
     log.warn({
       event: "order.total_mismatch",
@@ -411,12 +467,47 @@ export const handle = async (req, {
     });
   }
 
+  // One attempt of the submission at a time, from here to its answer
+  // (lib/attempts.mjs): another under way is waited for, here while
+  // enough of the budget is left for this one's own calls, then by the
+  // page's retry. So no attempt trims or gives back what another
+  // relies on.
+  const lock = await awaitAttempt(stores, key, {
+    now, until: deadline - PAY_BUDGET_MS,
+  });
+
+  if (!lock) {
+    log.info({ event: "order.in_flight", id, attempt });
+
+    return json(503, { retryable: true, message: IN_FLIGHT });
+  }
+  // Whose ledger holds balances for the order once this attempt ends.
+  const holding = { from: lock.from };
+
+  scope.release = () => unlockAttempt(stores, key, lock, {
+    id, from: holding.from,
+  });
+
   // Paid already, and the answer was lost: the page may have moved on
   // to a new attempt, whose fresh keys would charge again. The record
   // is the answer; nothing is charged twice.
   const recorded = await getOrder(stores, id);
 
   if (recorded) return own(recorded);
+
+  // A first try held one account's balances and this retry is not
+  // that account's (no session, or another's): they go back to it,
+  // and this order spends only its own (gift cards step 2, 22).
+  const mine = session ? session.email : null;
+
+  if (holding.from && holding.from !== mine) {
+    await releaseHolds(stores, holding.from, { id, now });
+    holding.from = null;
+  }
+
+  // What a first try under this key holds, of either kind: a retry
+  // that unchecked a box gives it back (QA on gift cards, step 2).
+  const priorHold = mine ? await holdsAny(stores, mine, id) : 0;
 
   // Every way is booked by paying: a window the schedule offers needs
   // no second yes from the farm (W11d).
@@ -458,10 +549,12 @@ export const handle = async (req, {
           buying.key) ? { byHost: true } : {}),
       }
       : null,
-    // Whose credit the order spends (security review, 6425904452):
+    // Whose balances the order spends (security review, 6425904452):
     // the signed-in account's, never the email typed on the form.
-    ...(result.order.totals.credit > 0 && session
-      ? { creditFrom: session.email } : {}),
+    // Also when a first try under this key holds some, so the spend
+    // below brings that hold to what this order takes.
+    ...((result.order.totals.credit > 0 || result.order.totals.giftCard > 0
+      || priorHold > 0) && session ? { creditFrom: session.email } : {}),
     fulfilment: { ...result.order.fulfilment, state: "agreed" },
     meta: {
       formVersion: catalog.version,
@@ -473,69 +566,53 @@ export const handle = async (req, {
     env, mail, now, fetchImpl, sleep, square, paypal, deadline,
   };
 
-  // The credit comes off the ledger before any money moves (security
+  if (order.creditFrom) holding.from = order.creditFrom;
+
+  // The balances come off the ledger before any money moves (security
   // review, 6425904452): a conditional write keyed on the order, so
   // two checkouts at once can spend the same balance only once, and a
-  // balance that fell short since the page looked answers "the total
-  // changed" with nothing charged. Venmo's first step takes no money,
+  // balance that fell short since the page looked answers that it
+  // changed, with nothing charged. Venmo's first step takes no money,
   // so the spend waits for its capture.
-  const credit = order.totals.credit || 0;
-  const spendsNow = credit > 0 && order.creditFrom
+  const spendsNow = !!order.creditFrom
     && !(method === "venmo" && String(payment.stage || "") === "create");
   let spent = false;
 
-  if (credit > 0 && !order.creditFrom) {
-    return json(422, { errors: { payment: "Sign in to use your credit." } });
-  }
   if (spendsNow) {
     try {
-      await spendCredit(stores, order.creditFrom, {
-        orderId: id, amount: credit, now,
-      });
+      await spendBalances(stores, order, { id, now });
       spent = true;
     } catch (error) {
+      if (error instanceof LedgerMoving) {
+        return json(422, { errors: { payment: MOVING } });
+      }
       log.warn({
-        event: "credit.short", id, credit,
+        event: "credit.short", id, credit: order.totals.credit || 0,
+        giftCard: order.totals.giftCard || 0,
         error: String(error && error.message),
       });
 
-      const fresh = validateOrder(payload, {
-        index, terms: memberTerms(terms, buying), now, group,
-        codes: discountCodes.codes,
-        lock: buying
-          ? lockOn(buying.priceLock || null, today(now, terms.timeZone))
-          : null,
-        deliverTo: buying ? terms.model.location(buying.location) || null
-          : null,
-        credit: await creditBalance(stores, order.creditFrom, now),
-        schedule: pickupSchedule(env),
-        waive: {
-          minimum: !!passCode && !problem,
-          fee: !!passCode && !problem && waivesFee(pass),
-        },
-        perks,
+      const held = await available(stores, order.creditFrom, {
+        reservedId: id, now,
       });
+      const fresh = validateOrder(payload, checks(held));
+
+      await endCapture();
 
       return json(422, {
-        errors: {
-          total: "The total changed while you were on this page. Check " +
-            "it and pay again.",
-        },
+        errors: { total: changedMessage(order, held) },
         totals: fresh.ok ? fresh.order.totals : order.totals,
       });
     }
   }
-  // A payment that certainly took no money gives the credit back. No
-  // refund, so no refund id (#684): the whole of what was spent goes
-  // back, and a second run finds nothing held. A retry under the same
-  // order id spends again and must be able to give back again.
+  // A payment that certainly took no money gives the balances back. A
+  // retry under the same order id spends again and must be able to
+  // give back again. A recorded order's balances are its own: only a
+  // refund or a cancel returns them.
   const giveBack = async () => {
-    if (!spent) return;
-    await restoreCredit(stores, order.creditFrom, {
-      orderId: id, amount: credit, now,
-    }).catch((e) => log.warn({
-      event: "credit.restore_failed", id, error: String(e.message),
-    }));
+    if (spent && !(await getOrder(stores, id))) {
+      await giveBackBalances(stores, order, { id, now });
+    }
   };
 
   try {
@@ -712,6 +789,23 @@ export const handle = async (req, {
         ? { error: String(error.message), processor: error.detail }
         : undefined,
     });
+  }
+};
+
+// One attempt of a submission (lib/attempts.mjs): the lock `place`
+// takes is let go however it answers, a failure to let go logged and
+// left to go stale.
+export const handle = async (req, options = {}) => {
+  const scope = {};
+
+  try {
+    return await place(req, { ...options, scope });
+  } finally {
+    if (scope.release) {
+      await scope.release().catch((error) => log.warn({
+        event: "order.unlock_failed", error: String(error && error.message),
+      }));
+    }
   }
 };
 

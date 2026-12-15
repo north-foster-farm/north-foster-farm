@@ -19,6 +19,8 @@
 // changes a balance takes a `kind`, store credit unless told, and
 // touches entries of that kind alone.
 
+import { randomUUID } from "node:crypto";
+
 import {
   instant, parts,
 } from "../../../assets/scripts/order/lib/zoned.mjs";
@@ -176,7 +178,9 @@ const swapLedger = async (stores, email, change, { moving = false } = {}) => {
 };
 
 // A grant, once: the same `from` (the group, the round and the kind,
-// host or share) is never granted twice. -> the ledger.
+// host or share) is never granted twice. A grant from the farm itself
+// (`from.kind` "farm", `bin/nff credit grant`, #1029) is keyed on its
+// moment. Each starts untold (`toldAt: null`). -> the ledger.
 export const grantCredit = async (stores, email, {
   amount, from, now = new Date(), timeZone,
 }) => {
@@ -187,7 +191,8 @@ export const grantCredit = async (stores, email, {
     throw new Error("Gift card money is granted with grantGiftCard.");
   }
 
-  const id = `${from.group}/${from.round}/${from.kind}`;
+  const id = from.kind === "farm" ? `farm/${now.toISOString()}`
+    : `${from.group}/${from.round}/${from.kind}`;
 
   return swapLedger(stores, email, (ledger) => (
     ledger.entries.some((e) => e.id === id) ? null : {
@@ -195,10 +200,30 @@ export const grantCredit = async (stores, email, {
       entries: [...ledger.entries, {
         id, amount, from, grantedAt: now.toISOString(),
         expiresAt: yearEnd(now, timeZone), spent: [],
+        // Untold until its email goes (lib/credit-notice.mjs). A grant
+        // from before #1029 has no field at all, and is never told.
+        toldAt: null,
+        // The key its email goes under, the grant's own: a move to a
+        // new address keeps it, so a second send is the same message.
+        noticeKey: randomUUID(),
       }],
     }
   ));
 };
+
+// Marks a grant as told to its account (#1029, lib/credit-notice.mjs):
+// its email went, so it is never sent again. A grant told already, or
+// gone, changes nothing. -> the ledger.
+export const markTold = (stores, email, id, now = new Date()) =>
+  swapLedger(stores, email, (ledger) => {
+    const untold = (e) => e.id === id && !e.toldAt;
+
+    return ledger.entries.some(untold) ? {
+      ...ledger,
+      entries: ledger.entries.map((e) => (untold(e)
+        ? { ...e, toldAt: now.toISOString() } : e)),
+    } : null;
+  });
 
 // A gift card's money on the account (#1029), once per card: a card
 // the ledger already names, under any id, adds nothing. `amount` is a
@@ -548,7 +573,10 @@ export const voidCredit = async (stores, email, {
 
       if (left <= 0) return e;
       voided += left;
-      byGroup[e.from.group] = (byGroup[e.from.group] || 0) + left;
+      // A grant from the farm itself has no group to log it in.
+      if (e.from.group) {
+        byGroup[e.from.group] = (byGroup[e.from.group] || 0) + left;
+      }
 
       return {
         ...e, voided: [...(e.voided || []), { amount: left, at, reason }],

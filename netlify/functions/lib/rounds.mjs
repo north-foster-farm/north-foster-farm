@@ -26,6 +26,7 @@ import {
 } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { applyChange, planChange } from "./account.mjs";
 import { grantCredit } from "./credit.mjs";
+import { tellOneAccount } from "./credit-notice.mjs";
 import {
   GROUPS, getGroupRecord, memberKeyOf, roundOccurrence, roundOrders,
   roundSummary,
@@ -253,7 +254,7 @@ export const splitReward = (amount, members) => {
 // it; the claim is let go and the next run settles it then.
 // -> the prior round as settled.
 export const settleReward = async (stores, group, prior, next, {
-  now = new Date(), terms,
+  now = new Date(), terms, mail = sendMail, env = process.env,
 }) => {
   if (!prior.reward.earned) return prior;
   if (prior.settled && !prior.settled.failed) return prior;
@@ -346,13 +347,22 @@ export const settleReward = async (stores, group, prior, next, {
     throw error;
   }
 
-  return swapRound(stores, group.key, prior.round, (stored) => ({
-    ...stored,
-    settled: {
-      at: now.toISOString(), kind: settledAs, by: next.round,
-      chosen: !!claimed.choice, shares, leftover,
-    },
-  }));
+  const settled = await swapRound(stores, group.key, prior.round,
+    (stored) => ({
+      ...stored,
+      settled: {
+        at: now.toISOString(), kind: settledAs, by: next.round,
+        chosen: !!claimed.choice, shares, leftover,
+      },
+    }));
+
+  // Each grant told to its customer now (#1029): its amount and the
+  // day it expires. A send that fails is the next jobs run's.
+  for (const s of shares) {
+    await tellOneAccount(stores, s.email, { now, mail, env });
+  }
+
+  return settled;
 };
 
 // The rounds of every group whose close has passed and that have no
@@ -406,7 +416,7 @@ export const workRounds = async (stores, {
 
       try {
         const done = await settleReward(stores, group, prior, next, {
-          now, terms,
+          now, terms, mail, env,
         });
 
         report.settled.push({

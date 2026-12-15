@@ -167,6 +167,9 @@ export const summarize = ({ totals, method, money, count, lines, index }) => ({
     }
     : null,
   fee: feeCell(totals, method),
+  // The account's balances in use (#1029): "−$12", or null.
+  credit: totals.credit ? `−${dollars(totals.credit)}` : null,
+  giftCard: totals.giftCard ? `−${dollars(totals.giftCard)}` : null,
   total: dollars(totals.total),
   eligible: meetsMinimum(totals, money),
   badges: badges(totals, money),

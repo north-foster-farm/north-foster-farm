@@ -30,8 +30,14 @@
               <p class="account-email" id="account-email"></p>
               <div class="account-under" id="account-under">
                 {{ partial "busy-button.html" (dict "label" "Sign out" "busy" "Signing out" "class" "account-signout" "plain" true "start" true "id" "account-signout" "type" "button" "error" true) }}
-                <span class="account-credit" id="account-credit" hidden></span>
+                {{/* The store credit, pinned whole as "Store credit: $N", then
+                     its expiry (#1029); account/balances-head.js fills it. */}}
+                <span class="account-credit" id="account-credit" data-credit-balance hidden><span class="account-credit-amount" id="account-credit-amount"></span><span id="account-credit-expiry"></span></span>
               </div>
+              {{/* The gift card money on a line of its own, and under it
+                   that it never expires (#1029). */}}
+              <p class="account-credit account-gift-card" id="account-gift-card" data-gift-card-balance hidden></p>
+              <p class="account-credit account-gift-card-note" id="account-gift-card-note" hidden>Your gift card balance has no expiration date and carries no fees.</p>
             </div>
           </header>
 

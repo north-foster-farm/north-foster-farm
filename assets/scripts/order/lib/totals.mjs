@@ -2,6 +2,7 @@
 // function recomputes everything here from the catalog on every
 // submission.
 
+import { balanceFields, balancesUsed } from "./balances.mjs";
 import { perkEffects } from "./perks.mjs";
 
 export const toCents = (dollars) => Math.round(Number(dollars) * 100);
@@ -155,11 +156,15 @@ export const lockOn = (lock, day) =>
 // `waiveFee` is a farm-issued pass that waives the delivery fee
 // (#182): no fee and no outside-area fee, and `feeWaived` set when
 // there was one to waive. Discounts apply as usual.
-// `credit` is a buying group member's credit (#471, lib/credit.mjs),
-// in cents, as much of it as they hold: stored value, not a
-// discount, so it comes off after every discount and fee, and
-// `total` is then the money due. `credit` on the totals is what it
-// covered, only when it covered something.
+// `credit` is the account's store credit (#471, lib/credit.mjs) and
+// `giftCard` its gift card money (#1029), in cents, as much of each
+// as it holds: stored value, not a discount, so each comes off after
+// every discount, and only when `use` says the customer chose it
+// (`use.credit`, `use.giftCard`). Store credit covers the products,
+// gift card money what is left of them and then the fees
+// (balances.mjs), and `total` is then the money due. `credit`,
+// `giftCard` and `giftCardFee` (the gift card money that paid fees)
+// are on the totals only when above zero. The fees stay as charged.
 // `perks` is the customer's perk types in force (#514, lib/perks.mjs),
 // which the caller has read from the signed-in account or the
 // customer's record. A perk that lifts the fee waives it as a pass
@@ -170,7 +175,7 @@ export const lockOn = (lock, day) =>
 // a discount, so it goes with whichever wins.
 export const computeTotals = ({
   lines, method, index, money, group, code, lock, zipStatus,
-  waiveFee = false, credit = 0, perks = [],
+  waiveFee = false, credit = 0, giftCard = 0, use = null, perks = [],
 }) => {
   const perk = perkEffects(perks);
   let subtotal = 0;
@@ -236,13 +241,14 @@ export const computeTotals = ({
           ? `${byGroup.label} (${byGroup.percent}%)`
           : (bulk.tier ? `Bulk discount ($${bulk.tier}+)` : null)));
   const owedBeforeCredit = subtotal - discountAmount + deliveryFee;
-  // Credit covers the items, never the delivery fee: Square carries
-  // the credit as an order discount, which it applies to the items
-  // alone, so a fee paid with credit would leave Square's total above
-  // ours (fakes audit, 6426321360, C1). The fee is always money.
-  const creditUsed = Math.min(
-    Math.max(0, Math.floor(Number(credit) || 0)), subtotal - discountAmount
-  );
+  // Store credit covers the items, never the delivery fee: Square
+  // carries it as an order discount, which it applies to the items
+  // alone (fakes audit, 6426321360, C1). Gift card money on a fee
+  // lowers the fee's charge in Square instead (square-shapes.mjs).
+  const used = balancesUsed({
+    products: subtotal - discountAmount, fees: deliveryFee, credit,
+    giftCard, use,
+  });
 
   return {
     subtotal,
@@ -259,15 +265,15 @@ export const computeTotals = ({
     // Only on an order the member price held down (#471): the per-item
     // amounts Square shows on the receipt.
     ...(useLock ? { discountLock: true, lockLines: byLock.lines } : {}),
-    // Only on an order credit covered some of (#471).
-    ...(creditUsed > 0 ? { credit: creditUsed } : {}),
+    // Only on an order a balance covered some of (#471, #1029).
+    ...balanceFields(used),
     // Only on an order of a customer with a perk (#514).
     ...(perk.types.length ? { perks: perk.types } : {}),
     // Only on an order a perk's discount won: which one, and for
     // Friends and Fam the per-item amounts Square records.
     ...(byPerk ? { discountPerk: byPerk.key } : {}),
     ...(useFriends ? { perkLines: byFriends.lines } : {}),
-    total: owedBeforeCredit - creditUsed,
+    total: owedBeforeCredit - used.credit - used.giftCard,
   };
 };
 

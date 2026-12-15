@@ -11,23 +11,9 @@ import { dollars, toCents } from "../lib/totals.mjs";
 import { label } from "../lib/zoned.mjs";
 import { looksLikeEmail } from "../../utils/email.js";
 
-const WALLETS = {
-  applepay: "Apple Pay", googlepay: "Google Pay", cashapp: "Cash App Pay",
-  venmo: "Venmo",
-};
-
-// "Visa ending 4242", "Apple Pay", "Venmo".
-export const paidWith = (payment) => {
-  const p = payment || {};
-
-  if (WALLETS[p.method]) return WALLETS[p.method];
-
-  const brand = String(p.brand || "card").toLowerCase()
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (ch) => ch.toUpperCase());
-
-  return p.last4 ? `${brand} ending ${p.last4}` : brand;
-};
+// "Visa ending 4242", "Apple Pay", "Venmo", "Gift card": the one copy
+// (lib/paid-with.mjs), which the account page shares.
+export { paidWith } from "../lib/paid-with.mjs";
 
 // "10:00 – 11:00 AM, at the drop site" or "9:00 AM – 1:00 PM, at
 // Foster Farmers’ Market": the occurrence's own hours and name, from

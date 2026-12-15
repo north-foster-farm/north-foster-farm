@@ -367,6 +367,11 @@ const USAGE = `Usage:
                                       voids what is left of the
                                       credit, for abuse, logged in each
                                       group it came from
+  bin/nff credit grant <email> --amount N --reason <key>
+                                      store credit from the farm to the
+                                      year's end, logged and emailed;
+                                      the key is late, mistake, short or
+                                      thanks, or --reason-text "..."
   bin/nff groups close <key>          close any round whose close has
                                       passed and settle rewards now;
                                       the jobs do this on their own
@@ -752,6 +757,7 @@ const [
   { recordCommand },
   { recordInto, windowOpen },
   { inviteCommand },
+  { grantCommand },
   rekey,
 ] = await Promise.all([
   import("../netlify/functions/lib/terms.mjs"),
@@ -788,6 +794,7 @@ const [
   import("./recorder.mjs"),
   import("../netlify/functions/lib/recorder.mjs"),
   import("./invite.mjs"),
+  import("./credit-grant.mjs"),
   import("../netlify/functions/lib/rekey.mjs"),
 ]);
 
@@ -2421,7 +2428,8 @@ const run = async () => {
     for (const e of ledger.entries) {
       out(`  ${e.grantedAt.slice(0, 10)}  ${dollars(e.amount)}  ${
         gift(e) ? `gift card ${e.from.card}`
-          : `credit, ${e.from.kind} of ${e.from.group} ${e.from.round}`
+          : (e.from.kind === "farm" ? `credit from the farm, ${e.from.reason}`
+            : `credit, ${e.from.kind} of ${e.from.group} ${e.from.round}`)
       }  ${until(e)}  left ${dollars(credit.leftOf(e))}`);
       for (const s of e.spent || []) {
         out(`      ${s.at.slice(0, 10)}  ${s.refund ? "back" : "spent"} ${
@@ -2432,6 +2440,9 @@ const run = async () => {
 
     return undefined;
   }
+  // Store credit from the farm itself (#1029, bin/credit-grant.mjs).
+  case "credit grant":
+    return grantCommand(rest, { stores, flags, out });
   // Closes a round now, if its close has passed; the jobs do this on
   // their own. Then settles any reward whose next round is closed.
   case "groups close": {

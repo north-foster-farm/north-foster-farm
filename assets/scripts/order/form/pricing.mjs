@@ -47,10 +47,11 @@ export const rulesOf = ({ money, pass, perks }) => (
 
 // The arguments for computeTotals. The delivery ZIP's status (`zip` as typed,
 // for the outside-area fee) is null unless delivery is chosen, so the
-// fee shows the moment it applies; a change counts no credit.
+// fee shows the moment it applies; a change counts no balance (#1029):
+// more to pay is paid in money.
 export const totalsArgs = ({
   lines, method, index, money, group, code, lock, zip, area, pass,
-  passFee, editing, credit, perks,
+  passFee, editing, credit, giftCard, use, perks,
 }) => ({
   lines,
   method,
@@ -62,6 +63,8 @@ export const totalsArgs = ({
   zipStatus: method === "delivery" ? zipInfo(zip, area).status : null,
   waiveFee: !!pass && passFee,
   credit: editing ? 0 : credit,
+  giftCard: editing ? 0 : giftCard,
+  use: editing ? null : use,
   perks,
 });
 
@@ -76,8 +79,8 @@ export const amountDue = ({ total, editing }) => (
 // day a change was placed and, as lib/edit.mjs passes it, its booked
 // day (#643).
 export const checkOptions = ({
-  index, terms, now, editing, group, code, schedule, lock, credit, pass,
-  passFee, perks,
+  index, terms, now, editing, group, code, schedule, lock, credit, giftCard,
+  use, pass, passFee, perks,
 }) => ({
   index,
   terms,
@@ -89,6 +92,8 @@ export const checkOptions = ({
   keptDate: (editing && editing.booked) || null,
   lock,
   credit: editing ? 0 : credit,
+  giftCard: editing ? 0 : giftCard,
+  use: editing ? null : use,
   waive: { minimum: !!pass, fee: !!pass && passFee },
   perks,
 });

@@ -23,6 +23,7 @@ import {
 } from "../../../assets/scripts/order/lib/dates.mjs";
 import { pickupSchedule } from "./pickups.mjs";
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
+import { writtenDate } from "../../../assets/scripts/order/lib/balances.mjs";
 import {
   current, currentSkus, heldOf, indexCatalog,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
@@ -388,6 +389,9 @@ const totalsBlock = (order, { total = "" } = {}) => {
     items.push(base ? `Delivery fee +${dollars(base)}` : "Delivery fee waived");
     if (t.areaFee) items.push(`Outside-area fee +${dollars(t.areaFee)}`);
   }
+  // The account's balances (#1029), above the total, store credit first.
+  if (t.credit) items.push(`Store credit −${dollars(t.credit)}`);
+  if (t.giftCard) items.push(`Gift card −${dollars(t.giftCard)}`);
   items.push(`Total ${dollars(t.total)}${total ? ` ${total}` : ""}`);
 
   return list(items);
@@ -461,18 +465,59 @@ const instructions = (order) => {
 // does not price anything either. On the customer's first order it
 // says, once, that the order made them an account (#114); that needs
 // the account pages, so only with `orderUrl`.
+// The opening of a confirmation: the payment, or with nothing paid in
+// money, no payment at all, never one of $0 (#1029).
+const confirmedOpening = (order) => {
+  const thanks = `Thanks, ${firstName(order.customer)}.`;
+  const total = dollars(order.totals.total);
+
+  if (!order.totals.total) {
+    // Covered by the balances (#1029): no payment to name, and an
+    // on-farm pickup still hears its time is set.
+    return p(order.fulfilment.method === "onfarm"
+      ? `${thanks} Your pick-up time is set, and your order is confirmed.`
+      : `${thanks} Your order is confirmed.`);
+  }
+
+  return order.fulfilment.method === "onfarm"
+    ? p(`${thanks} We received your payment of ${total}, and your pick-up ` +
+      "time is set. Your order is confirmed.")
+    : p(`${thanks} Your payment of ${total} came through and your order ` +
+      "is confirmed.");
+};
+
+// The order's total before the balances came off (#1029): what the
+// farm's subject names, so an order they cover never reads "$0".
+// Draft for the owner.
+const beforeBalances = (order) => order.totals.total
+  + (order.totals.credit || 0) + (order.totals.giftCard || 0);
+
+// What the account's balances paid (#1029, the copy deck's A6): an
+// order they cover says so, then one row each, gift card first, as
+// the record lists them.
+const balancesPaid = (order) => {
+  const t = order.totals;
+  const rows = [
+    t.giftCard ? `Gift card: ${dollars(t.giftCard)}` : null,
+    t.credit ? `Store credit: ${dollars(t.credit)}` : null,
+  ].filter(Boolean);
+
+  if (!rows.length) return [];
+
+  return [
+    ...(t.total ? [] : [p("Your balance covers this order: " +
+      `${dollars((t.giftCard || 0) + (t.credit || 0))}, nothing to pay.`)]),
+    list(rows),
+  ];
+};
+
 export const orderConfirmed = (order, {
   orderUrl, links, firstOrder = false,
 } = {}) => {
   const title = "Your order is confirmed";
-  const total = dollars(order.totals.total);
   const blocks = [
-    order.fulfilment.method === "onfarm"
-      ? p(`Thanks, ${firstName(order.customer)}. We received your payment ` +
-        `of ${total}, and your pick-up time is set. Your order is ` +
-        "confirmed.")
-      : p(`Thanks, ${firstName(order.customer)}. Your payment of ${total} ` +
-        "came through and your order is confirmed."),
+    confirmedOpening(order),
+    ...balancesPaid(order),
     ...orderDetails(order),
   ];
 
@@ -823,6 +868,62 @@ export const orderCancelled = (order, {
     blocks.push(p("Most refunds arrive within a few business days."));
   }
   blocks.push(orderNumber(order), customerFooter(links));
+
+  return { subject: title, ...render(title, blocks, links) };
+};
+
+// Why the farm granted store credit (#1029, the copy deck's A5), in
+// the form of CANCEL_REASONS: the keys are `bin/nff credit grant
+// --reason`, and anything else is `--reason-text`. Drafts for James.
+export const CREDIT_REASONS = {
+  late: "It's our thanks for your patience with a late order.",
+  mistake: "We made a mistake with your order, and this is our way of " +
+    "making it right.",
+  short: "Something was missing from your order, and this makes up for it.",
+  thanks: "It's our thanks for being a customer.",
+};
+
+// The opening of a grant's email: a buying group's orders earned it,
+// or the farm gave it, for a reason by key or in the farm's own words.
+const grantOpening = (entry, groupName) => {
+  const amount = dollars(entry.amount);
+  const from = entry.from || {};
+
+  if (from.kind !== "farm") {
+    return `Orders in ${groupName || "your group"} earned you ${amount} ` +
+      "in store credit.";
+  }
+
+  const why = from.reason === "text" ? String(from.text || "").trim()
+    : (Object.hasOwn(CREDIT_REASONS, from.reason)
+      ? CREDIT_REASONS[from.reason] : "");
+
+  return `We added ${amount} in store credit to your account.${
+    why ? ` ${why}` : ""}`;
+};
+
+// A store credit grant has landed on an account (#1029, A5): the
+// amount and the day it expires, which the law asks for in writing
+// when promotional credit is given. `entry` is the ledger's grant,
+// `name` the customer's first name, `groupName` the name of the group
+// whose orders earned it.
+export const creditGranted = (entry, {
+  name = "", groupName = "", links = {},
+} = {}) => {
+  const title = "We added store credit to your account";
+  const expires = writtenDate(entry.expiresAt, terms.timeZone);
+  const blocks = [
+    p(name ? `Hi ${name},` : "Hi,"),
+    p(grantOpening(entry, groupName)),
+    p(`**It expires on ${expires}.**`),
+  ];
+
+  if (links.order) blocks.push(button("Start an order", links.order));
+  blocks.push(
+    p("Store credit pays for products, not the delivery fee or a gift " +
+      "card. At checkout, check \"Use store credit\"."),
+    customerFooter(links)
+  );
 
   return { subject: title, ...render(title, blocks, links) };
 };
@@ -1378,8 +1479,9 @@ const onePayment = (p) => {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
   if (p.via === "venmo") return `${total} by Venmo`;
-  // A buying group member's credit (#471). Draft wording.
-  if (p.via === "credit") return `${total} from your credit`;
+  // The account's balances (#471, #1029; the copy deck's A7).
+  if (p.via === "credit") return `${total} from store credit`;
+  if (p.via === "giftcard") return `${total} from a gift card`;
   if (WALLETS[p.method]) return `${total} by ${WALLETS[p.method]}`;
   if (p.last4) return `${total} by ${brand} ending ${p.last4}`;
   // Money the farm took in person (#181): "$55 by cash", "$55 by check".
@@ -1391,8 +1493,29 @@ const onePayment = (p) => {
   return `${total} by card`;
 };
 
-// "$42 by Visa ending 1111"; an order changed after paying names each
-// payment: "$42 by Visa ending 1111, then $12 by Venmo".
+// "a", "a and b", "a, b, and c".
+const serial = (words) => (words.length > 2
+  ? `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`
+  : words.join(" and "));
+
+// The payments in runs made at one moment: a checkout's money and the
+// balances it spent are one run, and a change paid later another.
+const byMoment = (payments) => payments.reduce((runs, pay) => {
+  const last = runs.at(-1);
+
+  if (last && pay.at && last[0].at === pay.at) {
+    last.push(pay);
+  } else {
+    runs.push([pay]);
+  }
+
+  return runs;
+}, []);
+
+// "$42 by Visa ending 1111"; a checkout that spent balances names each
+// in one list: "$20 by Visa ending 4242, $25 from a gift card, and $10
+// from store credit" (#1029); an order changed after paying names
+// each later payment: "$42 by Visa ending 1111, then $12 by Venmo".
 export const paymentPhrase = (order) => {
   const payments = paymentsOf(order);
 
@@ -1403,7 +1526,8 @@ export const paymentPhrase = (order) => {
   }
 
   return payments.length
-    ? payments.map(onePayment).join(", then ")
+    ? byMoment(payments).map((run) => serial(run.map(onePayment)))
+      .join(", then ")
     : onePayment({ amount: order.totals.total });
 };
 
@@ -1422,7 +1546,7 @@ const pickupSite = (order) => {
 
 // The moment an order is placed, which is the moment it is paid.
 export const farmOrderPlaced = (order, { squareUrl, links } = {}) => {
-  const title = `New order ${order.id}: ${dollars(order.totals.total)}, ` +
+  const title = `New order ${order.id}: ${dollars(beforeBalances(order))}, ` +
     `${isScheduled(order.fulfilment)
       ? `pickup at ${pickupSite(order)}`
       : methodName(order.fulfilment.method).toLowerCase()}`;

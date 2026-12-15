@@ -40,7 +40,8 @@ const env = {
 };
 const from = { group: "vff", round: "2026-10-25", kind: "host" };
 
-// A $55 order, $20 of it the member's credit: $35 by Venmo.
+// A $55 order, $20 of it the member's store credit, which they chose
+// to use: $35 by Venmo.
 const body = (payment) => ({
   idempotencyKey: KEY,
   customer: {
@@ -51,6 +52,7 @@ const body = (payment) => ({
   fulfilment: { method: "scheduled", occurrence: "36TS-261122" },
   claimedTotal: 3500,
   payment: { method: "venmo", ...payment },
+  use: { credit: true },
 });
 
 const member = async () => {

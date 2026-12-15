@@ -39,12 +39,22 @@ const drawFee = (root, s) => {
   fee.classList.toggle("order-cart-free", !!s.fee.waived);
 };
 
+// A balance's row (#1029), shown while it comes off.
+const drawBalance = (root, row, text) => {
+  const el = qs(root, row);
+
+  el.hidden = !text;
+  qs(el, "dd").textContent = text || "";
+};
+
 // The sums. The total bumps when it changed from `lastTotal`, the one
 // drawn last (null before the first).
 export const drawSums = (root, s, lastTotal) => {
   qs(root, "[data-total='subtotal']").textContent = s.subtotal;
   drawDiscount(root, s);
   drawFee(root, s);
+  drawBalance(root, "[data-cart-credit]", s.credit);
+  drawBalance(root, "[data-cart-gift-card]", s.giftCard);
 
   const total = qs(root, "[data-total='total']");
 

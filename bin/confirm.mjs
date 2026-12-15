@@ -50,6 +50,8 @@ const DESTRUCTIVE = {
   "groups remove": { does: "remove a member of the group" },
   // Reads a member's credit, and with --void voids it (#495).
   "groups credit": { does: "void the credit of", only: "void" },
+  // Store credit from the farm, emailed to the account (#1029).
+  "credit grant": { does: "grant store credit to" },
   // Prints the QR link, and with --rotate kills the long link the short
   // one led to (#495, #589).
   "groups qr": { does: "replace the sign-up link of the group",

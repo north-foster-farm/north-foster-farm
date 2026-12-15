@@ -46,7 +46,7 @@ describe("a credit larger than the items, on a delivery (C1)", () => {
     // with $12 of credit on the account.
     const totals = computeTotals({
       lines: [{ sku: EGGS, qty: 1 }], method: "delivery", index, money,
-      zipStatus: "approved", credit: 1200,
+      zipStatus: "approved", credit: 1200, use: { credit: true },
     });
     const built = buildOrder({
       id: "FIXTURE-C1",
@@ -75,7 +75,7 @@ describe("a credit larger than the items, on a delivery (C1)", () => {
         phase: p, taxable })),
     );
 
-    const credit = built.discounts.find((d) => d.name === "Group credit");
+    const credit = built.discounts.find((d) => d.name === "Store credit");
 
     assert.equal(credit.scope, sent.discounts[0].scope);
     // Capped at the items' net, our credit line is what Square would

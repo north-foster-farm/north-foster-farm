@@ -109,7 +109,9 @@ import {
 } from "./packing.mjs";
 import { confirmationSent, sendForOrder } from "./payments.mjs";
 import { addressHash } from "./address-key.mjs";
-import { stuckMoves, sweepStrandedCredit } from "./credit.mjs";
+import { STRANDED_MS, stuckMoves, sweepStrandedCredit } from "./credit.mjs";
+import { sweepAttempts } from "./attempts.mjs";
+import { tellUntoldGrants } from "./credit-notice.mjs";
 import { maskEmail } from "./mask.mjs";
 import { DRAIN_MS, drainSquareQueue } from "./member-id.mjs";
 import { workRounds } from "./rounds.mjs";
@@ -486,6 +488,15 @@ export const runJobs = async (stores, {
   // to its member (lib/credit.mjs). Every run; nothing twice.
   report.creditSwept = (await step("creditSweep",
     () => sweepStrandedCredit(stores, { now, by }))) || [];
+  // The record of an ended attempt that named whose ledger held its
+  // balances goes with them, a day on (lib/attempts.mjs).
+  report.attemptsSwept = ((await step("attemptsSwept",
+    () => sweepAttempts(stores, { now, olderThan: STRANDED_MS }))) || [])
+    .length;
+  // Store credit granted and not yet told, its email having failed at
+  // the settlement, is told now (lib/credit-notice.mjs). Once each.
+  report.creditTold = (await step("creditTold",
+    () => tellUntoldGrants(stores, { now, by, mail, env }))) || 0;
   // A ledger a move left frozen for over an hour, told once per freeze
   // (lib/credit.mjs mergeLedger): the farm runs the move again.
   report.creditStuck = (await step("creditStuck", () => tellStuckMoves(

@@ -27,7 +27,10 @@ import { now as clock } from "./clock.mjs";
 import { log } from "./log.mjs";
 import { sendMail } from "./mail.mjs";
 import { welcome } from "./news.mjs";
-import { getLedger, heldBy, spendCredit } from "./credit.mjs";
+import {
+  balancePayments, coveredBy, holdForCapture, settleBalances,
+} from "./balance-spend.mjs";
+import { lockAttempt, unlockAttempt } from "./attempts.mjs";
 import { joinGroup } from "./groups.mjs";
 import * as paypalApi from "./paypal.mjs";
 import { usePass } from "./passes.mjs";
@@ -102,19 +105,18 @@ export const completeOrder = async (stores, order, { square, payment }, {
   }
 
   const at = now.toISOString();
-  const credit = (order.totals && order.totals.credit) || 0;
   const saved = await saveOrder(stores, {
     ...order,
     status: "paid",
     paidAt: at,
     square,
-    // The money first, then the credit tender (#471), so a refund
-    // comes out of the credit first (James, 6405215783).
+    // The money first, then the gift card money and the store credit
+    // (#471, #1029), so a refund comes out of the store credit first,
+    // then the gift card money (James, 6405215783 and 2026-12-15).
     payments: [
       ...(order.totals.total > 0
         ? [{ at, amount: order.totals.total, ...payment }] : []),
-      ...(credit > 0
-        ? [{ at, amount: credit, via: "credit", method: "credit" }] : []),
+      ...balancePayments(order, at),
     ],
     refunds: [],
   }, now);
@@ -126,31 +128,10 @@ export const completeOrder = async (stores, order, { square, payment }, {
     await touchCustomer(stores, order.customer, now, {
       orderId: order.id,
     });
-    // The credit the order spent came off the ledger before any money
-    // moved (orders.mjs). An order finished elsewhere, a Venmo
-    // checkout the jobs rescued or an earlier attempt's payment found
-    // again, has not spent it yet: it is spent here, once (heldBy
-    // says what the order already holds). The money is in, so a
-    // balance that fell short by now is recorded and the farm hears,
-    // and the order stands (security re-review, 6426747224).
-    if (credit > 0 && order.creditFrom) {
-      try {
-        const ledger = await getLedger(stores, order.creditFrom);
-
-        if (heldBy(ledger, order.id) < credit) {
-          await spendCredit(stores, order.creditFrom, {
-            orderId: order.id, amount: credit, now,
-          });
-        }
-      } catch (error) {
-        const detail = {
-          id: order.id, credit, error: String(error && error.message),
-        };
-
-        log.error({ event: "credit.unspent", ...detail });
-        await alert(stores, "credit.unspent", detail, { env, mail, now });
-      }
-    }
+    // The balances the order spent came off the ledger before any
+    // money moved (orders.mjs). One finished elsewhere spends them
+    // here, once (lib/balance-spend.mjs).
+    await settleBalances(stores, order, { env, mail, now });
     // An order placed with a buying group's code makes its customer a
     // member (#471): the next order needs no code when signed in. The
     // group's host is one already, by the group's record (#772): an
@@ -448,6 +429,7 @@ export const startVenmo = async (stores, order, { key, attempt = 1 }, {
         return {
           paid: await finishVenmo(stores, prior.order, {
             key, attempt: prior.attempt, paypalOrderId: prior.paypalOrderId,
+            captured: true,
           }, { paypal, sleep, ...options }),
         };
       }
@@ -482,7 +464,7 @@ export const startVenmo = async (stores, order, { key, attempt = 1 }, {
 // `restarted`), goes under a request id of its own. Square's keys and
 // the record are as for any other capture.
 export const finishVenmo = async (stores, validated, {
-  key, attempt = 1, paypalOrderId, restart = false,
+  key, attempt = 1, paypalOrderId, restart = false, captured = false,
 }, {
   paypal = paypalApi,
   square = squareApi,
@@ -517,6 +499,14 @@ export const finishVenmo = async (stores, validated, {
   // The id is the one PayPal was given when the payment started, which
   // the first request reserved.
   const order = { ...validated, id: checkout.order.id };
+  // The balances come off before PayPal captures anything, so a
+  // balance spent elsewhere since the checkout began ends it with
+  // nothing captured (#1029, step 2). A capture PayPal already made
+  // is recorded whatever the ledger holds.
+  const refused = captured ? null
+    : await holdForCapture(stores, order, { key, paypalOrderId, now });
+
+  if (refused) throw new CheckoutError(refused, { code: "balance.changed" });
 
   const k = attemptKey(key, checkout.attempt || attempt);
   const { deadline } = options;
@@ -640,11 +630,11 @@ export const recordOnSquare = async (stores, order, k, capture, {
   }
 };
 
-// Whether an order has nothing to charge: a member's credit covers it
-// whole (#471), or it is a family order (#514), whose discount is the
-// whole of its items and which has no fee.
+// Whether an order has nothing to charge: the account's balances cover
+// it whole (#471, #1029), or it is a family order (#514), whose
+// discount is the whole of its items and which has no fee.
 export const nothingDue = (order) => order.totals.total === 0
-  && (order.totals.credit > 0 || order.totals.discountPerk === "family");
+  && (!!coveredBy(order) || order.totals.discountPerk === "family");
 
 // An order with nothing to charge (nothingDue): the Square order is
 // made as for any other, with the credit or the family discount as its
@@ -705,8 +695,7 @@ export const payWithCredit = async (stores, order, {
 
   return completeOrder(stores, order, {
     square: squareRecord(created),
-    payment: order.totals.credit > 0 ? { via: "credit", method: "credit" }
-      : { via: "family", method: "family" },
+    payment: coveredBy(order) || { via: "family", method: "family" },
   }, options);
 };
 
@@ -717,6 +706,34 @@ export const payWithCredit = async (stores, order, {
 // captured one recorded, and the customer's confirmation goes out
 // late. Anything else is left for the sweep. -> the record, or null.
 export const PAGE_GRACE = 10 * 60_000;
+
+// A rescue whose balance changed under the checkout ends it with
+// nothing captured (holdForCapture): no record, and the checkout is
+// gone, so no later run tries it. Any other failure is the jobs'.
+const balanceChanged = (error) => {
+  if (error && error.code === "balance.changed") return null;
+  throw error;
+};
+
+// A new order's Venmo checkout finished by the jobs, as one attempt of
+// its submission (lib/attempts.mjs): while the page has one under
+// way, the next run tries again. -> the record, or null.
+const rescueVenmo = async (stores, checkout, { captured, now }, options) => {
+  const lock = await lockAttempt(stores, checkout.key, now);
+
+  if (!lock) return null;
+
+  try {
+    return await finishVenmo(stores, checkout.order, {
+      key: checkout.key, attempt: checkout.attempt,
+      paypalOrderId: checkout.paypalOrderId, captured,
+    }, options).catch(balanceChanged);
+  } finally {
+    await unlockAttempt(stores, checkout.key, lock, {
+      id: checkout.order.id, from: checkout.order.creditFrom || lock.from,
+    });
+  }
+};
 
 export const rescueCheckout = async (stores, checkout, {
   paypal = paypalApi,
@@ -799,10 +816,11 @@ export const rescueCheckout = async (stores, checkout, {
       id: checkout.edit.id, key: checkout.key, attempt: checkout.attempt,
       paypalOrderId: checkout.paypalOrderId,
     }, { paypal, ...rest })
-    : await finishVenmo(stores, checkout.order, {
-      key: checkout.key, attempt: checkout.attempt,
-      paypalOrderId: checkout.paypalOrderId,
+    : await rescueVenmo(stores, checkout, {
+      captured: current.status === "COMPLETED", now,
     }, { paypal, rescue: true, ...rest });
+
+  if (!saved) return null;
 
   log.warn({ event: "venmo.rescued", id: saved.id, status: current.status });
 

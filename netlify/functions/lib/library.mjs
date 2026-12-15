@@ -418,6 +418,15 @@ const plain = (subject, text) => {
 const C = "customer";
 const F = "farm";
 
+// When the balances paid the sample order (#1029).
+const PAID = "2026-10-06T13:00:00.000Z";
+
+// A store credit grant as the ledger holds it (#1029).
+const GRANT = (from) => ({
+  id: "grant", amount: 1200, from, grantedAt: "2026-11-02T14:00:00.000Z",
+  expiresAt: "2027-01-01T04:59:59.999Z",
+});
+
 export const library = [
   // To the customer
   {
@@ -511,6 +520,33 @@ export const library = [
       reason: "delay", refunded: 9400,
       refundedOn: "2026-10-07T15:00:00.000Z", links,
     }),
+  },
+  {
+    id: "order-confirmed-balances", name: "Order confirmed, paid by balances",
+    when: "The moment an order the account's balances cover is placed",
+    audience: C, tags: ["paid", "placed", "store credit", "gift card"],
+    build: (links) => t.orderConfirmed(order({
+      totals: { ...order().totals, credit: 4000, giftCard: 5400, total: 0 },
+      payments: [
+        { via: "giftcard", method: "giftcard", amount: 5400, at: PAID },
+        { via: "credit", method: "credit", amount: 4000, at: PAID },
+      ],
+    }), { orderUrl: orderUrl(links), links }),
+  },
+  {
+    id: "credit-granted-group", name: "Store credit granted, buying group",
+    when: "A round's reward lands on a member's account", audience: C,
+    tags: ["store credit", "buying group"],
+    build: (links) => t.creditGranted(GRANT({ group: "vff", round: "2026-11-01",
+      kind: "host" }), { name: "Pat", groupName: "The Village Family Fitness",
+      links }),
+  },
+  {
+    id: "credit-granted-farm", name: "Store credit granted by the farm",
+    when: "The farm grants store credit with bin/nff credit grant",
+    audience: C, tags: ["store credit"],
+    build: (links) => t.creditGranted(GRANT({ kind: "farm", reason: "late" }),
+      { name: "Pat", links }),
   },
   {
     id: "missed-delivery-fee-kept", name: "Missed delivery, fee kept",

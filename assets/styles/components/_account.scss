@@ -83,6 +83,25 @@
     }
   }
 
+  // The store credit's expiry may wrap after its pinned amount, and the
+  // gift card lines sit under Sign out's, each a line of its own (#1029).
+  .account-under .account-credit {
+    white-space: normal;
+  }
+
+  .account-credit-amount {
+    white-space: nowrap;
+  }
+
+  .account-gift-card,
+  .account-gift-card-note {
+    margin: 0;
+  }
+
+  .account-gift-card-note {
+    white-space: normal;
+  }
+
   // Under the address, one line (#608): Sign out, then for an account
   // with a credit balance a dot and the credit (#471), small and gray.
   // The dot is Sign out's, drawn in the gap as the footer's dots are

@@ -101,6 +101,18 @@ const CASES = {
   orderCancelled: [() => templates.orderCancelled(order(), {
     by: "farm", refunded: 700, reasonText: HOSTILE, links,
   }), true],
+  // The farm's own reason, as typed into `bin/nff credit grant
+  // --reason-text`, and a group's name (#1029).
+  creditGranted: [() => [
+    templates.creditGranted({
+      amount: 1200, expiresAt: "2027-01-01T04:59:59Z",
+      from: { kind: "farm", reason: "text", text: HOSTILE },
+    }, { name: HOSTILE, links }),
+    templates.creditGranted({
+      amount: 1200, expiresAt: "2027-01-01T04:59:59Z",
+      from: { group: "vff", round: "2026-11-01", kind: "host" },
+    }, { name: HOSTILE, groupName: HOSTILE, links }),
+  ], true],
   addressDecision: [() => templates.addressDecision(customer(), "approved",
     { links }), true],
   magicLink: [() => templates.magicLink(`${HOSTILE}@example.com`, url,
@@ -203,8 +215,8 @@ const CASES = {
 
 // Helpers that return a phrase, a table or a yes or no, not a message.
 const NOT_MESSAGES = [
-  "CANCEL_REASONS", "JOIN_NEWS", "age", "listBlocks", "morningReportNeeded",
-  "optInPhrase", "paymentPhrase", "summaryLine",
+  "CANCEL_REASONS", "CREDIT_REASONS", "JOIN_NEWS", "age", "listBlocks",
+  "morningReportNeeded", "optInPhrase", "paymentPhrase", "summaryLine",
 ];
 
 const messagesOf = (result) => (Array.isArray(result) ? result : [result]);

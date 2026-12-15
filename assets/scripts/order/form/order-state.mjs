@@ -25,12 +25,17 @@ const BLANK = {
   // The signed-in customer's perks (#514), from /api/me: [{ type,
   // start, end }]. The server reads them again from the record.
   perks: null,
-  // A member's credit, in cents, from /api/group when signed in: it
-  // comes off the total by itself, and the server reads the ledger
-  // again. `ownCredit` is what /api/me says is the customer's own,
-  // kept after leaving a group (#495).
+  // The account's store credit, in cents, from /api/group or /api/me
+  // when signed in: it comes off the total only while its box is
+  // checked (#1029), and the server reads the ledger again.
+  // `ownCredit` is what /api/me says is the account's, a member's or
+  // kept after leaving a group (#495). `giftCard` is its gift card
+  // money, and `creditExpires` its store credit's grants, [{ amount,
+  // expiresAt }], soonest first, from /api/me.
   credit: 0,
   ownCredit: 0,
+  giftCard: 0,
+  creditExpires: null,
   // A buying group (#471): what /api/group said its code unlocks
   // (the name, the lock, its place and series), and the code itself
   // when one was typed or linked, so the order carries it; null for

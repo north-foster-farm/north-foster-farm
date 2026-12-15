@@ -15,6 +15,7 @@ import {
 } from "./fake.mjs";
 import { real } from "./clock.mjs";
 import * as fake from "./fake-square.mjs";
+import { squareKey } from "./square-key.mjs";
 import { MONEY_FLOOR_MS, timedFetch, timedOut } from "./http.mjs";
 import {
   DECLINE_MESSAGES, FRIENDS_SQUARE_NAME, ORDER_METADATA, SITE_VERSION,
@@ -833,7 +834,7 @@ export const refundPayment = async ({
 
   const cfg = settings(env);
   const data = await call(cfg, "/v2/refunds", {
-    idempotency_key: `${key}-refund`,
+    idempotency_key: squareKey(key, "refund"),
     payment_id: squarePaymentId,
     amount_money: money(amount),
     reason: reason ? String(reason).slice(0, 192) : undefined,

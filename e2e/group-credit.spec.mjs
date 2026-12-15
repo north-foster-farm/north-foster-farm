@@ -1,7 +1,8 @@
-// A member's credit (#471): signed in, the account page shows the
-// group and the balance; on the order page the credit comes off by
-// itself and, covering the order, places it with nothing charged, at a
-// round chosen under Group orders (#749).
+// A member's store credit (#471): signed in, the account page shows
+// the group and the balance; on the order page the credit comes off
+// once the member checks its box (#1029) and, covering the order,
+// places it with nothing charged, at a round chosen under Group orders
+// (#749).
 // Runs on the local build with fake payments and on staging against
 // the real Square sandbox, where the zero-pay call is the real one
 // (fakes audit, 6426321360): the back office makes the member, grants
@@ -57,7 +58,7 @@ test.describe("a member's credit (#471)", () => {
       // name (#608).
       const head = page.locator("#account-app .account-head");
 
-      await expect(head.getByText("Credit: $100", { exact: true }))
+      await expect(head.getByText("Store credit: $100", { exact: true }))
         .toBeVisible();
       await expect(head).not.toContainText(GYM, { useInnerText: true });
 
@@ -78,12 +79,14 @@ test.describe("a member's credit (#471)", () => {
         .not.toContainEqual(expect.stringMatching(`^${SERIES}-`));
       await order.contact({ first: "Credit", email });
 
-      // $55 of credit covers it: nothing to pay, no card.
+      // $55 of credit covers it once chosen: nothing to pay, no card.
+      await page.locator("input[type=checkbox][data-use-credit]").check();
+
       const note = page.locator("[data-credit-note]");
 
       await expect(note).toBeVisible();
       await expect(note)
-        .toHaveText("Your credit covers this order: $55, nothing to pay.");
+        .toHaveText("Your balance covers this order: $55, nothing to pay.");
       await expect(page.locator("#pay-card-panel")).toBeHidden();
       await expect(order.submit).toBeVisible();
       await expect(order.submit).toBeEnabled();
@@ -108,7 +111,7 @@ test.describe("a member's credit (#471)", () => {
 
       // The balance on the account page follows.
       await page.goto("/account/");
-      await expect(head.getByText("Credit: $45", { exact: true }))
+      await expect(head.getByText("Store credit: $45", { exact: true }))
         .toBeVisible();
     });
 });

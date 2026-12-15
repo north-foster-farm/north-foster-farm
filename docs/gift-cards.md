@@ -303,7 +303,8 @@ bin/nff giftcards print --count N [--out <file.pdf>]
 bin/nff giftcards activate <number> --amount N
                         --paid cash|venmo|check|card
 bin/nff giftcards report [--year YYYY]
-bin/nff credit grant <email> <dollars> --reason ..
+bin/nff credit grant <email> --amount N --reason late|mistake|short|thanks
+                        | --reason-text ".."
 ```
 
 `issue` records a sale made by hand or at a market. With `--paid` it

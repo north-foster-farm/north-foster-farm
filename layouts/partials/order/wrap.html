@@ -32,6 +32,19 @@
 <fieldset class="order-section order-confirm mb-5" id="confirm">
   <legend class="h2" tabindex="-1"><span class="text-nowrap">Place your order</span></legend>
 <div class="order-pane">
+{{/* The account's balances (#1029): a box for each one the signed-in
+     customer holds, both unchecked, so nothing applies by itself.
+     form/balances.js fills the labels and shows them. */}}
+<div class="order-balances mb-3" data-balances hidden>
+  <div class="form-check" data-balance="giftCard" hidden>
+    <input class="form-check-input" type="checkbox" id="use-gift-card" data-use-gift-card>
+    <label class="form-check-label" for="use-gift-card"></label>
+  </div>
+  <div class="form-check" data-balance="credit" hidden>
+    <input class="form-check-input" type="checkbox" id="use-credit" data-use-credit>
+    <label class="form-check-label" for="use-credit"></label>
+  </div>
+</div>
 <div class="order-submit">
   <div class="alert alert-danger" role="alert" data-form-error hidden></div>
   {{/* The policy covers pickup, cancellation and refunds as well as

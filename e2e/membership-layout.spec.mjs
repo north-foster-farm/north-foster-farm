@@ -544,7 +544,7 @@ const openAccount = async (page, context, baseURL, options) => {
 };
 
 // The head's Sign out line, measured: Sign out, the credit (the text
-// "Credit: $N", wherever it sits), and any dot or bullet drawn between
+// "Store credit: $N", wherever it sits), and any dot or bullet drawn between
 // them, as text or as a ::before or ::after.
 const signOutLine = (page) => page.locator("#account-app .account-head")
   .evaluate((head) => {
@@ -561,7 +561,7 @@ const signOutLine = (page) => page.locator("#account-app .account-head")
       if (!email.contains(n) && shown(n.parentElement)) texts.push(n);
     }
 
-    const creditNode = texts.find((n) => /Credit:/.test(n.data));
+    const creditNode = texts.find((n) => /Store credit:/.test(n.data));
     let credit = null;
 
     if (creditNode) {
@@ -576,7 +576,7 @@ const signOutLine = (page) => page.locator("#account-app .account-head")
       const text = el.textContent.replace(/\s+/g, " ");
 
       credit = {
-        text: text.slice(text.indexOf("Credit:")).trim(),
+        text: text.slice(text.indexOf("Store credit:")).trim(),
         rect: range.getBoundingClientRect().toJSON(),
         lines: tops.size,
         size: parseFloat(getComputedStyle(el).fontSize),
@@ -663,7 +663,7 @@ test.describe("the account head (#608)", () => {
     }
   });
 
-  // Done when 2: "Sign out", the separator, then "Credit: $N", on one
+  // Done when 2: "Sign out", the separator, then "Store credit: $N", on one
   // line under the email address, the separator at the credit's small
   // gray size (0.875rem, the credit's size today); an account with no
   // credit line shows Sign out alone, with no separator. At #608's
@@ -682,7 +682,7 @@ test.describe("the account head (#608)", () => {
       await expect(signOut(page), at).toBeVisible();
       expect(m.signout, `${at}: Sign out shown`).not.toBeNull();
       expect(m.credit, `${at}: the credit shown`).not.toBeNull();
-      expect(m.credit.text, at).toMatch(/^Credit: \$\d[\d,]*(\.\d\d)?$/);
+      expect(m.credit.text, at).toMatch(/^Store credit: \$\d[\d,]*(\.\d\d)?$/);
       expect(m.credit.lines, `${at}: the credit whole`).toBe(1);
       // Under the address, on one line with Sign out, after it.
       expect(m.signout.top, at).toBeGreaterThanOrEqual(m.email.bottom - 0.5);

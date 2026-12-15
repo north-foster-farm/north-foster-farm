@@ -1,8 +1,9 @@
-// Spending a member's credit (#471): it comes off after every
-// discount and fee, only when signed in; the money due is charged as
-// usual, or nothing is when the credit covers the order; the record
-// carries the credit tender after the money, so a refund returns the
-// credit first; Square carries it as its own discount.
+// Spending a member's store credit (#471): it comes off after every
+// discount, signed in and only when the customer chooses it
+// (`use.credit`, #1029); the money due is charged as usual, or
+// nothing is when the credit covers the order; the record carries the
+// credit tender after the money, so a refund returns the credit
+// first; Square carries it as its own discount.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -49,7 +50,7 @@ const from = { group: "vff", round: "2026-10-25", kind: "host" };
 describe("credit in the totals", () => {
   const at = (credit, extra = {}) => computeTotals({
     lines: [{ sku: SKU, qty: 2 }], method: "onfarm", index, money, credit,
-    ...extra,
+    use: { credit: true }, ...extra,
   });
 
   it("comes off after the discounts and the fee, as far as it goes", () => {
@@ -119,6 +120,7 @@ describe("spending credit on an order", () => {
     fulfilment: { method: "scheduled", occurrence: "36TS-261122" },
     claimedTotal: 5500,
     payment: { method: "card", sourceId: "cnon:tok" },
+    use: { credit: true },
     ...overrides,
   });
   const member = async (credit) => {
@@ -230,7 +232,7 @@ describe("spending credit on an order", () => {
       // The code without the account: the member's prices and pickup,
       // not their credit.
       const guest = await send(stores, square, body({
-        groupCode: "GYM-2026",
+        groupCode: "GYM-2026", use: undefined,
       }));
       const data = await guest.json();
 
@@ -265,7 +267,7 @@ describe("credit in Square's order", () => {
 
     assert.deepEqual(built.discounts.map((d) => [d.name,
       d.amount_money.amount, d.scope]), [
-      ["Bulk discount ($50+)", 500, "ORDER"], ["Group credit", 2000, "ORDER"],
+      ["Bulk discount ($50+)", 500, "ORDER"], ["Store credit", 2000, "ORDER"],
     ]);
   });
 });
@@ -319,6 +321,7 @@ describe("whose credit, and when", () => {
     fulfilment: { method: "scheduled", occurrence: "36TS-261122" },
     claimedTotal: 3500,
     payment: { method: "card", sourceId: "cnon:tok" },
+    use: { credit: true },
     ...overrides,
   });
   const member = async (credit, email = EMAIL) => {
@@ -397,11 +400,26 @@ describe("whose credit, and when", () => {
       }), cookie);
       const data = await second.json();
 
+      // A balance that changed is said as the copy deck says it (E,
+      // 2026-12-15), for every checkout, not only a Venmo capture.
       assert.equal(second.status, 422);
-      assert.match(data.errors.total, /total changed/);
+      assert.equal(data.errors.total, "Your store credit changed since " +
+        "this page loaded. Check the new total, then place your order " +
+        "again.");
       assert.equal(data.totals.credit, undefined);
       assert.equal(data.totals.total, 5500);
       assert.deepEqual(calls.map((c) => c[0]), ["order", "zero"]);
+
+      // A total that changed for another reason, with no balance
+      // chosen, keeps the old line.
+      const priced = await send(stores, square, body({
+        idempotencyKey: "3f7c1e3a-9c9b-4b3a-8e9d-1a2b3c4d5e6f",
+        claimedTotal: 5000, use: undefined,
+      }), cookie);
+
+      assert.equal(priced.status, 422);
+      assert.equal((await priced.json()).errors.total, "The total changed " +
+        "while you were on this page. Check it and pay again.");
     });
 
   it("spends a balance once across two checkouts at once", async () => {
@@ -507,6 +525,7 @@ describe("credit and the delivery fee", () => {
     },
     claimedTotal: 500,
     payment: { method: "card", sourceId: "cnon:tok" },
+    use: { credit: true },
     ...overrides,
   });
   const member = async (credit) => {
@@ -548,12 +567,12 @@ describe("credit and the delivery fee", () => {
     // items' net, $55, and the fee is the money due.
     const t = computeTotals({
       lines: [{ sku: SKU, qty: 2 }], method: "delivery", index, money,
-      zipStatus: "approved", credit: 10_000,
+      zipStatus: "approved", credit: 10_000, use: { credit: true },
     });
     const o = built(t);
     const itemsNet = lines.reduce((s, l) => s + l.lineTotal * 100, 0)
       - t.discountAmount;
-    const creditLine = o.discounts.find((d) => d.name === "Group credit");
+    const creditLine = o.discounts.find((d) => d.name === "Store credit");
 
     assert.equal(t.credit, 5500);
     assert.equal(t.total, 500);
@@ -601,7 +620,7 @@ describe("credit and the delivery fee", () => {
 
       const out = await send(stores, square, delivery({
         idempotencyKey: "6f7c1e3a-9c9b-4b3a-8e9d-1a2b3c4d5e6f",
-        claimedTotal: 6000,
+        claimedTotal: 6000, use: undefined,
       }));
       const signedOut = await out.json();
 
@@ -677,6 +696,7 @@ describe("credit on a retried checkout", () => {
     fulfilment: { method: "scheduled", occurrence: "36TS-261122" },
     claimedTotal: 3500,
     payment: { method: "card", sourceId: "cnon:tok" },
+    use: { credit: true },
     ...overrides,
   });
   const member = async (credit) => {

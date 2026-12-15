@@ -15,6 +15,7 @@ import {
 import {
   isScheduled, orderOccurrence,
 } from "../../../assets/scripts/order/lib/dates.mjs";
+import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
 import { instant } from "../../../assets/scripts/order/lib/zoned.mjs";
 import {
   validField,
@@ -158,6 +159,13 @@ const staffNote = (order) => {
     bits.unshift(`changed; pack ${order.lines
       .map((l) => `${l.qty} × ${l.label || l.name}`).join(", ")}`);
   }
+  // Gift card money that paid fees lowered the charges Square holds
+  // (#1029, docs/gift-cards.md): the note says so, so the fee the
+  // farm sees matches the one the customer was charged.
+  if (order.totals && order.totals.giftCardFee > 0) {
+    bits.push(`gift card paid ${dollars(order.totals.giftCardFee)} of the ` +
+      "fees");
+  }
   if (order.notes) bits.push(`notes: ${order.notes}`);
   if (order.source) bits.push(`heard via ${order.source}`);
   // A buying group's order (#471) says so first, with its round, so
@@ -252,6 +260,25 @@ export const orderMetadata = (order) => ({
     ? { perk: order.totals.discountPerk } : {}),
 });
 
+// The order's service charges, [name, cents]. Two lines when the
+// address is outside the published towns, so the receipt explains the
+// extra $3 on its own. A fee a pass waived (#182) still goes as the
+// delivery, at $0, with no discount line. Gift card money spent on the
+// fees (#1029, `giftCardFee`) comes off the delivery fee first, then
+// the outside-area fee, and a charge it brings to zero is left off.
+const feeCharges = (t) => {
+  const area = t.areaFee || 0;
+  const base = t.deliveryFee - area;
+  const paid = t.giftCardFee || 0;
+  const offBase = Math.min(paid, base);
+
+  return [
+    ["Delivery fee", base - offBase],
+    ["Outside-area fee", area - Math.min(paid - offBase, area)],
+  ].filter(([name, cents]) => cents > 0
+    || (t.feeWaived && name === "Delivery fee"));
+};
+
 export const buildOrder = (order, customerId, cfg) => {
   const t = order.totals;
   const out = {
@@ -312,25 +339,26 @@ export const buildOrder = (order, customerId, cfg) => {
       scope: "ORDER",
     }];
   }
-  // A member's credit (#471) is stored value the farm granted, not
-  // money received, so Square's books carry it as a discount of its
-  // own, named, beside any other: the order's total in Square is then
-  // the money charged. Draft name.
-  if (t.credit > 0) {
-    out.discounts = [...(out.discounts || []), {
-      name: "Group credit",
-      amount_money: money(t.credit),
-      scope: "ORDER",
-    }];
+  // Store credit (#471) is stored value the farm granted, and gift
+  // card money (#1029) was counted as a sale when the card was sold,
+  // so Square's books carry each as a discount of its own, named,
+  // beside any other: the order's total in Square is then the money
+  // charged. Square applies no discount to a service charge, so gift
+  // card money spent on the fees lowers their charges instead
+  // (feeCharges), and only what it spent on the products is the "Gift
+  // card" discount.
+  const balances = [
+    ["Store credit", t.credit || 0],
+    ["Gift card", (t.giftCard || 0) - (t.giftCardFee || 0)],
+  ].filter(([, cents]) => cents > 0);
+
+  if (balances.length) {
+    out.discounts = [...(out.discounts || []), ...balances.map(
+      ([name, cents]) => ({ name, amount_money: money(cents), scope: "ORDER" })
+    )];
   }
-  // Two lines when the address is outside the published towns, so
-  // the receipt explains the extra $3 on its own. A fee a pass waived
-  // (#182) still goes as the delivery, at $0, with no discount line.
-  const charges = [
-    ["Delivery fee", t.deliveryFee - (t.areaFee || 0)],
-    ["Outside-area fee", t.areaFee || 0],
-  ].filter(([name, cents]) => cents > 0
-    || (t.feeWaived && name === "Delivery fee"));
+
+  const charges = feeCharges(t);
 
   if (charges.length) {
     out.service_charges = charges.map(([name, cents]) => ({

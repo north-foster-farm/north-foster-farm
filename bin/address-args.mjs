@@ -24,6 +24,7 @@ export const ADDRESS_ARGS = {
   "groups remove": [1],
   "groups walkin": [1],
   "groups credit": [0],
+  "credit grant": [0],
   "audience remove": [0],
 };
 const ACTION_IS_ADDRESS = ["login", "masquerade"];

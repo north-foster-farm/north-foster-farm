@@ -184,7 +184,7 @@ describe("computeTotals for family", () => {
 
   it("spends no credit on an order with nothing due", () => {
     const t = totals([{ sku: "NFF-CHK-WHL-35-39", qty: 1 }], ["family"],
-      { credit: 1500 });
+      { credit: 1500, use: { credit: true } });
 
     assert.equal(t.total, 0);
     assert.equal(t.credit, undefined);

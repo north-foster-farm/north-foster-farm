@@ -568,8 +568,9 @@ const list = (words) => (words.length > 1
 export const PAY_WORDS = {
   card: "card", applepay: "Apple Pay", googlepay: "Google Pay",
   cashapp: "Cash App Pay", venmo: "Venmo",
-  // A buying group member's credit (#471), on the slip as "credit".
-  credit: "credit",
+  // The account's balances (#471, #1029), on the slip as people read
+  // them.
+  credit: "store credit", giftcard: "gift card",
 };
 
 // Every way checkout takes payment now: its methods, less Venmo while

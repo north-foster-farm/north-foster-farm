@@ -585,7 +585,9 @@ const place = async (stores, { typed, claimedTotal, payment }) => {
       },
       lines: [{ sku: "NFF-CHK-WHL-35-39", qty: 2 }],
       fulfilment: { method: "scheduled", occurrence: "36TS-261122" },
-      claimedTotal, payment,
+      // Nothing applies by itself since step 2 (#1029): the order
+      // asks for the store credit.
+      claimedTotal, payment, use: { credit: true },
     }),
   }), { stores, now: PLACED, env: ORDER_ENV, sleep: async () => {} });
   const data = await res.json();

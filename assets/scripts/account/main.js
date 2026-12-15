@@ -15,6 +15,7 @@ import { forgetCustomer } from "../order/draft.js";
 import { drawPickupDays, drawRounds } from "../order/pickup-days.js";
 import { label } from "../order/lib/zoned.mjs";
 import { forgetJoined, remember } from "../news/hide.js";
+import { drawBalancesHead } from "./balances-head.js";
 import { forget, showChick, signOut } from "../session/session.js";
 import { api } from "../utils/api.js";
 import {
@@ -32,8 +33,9 @@ import {
 import { whileLoading } from "../utils/skeleton.js";
 import { Autoplay } from "../video/video.js";
 import {
-  METHOD, fileName, ordersCsv, paidWith, receiptsCsv, statusOf,
+  METHOD, fileName, ordersCsv, receiptsCsv, statusOf,
 } from "./lib/history.mjs";
+import { paidWith, paidWithLine } from "../order/lib/paid-with.mjs";
 import {
   COPIED_MS, LINK_COPIED, LINK_NOT_COPIED, addressLine, joinedLine,
   rounds,
@@ -198,13 +200,16 @@ class Account {
       member: me.data.member || null,
       // Credit kept with no group (#495, decision 6).
       credit: Number(me.data.credit) || 0,
+      // The balances the head shows (#1029): the member's, or the
+      // account's with no group.
+      held: me.data.member || me.data,
       inGroup, membership,
     };
   }
 
   show({
     maintenance, customer, orders, member = null, credit = 0,
-    inGroup = false, membership = null,
+    held = {}, inGroup = false, membership = null,
   }) {
     if (maintenance) {
       announce(maintenance);
@@ -214,6 +219,7 @@ class Account {
 
     this.member = member;
     this.credit = credit;
+    this.held = held;
 
     // Signed in as someone the link isn't for: the sign-in page's
     // card takes it, as it does for any browser (#345).
@@ -945,22 +951,16 @@ class Account {
       })
     );
 
-    // The credit balance, on Sign out's line after a dot (#471, #608):
+    // The balances (#471, #608, #1029): store credit on Sign out's line
     // for a buying group's member, and, as credit is the account's
-    // (#495, decision 6), for someone who left a group with some. With
-    // neither, Sign out alone and no dot. Draft wording.
-    const line = document.getElementById("account-under");
+    // (#495, decision 6), for someone who left a group with some, and
+    // the gift card money on a line under it.
     const m = this.member;
-    const credit = m ? m.credit || 0 : this.credit || 0;
 
-    if (line) {
-      const out = document.getElementById("account-credit");
-      const shown = !!m || credit > 0;
-
-      out.hidden = !shown;
-      out.textContent = shown ? `Credit: ${dollars(credit)}` : "";
-      line.toggleAttribute("data-credit", shown);
-    }
+    drawBalancesHead({
+      ...this.held,
+      credit: m ? m.credit || 0 : this.credit || 0,
+    }, { member: !!m, timeZone: this.terms.timeZone });
   }
 
   renderAddress() {
@@ -1449,9 +1449,12 @@ class Account {
       row("Delivery fee",
         t.deliveryFee ? `+${dollars(t.deliveryFee)}` : "Free");
     }
+    // The balances the order used (#1029), as the cart showed them.
+    if (t.credit) row("Store credit", `−${dollars(t.credit)}`);
+    if (t.giftCard) row("Gift card", `−${dollars(t.giftCard)}`);
     row("Total", dollars(t.total), "account-totals-total");
     if (order.payments.length) {
-      row("Paid with", order.payments.map(paidWith).join(", then "));
+      row("Paid with", paidWithLine(order.payments));
     }
 
     const actions = qs(node, "[data-out='actions']");

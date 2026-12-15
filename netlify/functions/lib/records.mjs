@@ -233,11 +233,14 @@ export const keptFee = (order) =>
   (order && order.attempted && order.attempted.fee) || 0;
 
 // What a payment is known by at its processor: the Square payment, or
-// for Venmo the PayPal capture; a member's credit (#471) has no
-// processor and is known as itself, so a refund out of it is its own.
+// for Venmo the PayPal capture; store credit (#471) and gift card money
+// (#1029) have no processor and are each known as themselves, so a
+// refund out of one is its own.
+const BALANCES = ["credit", "giftcard"];
+
 export const paymentRef = (payment) =>
   (payment && (payment.paypalCaptureId || payment.squarePaymentId
-    || (payment.via === "credit" ? "credit" : null))) || null;
+    || (BALANCES.includes(payment.via) ? payment.via : null))) || null;
 
 // The fields that hold money, in the list shape, for an amendOrder
 // patch: an old record is rewritten the new way the first time its

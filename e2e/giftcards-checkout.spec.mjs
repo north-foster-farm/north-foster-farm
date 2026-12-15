@@ -1,0 +1,253 @@
+// Criteria tests for gift cards, step 2 (checkout chooses), the three
+// a browser proves: the order page's balance checkboxes, the cart they
+// redraw, and the account page's two balances. The criteria come word
+// for word from docs/gift-cards.md, "Build order", step 2, and issue
+// #1029 (Gift cards and one account balance beside farm credit), as
+// the owner revised them on 2026-12-15: the promotional balance is
+// called store credit, and gift card money may pay the delivery fee.
+// One test per criterion, numbered as there. The rest are unit tests in
+// test/giftcards-checkout.criteria.mjs.
+//
+// The name keeps this file out of the Playwright run, which takes
+// *.spec.mjs, until the feature is built: the implementer renames it
+// to giftcards-checkout.spec.mjs then. Written before the
+// implementation, by a different agent. What each test expects is the
+// contract.
+//
+// Runs where the back office answers (E2E_STAGING_TOKEN), as
+// e2e/group-credit.spec.mjs does: it makes the customers, grants the
+// balances and signs them in. The contract adds one op to
+// lib/e2e.mjs:
+//
+//   giftCardGrant { email, amount, card }
+//     grantGiftCard(stores, email, { amount, card }), `amount` in
+//     cents, once per card. It answers { balance }, the account's
+//     gift card balance in cents.
+//
+// creditClear, which deletes the ledger, clears both kinds.
+//
+// Selectors from the contract. The order page has
+// input[type=checkbox][data-use-gift-card] and [data-use-credit], each
+// labeled with its amount, and the cart rows [data-cart-gift-card] and
+// [data-cart-credit]. The account page has [data-gift-card-balance]
+// and [data-credit-balance].
+
+import { yearEnd } from "../netlify/functions/lib/credit.mjs";
+import {
+  OrderPage, expect, test, unfoldCart, uniqueEmail,
+} from "./support/order.mjs";
+import {
+  BACK_OFFICE_MISSING, backOffice, clearSession, op, teardown,
+} from "./support/staging.mjs";
+import { followLink } from "./support/request-error.mjs";
+import { scopeCookie } from "./support/stock.mjs";
+
+const GROUP = "vff";
+const TZ = "America/New_York";
+// $10 of store credit and a $25 gift card, and for the delivery a
+// $100 gift card, more than the order and its fee.
+const CREDIT = 1_000;
+const GIFT = 2_500;
+const PLENTY = 10_000;
+const GIFT_BOX = "input[type=checkbox][data-use-gift-card]";
+const CREDIT_BOX = "input[type=checkbox][data-use-credit]";
+// A date written out: "December 31, 2026".
+const WRITTEN = new RegExp("\\b(?:January|February|March|April|May|June|" +
+  "July|August|September|October|November|December) \\d{1,2}, \\d{4}\\b");
+
+// The store credit granted now expires at the year's end (December's,
+// at the next year's), written out in the farm's zone.
+const expiry = () => new Intl.DateTimeFormat("en-US", {
+  month: "long", day: "numeric", year: "numeric", timeZone: TZ,
+}).format(new Date(yearEnd(new Date(), TZ)));
+
+// What a checkbox's labels say, as one line.
+const labelOf = (box) => box.evaluate((el) => [...el.labels]
+  .map((l) => l.textContent).join(" ").replace(/\s+/g, " ").trim());
+
+// "$55" -> 5500.
+const cents = (text) => Math.round(Number(text.replace(/[^\d.]/g, "")) * 100);
+
+const dollars = (n) => (n % 100 ? `$${(n / 100).toFixed(2)}` : `$${n / 100}`);
+
+// A cart row in the copy deck's form (2026-12-15, C), "Gift card −$25",
+// whatever space the row's markup leaves around and between its two
+// cells: a pattern is matched against the text unnormalized.
+const cartRow = (label, n) => new RegExp(
+  `^\\s*${label}\\s*−${
+    dollars(n).replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}\\s*$`
+);
+
+// Whether one box is wholly above the other.
+const stacked = (a, b) => a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+// Whether either balance line holds the other, in the page.
+const nested = (root) => {
+  const gift = root.querySelector("[data-gift-card-balance]");
+  const store = root.querySelector("[data-credit-balance]");
+
+  return gift.contains(store) || store.contains(gift);
+};
+
+test.describe("checkout chooses a balance (#1029, step 2)", () => {
+  test.skip(!backOffice().ready, BACK_OFFICE_MISSING);
+
+  const holder = uniqueEmail("balances");
+  const empty = uniqueEmail("nobalance");
+  const rich = uniqueEmail("giftcard");
+  const card = `E2E-${Date.now().toString(36).toUpperCase()}`;
+
+  test.beforeAll(async () => {
+    await op("groupCode", { key: GROUP });
+    await op("customerJoin", { email: holder, key: GROUP });
+    await op("customerJoin", { email: empty, key: GROUP });
+    await op("customerJoin", { email: rich, key: GROUP });
+    await op("creditGrant", { email: holder, amount: CREDIT, round: holder });
+    await op("giftCardGrant", { email: holder, amount: GIFT, card });
+    await op("giftCardGrant", {
+      email: rich, amount: PLENTY, card: `${card}-2`,
+    });
+  });
+
+  test.afterAll(() => teardown([
+    () => op("creditClear", { email: holder }, { allowFail: true }),
+    () => op("customerDelete", { email: holder }, { allowFail: true }),
+    () => op("customerDelete", { email: empty }, { allowFail: true }),
+    () => op("creditClear", { email: rich }, { allowFail: true }),
+    () => op("customerDelete", { email: rich }, { allowFail: true }),
+  ]));
+
+  // Signed in by a link the back office makes, onto the account page.
+  const signIn = async (page, context, email) => {
+    await clearSession(context);
+    await followLink(page, (await op("login", { email })).url);
+    await expect(page.locator("#account-app")).toBeVisible();
+  };
+
+  test("9. The order page shows a checkbox for each balance the " +
+    "signed-in customer holds, unchecked, each with its amount, and store " +
+    "credit with its soonest expiry date. A customer with no balance " +
+    "sees neither.", async ({
+    page, context, browser, baseURL, stockScope,
+  }) => {
+    await signIn(page, context, holder);
+
+    const order = new OrderPage(page);
+    const gift = page.locator(GIFT_BOX);
+    const store = page.locator(CREDIT_BOX);
+
+    await order.open({ whole: 3 });
+    await expect(gift).toBeVisible();
+    await expect(store).toBeVisible();
+    await expect(gift).not.toBeChecked();
+    await expect(store).not.toBeChecked();
+    // The labels in the copy deck's words (2026-12-15, C).
+    await expect.poll(() => labelOf(gift))
+      .toBe(`Use gift card balance (${dollars(GIFT)})`);
+    await expect.poll(() => labelOf(store))
+      .toBe(`Use store credit (${dollars(CREDIT)}, expires ${expiry()})`);
+
+    // Signed in with nothing held: the form is filled from the account,
+    // and neither box is there. A browser of its own, as a second
+    // customer has: the first's draft and details stay in the first's.
+    const own = await browser.newContext();
+
+    await own.addCookies([scopeCookie(stockScope, baseURL)]);
+
+    const fresh = await own.newPage();
+    const theirs = new OrderPage(fresh);
+
+    await signIn(fresh, own, empty);
+    await theirs.open({ whole: 3 });
+    await expect(fresh.locator("#customer-email")).toHaveValue(empty);
+    await expect(fresh.locator(GIFT_BOX)).toBeHidden();
+    await expect(fresh.locator(CREDIT_BOX)).toBeHidden();
+    await own.close();
+  });
+
+  test("10. Checking a box redraws the cart with a row for that balance " +
+    "and a lower total. Unchecking it restores them.",
+  async ({ page, context, browser, baseURL, stockScope }) => {
+    await signIn(page, context, holder);
+
+    const order = new OrderPage(page);
+
+    await order.open({ whole: 3 });
+    await unfoldCart(order);
+
+    const before = (await order.total.textContent()).trim();
+
+    for (const [box, row, label, amount] of [
+      [CREDIT_BOX, "[data-cart-credit]", "Store credit", CREDIT],
+      [GIFT_BOX, "[data-cart-gift-card]", "Gift card", GIFT],
+    ]) {
+      const check = page.locator(box);
+      const line = order.cart.locator(row);
+
+      await expect(line).toBeHidden();
+      await check.check();
+      await expect(line).toBeVisible();
+      await expect(line).toHaveText(cartRow(label, amount));
+      await expect(order.total).toHaveText(dollars(cents(before) - amount));
+
+      await check.uncheck();
+      await expect(line).toBeHidden();
+      await expect(order.total).toHaveText(before);
+    }
+
+    // A delivery and gift card money enough for it: the total goes
+    // down by the products and by the fee as well.
+    // A browser of its own, as a second customer has: the first's cart
+    // stays in the first's, so this one holds the three birds alone.
+    const own = await browser.newContext();
+
+    await own.addCookies([scopeCookie(stockScope, baseURL)]);
+
+    const fresh = await own.newPage();
+    const theirs = new OrderPage(fresh);
+
+    await signIn(fresh, own, rich);
+    await theirs.open({ whole: 3 });
+    await theirs.delivery();
+    await unfoldCart(theirs);
+    await expect(theirs.feeRow).toBeVisible();
+    // The cart redrawn for the delivery, past the markup's placeholder.
+    await expect(theirs.fee).not.toHaveText("+$0");
+
+    const fee = cents((await theirs.fee.textContent()).trim());
+    const owed = cents((await theirs.total.textContent()).trim());
+    const giftLine = theirs.cart.locator("[data-cart-gift-card]");
+
+    // The fee is in the total, and the gift card money takes it all.
+    expect(fee).toBeGreaterThan(0);
+    await fresh.locator(GIFT_BOX).check();
+    await expect(giftLine).toHaveText(cartRow("Gift card", owed));
+    await expect(theirs.total).toHaveText("$0");
+    await own.close();
+  });
+
+  test("11. The account page shows the gift card balance and the store " +
+    "credit as two lines, and only store credit shows an expiry date.",
+  async ({ page, context }) => {
+    await signIn(page, context, holder);
+
+    const gift = page.locator("#account-app [data-gift-card-balance]");
+    const store = page.locator("#account-app [data-credit-balance]");
+
+    await expect(gift).toBeVisible();
+    await expect(store).toBeVisible();
+    // The head's lines in the copy deck's words (2026-12-15, D). The
+    // gift card line carries no date, and its no-expiry sentence sits
+    // under it, outside the line.
+    await expect(gift).toHaveText(`Gift card: ${dollars(GIFT)}`);
+    await expect(store)
+      .toHaveText(`Store credit: ${dollars(CREDIT)}, expires ${expiry()}`);
+    await expect(gift).not.toHaveText(WRITTEN);
+
+    // Two lines: one above the other, neither inside the other.
+    const boxes = [await gift.boundingBox(), await store.boundingBox()];
+
+    expect(stacked(...boxes), JSON.stringify(boxes)).toBe(true);
+    expect(await page.locator("#account-app").evaluate(nested)).toBe(false);
+  });
+});

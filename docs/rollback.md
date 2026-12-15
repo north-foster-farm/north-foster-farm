@@ -539,6 +539,24 @@ outside the deploy stays.
   it moves to a new address, and a customer record's `renamedFrom`,
   so roll back only with no rename, merge or email change under way
   (`bin/nff groups credit <email>` shows a ledger still moving).
+- **Balances chosen at checkout** (2026-12-15, #1029, step 2). An
+  order paid partly or wholly by gift card money holds
+  `totals.giftCard` and `totals.giftCardFee`, a payment with `via`
+  `"giftcard"` and, once refunded, a refund with `via` `"giftcard"`.
+  Older code ignores the gift card fields, so it reads such an order
+  as owing what the gift card paid, finds no reference for its
+  payment (`paymentRef` gives null) and skips it in a refund, and
+  words it "by giftcard" in emails. A store credit grant carries
+  `toldAt` (null until its email goes) and `noticeKey` (the key
+  its email goes under), which older code ignores, and a farm grant has `from.kind` `"farm"` with no group, which
+  older code's `groups credit --void` logs to a group named
+  `undefined`. Square orders name the discount "Store credit", where
+  older code wrote "Group credit". Roll back past this with no gift
+  card order still open, or refund those orders by hand. The orders
+  store gains `attempt/<key>` records, one attempt of a submission
+  at a time (`lib/attempts.mjs`): older code never reads them, and
+  the jobs delete them a day on, a step older code lacks, so after a
+  rollback they stay until deleted by hand.
 - **Webhooks.** PayPal, Square and Resend keep sending to the same
   URLs. An endpoint the older code lacks answers 404; PayPal retries,
   and Resend may disable an endpoint that keeps failing. After

@@ -105,9 +105,11 @@ export const findCode = (value, codes) => {
 // 6406932945), with the usual minimum and fee. The order page no
 // longer offers it (#626, parked on `parked/group-delivery`); the
 // server still takes it, and an edit keeps a stored one.
-// `credit` is the member's credit in cents (lib/credit.mjs), which the
-// caller has read for the signed-in customer; the totals take as much
-// of it as the order needs, and `total` is then the money due.
+// `credit` and `giftCard` are the signed-in account's store credit and
+// gift card money in cents (lib/credit.mjs), which the caller has read,
+// and `use` which of them the customer chose (#1029); the totals take
+// as much of each chosen one as the order needs, and `total` is then
+// the money due.
 // `perks` is the customer's perk types in force (#514), never the
 // payload's: like `group`, the server reads them from the signed-in
 // account, or the farm's command from the record. One that lifts the
@@ -115,8 +117,8 @@ export const findCode = (value, codes) => {
 // totals take the rest.
 export const validateOrder = (payload, {
   index, terms, now, group, codes, code, lock = null, deliverTo = null,
-  credit = 0, schedule = [], held = {}, waive = {}, placed = null,
-  farm = false, kept = null, keptDate = null, perks = [],
+  credit = 0, giftCard = 0, use = null, schedule = [], held = {}, waive = {},
+  placed = null, farm = false, kept = null, keptDate = null, perks = [],
 }) => {
   const errors = {};
   const p = payload && typeof payload === "object" ? payload : {};
@@ -237,7 +239,7 @@ export const validateOrder = (payload, {
     : null;
   const totals = computeTotals({
     lines, method, index, money, group, code: discountCode, lock,
-    zipStatus, waiveFee: !!waive.fee, credit, perks,
+    zipStatus, waiveFee: !!waive.fee, credit, giftCard, use, perks,
   });
   const waiveMinimum = !!waive.minimum || perkEffects(perks).minimum;
   const out = {
