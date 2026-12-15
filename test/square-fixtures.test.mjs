@@ -14,6 +14,7 @@ import { computeTotals } from "../assets/scripts/order/lib/totals.mjs";
 import {
   buildOrder, settings,
 } from "../netlify/functions/lib/square.mjs";
+import { differences } from "./recorded.mjs";
 
 const fixture = (name) => JSON.parse(readFileSync(
   new URL(`./fixtures/square/${name}.json`, import.meta.url), "utf8",
@@ -24,65 +25,56 @@ const cfg = settings({
   SQUARE_ACCESS_TOKEN: "tok", SQUARE_LOCATION_ID: "<LOCATION_ID>",
   SQUARE_ENV: "sandbox",
 });
-const EGGS = "NFF-CHK-EGG-LG";
+const CHICKEN = "NFF-CHK-WHL-35-39";
 
-describe("a credit larger than the items, on a delivery (C1)", () => {
-  const { request, response } = fixture("create-order-credit-over-items");
+describe("store credit larger than the products, on a delivery", () => {
+  const { request, response } = fixture("order-create-store-credit");
   const sq = response.order;
-
-  it("is applied by Square to the items only, never the fee", () => {
-    assert.equal(sq.state, "OPEN");
-    assert.equal(sq.discounts[0].amount_money.amount, 1200);
-    assert.equal(sq.discounts[0].applied_money.amount, 700);
-    assert.equal(sq.line_items[0].total_money.amount, 0);
-    assert.equal(sq.service_charges[0].total_money.amount, 500);
-    assert.equal(sq.total_discount_money.amount, 700);
-    assert.equal(sq.total_money.amount, 500);
-    assert.equal(sq.net_amount_due_money.amount, 500);
+  // The same order on our side: two whole chickens at $30, less the $5
+  // bulk discount, delivered with the $5 fee, and $100 of store credit
+  // on the account, chosen.
+  const totals = computeTotals({
+    lines: [{ sku: CHICKEN, qty: 2 }], method: "delivery", index, money,
+    zipStatus: "approved", credit: 10_000, use: { credit: true },
   });
 
-  it("is what buildOrder sends, line, fee and discount alike", () => {
-    // The same order on our side: one dozen large eggs, $7, delivered,
-    // with $12 of credit on the account.
-    const totals = computeTotals({
-      lines: [{ sku: EGGS, qty: 1 }], method: "delivery", index, money,
-      zipStatus: "approved", credit: 1200, use: { credit: true },
-    });
+  it("is what buildOrder sends, lines, fee and discounts alike", () => {
     const built = buildOrder({
-      id: "FIXTURE-C1",
-      customer: { name: "Pat Example", email: "pat@example.com", phone: "",
-        contact: "" },
-      fulfilment: { method: "delivery", date: "2026-11-05", onfarm: null,
-        delivery: { address1: "1 Main St", town: "Foster", zip: "02825",
-          cooler: "Porch" } },
-      lines: [{ sku: EGGS, label: "Eggs, Grade A · Large",
-        name: "Eggs, Grade A · Large", unitPrice: 7, qty: 1, lineTotal: 7,
-        squareVariationId: null }],
+      id: "NFF-2610-FIXT",
+      customer: { name: "Pat Fixture", email: "pat@example.com",
+        phone: "401-555-0100", contact: "text" },
+      fulfilment: { method: "delivery", date: "2026-12-22", onfarm: null,
+        delivery: { address1: "1 Example Way", town: "Providence",
+          state: "RI", zip: "02903", cooler: "yes" } },
+      lines: [{ sku: CHICKEN, label: "Whole Chicken, 3.5 - 3.9 lbs",
+        name: "Whole Chicken (per each), 3.5 - 3.9 lbs", unitPrice: 30,
+        qty: 2, lineTotal: 60, squareVariationId: null }],
       totals, notes: "", source: "",
       flags: { zipUnlisted: false, totalMismatch: false },
     }, "<CUSTOMER_ID>", cfg);
-    const sent = request.order;
+    const sent = request.body.order;
 
-    assert.equal(built.location_id, sent.location_id);
-    assert.equal(built.reference_id, sent.reference_id);
-    assert.deepEqual(built.line_items[0], sent.line_items[0]);
-    assert.deepEqual(
-      built.service_charges.map(({ name, amount_money: m,
-        calculation_phase: p, taxable }) => ({ name, amount: m.amount,
-        phase: p, taxable })),
-      sent.service_charges.map(({ name, amount_money: m,
-        calculation_phase: p, taxable }) => ({ name, amount: m.amount,
-        phase: p, taxable })),
-    );
+    for (const field of ["location_id", "reference_id", "line_items",
+      "discounts", "service_charges"]) {
+      assert.deepEqual(differences(sent[field], built[field], field), []);
+    }
+    // The site caps the credit at the products' net itself: $55, so
+    // Square applies all of it.
+    assert.deepEqual(built.discounts.find((d) => d.name === "Store credit")
+      .amount_money, { amount: totals.credit, currency: "USD" });
+    assert.equal(totals.credit, 5_500);
+  });
 
-    const credit = built.discounts.find((d) => d.name === "Store credit");
+  it("is applied by Square to the products only, the fee whole", () => {
+    const credit = sq.discounts.find((d) => d.name === "Store credit");
 
-    assert.equal(credit.scope, sent.discounts[0].scope);
-    // Capped at the items' net, our credit line is what Square would
-    // apply, so the totals agree: $5 due, the fee.
-    assert.equal(credit.amount_money.amount, sq.discounts[0].applied_money
-      .amount);
-    assert.equal(totals.credit, sq.total_discount_money.amount);
-    assert.equal(totals.total, sq.total_money.amount);
+    assert.equal(sq.state, "OPEN");
+    assert.equal(credit.applied_money.amount, totals.credit);
+    assert.equal(sq.line_items[0].total_money.amount, 0);
+    assert.equal(sq.service_charges[0].name, "Delivery fee");
+    assert.equal(sq.service_charges[0].total_money.amount,
+      totals.deliveryFee);
+    assert.equal(sq.total_money.amount, totals.total);
+    assert.equal(sq.net_amount_due_money.amount, 500);
   });
 });

@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-10-29",
+    "recorded": "2026-12-15",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },

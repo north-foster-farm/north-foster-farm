@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, it } from "node:test";
 
 import { scrubAll } from "../bin/fixtures/scrub";
-import { sampleOrder } from "../bin/fixtures/request.mjs";
+import { pricedTotals, sampleOrder } from "../bin/fixtures/request.mjs";
 import { buildOrder, settings } from "../netlify/functions/lib/square.mjs";
 
 const RECORD = new URL("../bin/fixtures/record", import.meta.url).pathname;
@@ -279,6 +279,30 @@ describe("bin/fixtures/request.mjs", () => {
 
     assert.equal(order.discounts[0].scope, "ORDER");
     assert.equal(order.service_charges[0].amount_money.amount, 0);
+  });
+
+  it("prices the balances with checkout's own totals", () => {
+    const sent = request("create-order", {
+      ...args,
+      kind: "delivery",
+      pricing: { giftCard: 5800, use: { giftCard: true } },
+    });
+    const order = sent[2].body.order;
+    const totals = pricedTotals("delivery", {
+      giftCard: 5800, use: { giftCard: true },
+    });
+
+    // As sent: a field left undefined is not in the JSON.
+    assert.deepEqual(order, JSON.parse(JSON.stringify(buildOrder(sampleOrder({
+      ...args, kind: "delivery", totals,
+    }), "__CUSTOMER_ID__", settings({
+      SQUARE_ENV: "sandbox", SQUARE_ACCESS_TOKEN: "t",
+      SQUARE_LOCATION_ID: "LOC",
+    })))));
+    assert.equal(totals.giftCard, 5800);
+    assert.equal(order.discounts.at(-1).name, "Gift card");
+    assert.equal(order.service_charges[0].amount_money.amount,
+      totals.deliveryFee - totals.giftCardFee);
   });
 
   it("pays a $0 order with no payment ids", () => {

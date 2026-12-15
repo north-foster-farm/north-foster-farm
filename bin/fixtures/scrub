@@ -104,6 +104,15 @@ const PERSONAL = new Set([
   "nickname", "user_name",
 ]);
 
+// Names that are nobody's: the recorder's own made-up customer
+// (bin/fixtures/request.mjs, `sampleOrder` and the member's profile)
+// and this scrubber's placeholders. Their words sit in text our code
+// writes ("heard via Fixture recorder", FIXTURE-VENMO-1), and taken out
+// there they kept the replay tests from matching what the code sends
+// to what was recorded (2026-12-15).
+const NOBODY = new Set(["Pat", "Fixture", "Pat Fixture",
+  ...Object.values(FIXED)]);
+
 // A location is James's business: only these of its fields survive.
 const LOCATION_KEEP = new Set([
   "status", "type", "country", "currency", "language_code", "timezone",
@@ -464,7 +473,9 @@ export const scrubAll = (files) => {
       if (found) vote(value, found[0], found[1]);
       if (keys.join(".") === "request.path") votePath(value);
       if (key === "href" && paypalHref(value)) votePath(urlPath(value));
-      if (PERSONAL.has(key) && value.length >= 3) people.add(value);
+      if (PERSONAL.has(key) && value.length >= 3 && !NOBODY.has(value)) {
+        people.add(value);
+      }
       // A note that is our description form keeps it (#730).
       const form = QUOTED.has(key) && companyOrderRaw.exec(value);
 

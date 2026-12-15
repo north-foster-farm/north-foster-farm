@@ -1,0 +1,35 @@
+{
+  "_source": {
+    "service": "square",
+    "environment": "sandbox",
+    "recorded": "2026-12-15",
+    "squareVersion": "2026-09-16",
+    "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
+  },
+  "status": 200,
+  "request": {
+    "method": "GET",
+    "path": "/v2/refunds/REFUND_ID_4",
+    "headers": {
+      "Square-Version": "2026-09-16"
+    },
+    "body": null
+  },
+  "response": {
+    "refund": {
+      "id": "REFUND_ID_4",
+      "status": "COMPLETED",
+      "amount_money": {
+        "amount": 2500,
+        "currency": "USD"
+      },
+      "payment_id": "PAYMENT_ID_14",
+      "order_id": "ORDER_ID_18",
+      "created_at": "2026-12-15T14:27:44.882Z",
+      "updated_at": "2026-12-15T14:27:46.302Z",
+      "location_id": "LOCATION_ID_1",
+      "reason": "Fixture full refund",
+      "destination_type": "CARD"
+    }
+  }
+}

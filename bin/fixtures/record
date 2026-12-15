@@ -412,11 +412,25 @@ refunded_cancel() {
       && break
     sleep 2
   done
-  send "order-get-refunded-full-$suffix" square \
-    "$(sq GET "/v2/orders/$order")"
-  args="$(margs --arg orderId "$order" \
-    --argjson current "$(jq -c .response.order "$OUT")")"
-  send "$cancel" square "$(pick cancel-fulfillment "$args" 0)" "$want"
+  # Square bumps the order's version a moment after a refund, so a close
+  # sent at the version read just before is refused as stale (#658). The
+  # code reads again and resends (atCurrentVersion), and so does this,
+  # keeping the read and the close that agree (2026-12-15: a run kept
+  # the stale refusal under the close's name).
+  for _ in 1 2 3; do
+    send "order-get-refunded-full-$suffix" square \
+      "$(sq GET "/v2/orders/$order")"
+    args="$(margs --arg orderId "$order" \
+      --argjson current "$(jq -c .response.order "$OUT")")"
+    send "$cancel" square "$(pick cancel-fulfillment "$args" 0)" any
+    jq -e '.response.errors[0].code == "VERSION_MISMATCH"' "$OUT" \
+      > /dev/null || break
+    sleep 1
+  done
+  if [ "${STATUS%"${STATUS#?}"}" != "$want" ]; then
+    echo "  $cancel: expected a ${want}xx" >&2
+    FAILED=$((FAILED + 1))
+  fi
 }
 
 # Paid by card and refunded in Square: the sandbox closes it (200).
@@ -478,6 +492,161 @@ send order-get-discount-fee-zero square "$(sq GET "/v2/orders/$WAIVED_ORDER")"
 ARGS="$(margs --arg orderId "$WAIVED_ORDER" \
   --argjson current "$(jq -c .response.order "$OUT")")"
 cancel_order order-cancel-discount-fee-zero "$ARGS"
+
+# ---- Balances at checkout (#1029, step 2) -------------------------------
+# Delivered orders priced by checkout's own computeTotals (request.mjs
+# `pricing`), so each balance is split as step 2 splits it.
+# balance_order NAME PRICING_JSON creates one and reads it back; sets
+# ORDER_ID, ORDER_TOTAL and ARGS for a cancel.
+balance_order() {
+  local name="$1" pricing="$2" args
+
+  args="$(margs --arg key "$K-$name" --arg kind delivery \
+    --arg variationId "" --argjson pricing "$pricing")"
+  send "order-create-$name" square "$(pick create-order "$args" 2 \
+    | jq -c --arg c "$CUSTOMER_ID" '.body.order.customer_id = $c')"
+  ORDER_ID="$(got .response.order.id)"
+  ORDER_TOTAL="$(got .response.order.total_money.amount)"
+  send "order-get-$name" square "$(sq GET "/v2/orders/$ORDER_ID")"
+  ARGS="$(margs --arg orderId "$ORDER_ID" \
+    --argjson current "$(jq -c .response.order "$OUT")")"
+}
+
+# More store credit than the products: the "Store credit" discount is
+# capped at them, and the delivery fee is charged whole.
+balance_order store-credit '{"credit": 10000, "use": {"credit": true}}'
+cancel_order order-cancel-store-credit "$ARGS"
+
+# Gift card money on the products and part of the fee: the "Gift card"
+# discount is the products' part, the delivery charge lowered by the
+# rest.
+balance_order gift-card-fee '{"giftCard": 5800, "use": {"giftCard": true}}'
+cancel_order order-cancel-gift-card-fee "$ARGS"
+
+# Gift card money over the products and the whole fee: no delivery
+# charge, and the fulfillment's note says what the card paid of it.
+balance_order gift-card-fee-zero \
+  '{"giftCard": 10000, "use": {"giftCard": true}}'
+cancel_order order-cancel-gift-card-fee-zero "$ARGS"
+
+# Store credit, then gift card money, then a card for the rest, which
+# is refunded in full and read back once the refund has finished.
+balance_order both-balances '{"credit": 2000, "giftCard": 1500,
+  "use": {"credit": true, "giftCard": true}}'
+BOTH_ORDER="$ORDER_ID"
+pay both-balances '{"sourceId": "cnon:card-nonce-ok"}'
+BOTH_PAYMENT="$(got .response.payment.id)"
+ARGS="$(margs --arg paymentId "$BOTH_PAYMENT" \
+  --argjson amount "$ORDER_TOTAL" --arg key "$K-refund-both" \
+  --arg reason "Fixture full refund")"
+send refund-create-both-balances square "$(pick refund "$ARGS" 0)"
+BOTH_REFUND="$(got .response.refund.id)"
+for _ in 1 2 3 4 5 6; do
+  send refund-get-both-balances square "$(sq GET "/v2/refunds/$BOTH_REFUND")"
+  [ "$(jq -r '.response.refund.status // empty' "$OUT")" = COMPLETED ] \
+    && break
+  sleep 2
+done
+send order-get-refunded-both-balances square \
+  "$(sq GET "/v2/orders/$BOTH_ORDER")"
+
+# ---- An order read that finds nothing -----------------------------------
+# An id of the length and alphabet of Square's that no order holds.
+send order-get-missing square \
+  "$(sq GET "/v2/orders/NFFMISSING${RUN}FIXTUREXQ")" 4
+
+# ---- Idempotency keys at Square's limit (#1029, step 2, QA) ---------------
+# lib/square-key.mjs holds a refund's key to 45 characters. CreateOrder,
+# CreatePayment and RefundPayment each send their own request with its
+# key alone swapped for one of an exact length, and Square's answer is
+# kept. The sandbox, 2026-12-15: CreatePayment refuses 46 characters
+# (VALUE_TOO_LONG), CreateOrder and RefundPayment take 46. So orders
+# are probed at 192 (taken) and 193 (refused) too, each order made and
+# not paid cancelled. The order the 45 makes is paid, and that payment
+# refunded in two halves, under 45 and 46 characters. The refund probes
+# at 192 and 193 take $1 each of a second payment, another order's
+# whole total, and expect nothing: whatever Square answers is the
+# record.
+# exact_key LENGTH TAG -> a key of this run, padded to LENGTH.
+exact_key() {
+  local key="$K-$2-"
+
+  while [ "${#key}" -lt "$1" ]; do key="${key}x"; done
+  printf '%s' "$key"
+}
+rekey() {
+  jq -c --arg k "$1" '.body.idempotency_key = $k'
+}
+# Cancels an order the recording does not keep.
+discard_order() {
+  cancel_order discard-order "$(margs --arg orderId "$1" \
+    --argjson current "$2")"
+  rm -f "$RAW/discard-order.json" "$RAW/discard-order-fulfillment.json"
+}
+
+KEY_ORDER="$(pick create-order "$(margs --arg key "$K-key" \
+  --arg kind pickup --arg variationId "")" 2 \
+  | jq -c --arg c "$CUSTOMER_ID" '.body.order.customer_id = $c')"
+# The order under a key of LENGTH; what it makes is cancelled unless
+# `keep` is given, and kept as ORDER_ID and ORDER_TOTAL.
+#   key_order LENGTH WANT [keep]
+key_order() {
+  send "order-create-key-$1" square \
+    "$(printf '%s' "$KEY_ORDER" | rekey "$(exact_key "$1" order)")" "$2"
+  [ "${STATUS%"${STATUS#?}"}" = 2 ] || return 0
+  ORDER_ID="$(got .response.order.id)"
+  ORDER_TOTAL="$(got .response.order.total_money.amount)"
+  if [ -z "${3:-}" ]; then
+    discard_order "$ORDER_ID" "$(jq -c .response.order "$OUT")"
+  fi
+}
+# A card payment of AMOUNT for ORDER_ID under KEY.
+#   key_payment NAME KEY AMOUNT WANT
+key_payment() {
+  send "$1" square "$(pick create-payment "$(margs --arg key "$K-key" \
+    --arg orderId "$ORDER_ID" --arg customerId "$CUSTOMER_ID" \
+    --argjson amount "$3" \
+    --argjson source '{"sourceId": "cnon:card-nonce-ok"}')" 0 \
+    | rekey "$2")" "$4"
+}
+# Part of PAYMENT back under a key of LENGTH.
+#   key_refund LENGTH PAYMENT AMOUNT WANT
+key_refund() {
+  send "refund-key-$1" square "$(pick refund "$(margs \
+    --arg paymentId "$2" --argjson amount "$3" --arg key "$K-key" \
+    --arg reason "Fixture key limit")" 0 \
+    | rekey "$(exact_key "$1" refund)")" "$4"
+}
+
+key_order 46 2
+key_order 192 2
+key_order 193 4
+key_order 45 2 keep
+
+key_payment payment-key-46 "$(exact_key 46 payment)" "$ORDER_TOTAL" 4
+key_payment payment-key-45 "$(exact_key 45 payment)" "$ORDER_TOTAL" 2
+KEY_PAYMENT="$(got .response.payment.id)"
+HALF=$((ORDER_TOTAL / 2))
+key_refund 45 "$KEY_PAYMENT" "$HALF" 2
+key_refund 46 "$KEY_PAYMENT" "$((ORDER_TOTAL - HALF))" 2
+
+# The probes' own payment, another order's whole total (Square takes no
+# part payment); neither the order nor the payment is kept. A probe
+# payment that failed stops the run here, before any refund is recorded.
+send key-probe-order square \
+  "$(printf '%s' "$KEY_ORDER" | rekey "$K-probe-order")"
+ORDER_ID="$(got .response.order.id)"
+PROBE_TOTAL="$(got .response.order.total_money.amount)"
+rm -f "$OUT"
+key_payment key-probe-payment "$K-probe-payment" "$PROBE_TOTAL" 2
+[ "${STATUS%"${STATUS#?}"}" = 2 ] \
+  || die "The refund probes' payment came back $STATUS" \
+    "(.ignored/fixtures-raw/key-probe-payment.json): no refund probe" \
+    "recorded."
+PROBE_PAYMENT="$(got .response.payment.id)"
+rm -f "$OUT"
+key_refund 192 "$PROBE_PAYMENT" 100 any
+key_refund 193 "$PROBE_PAYMENT" 100 any
 
 # ---- The catalog and stock ----------------------------------------------
 # No function of ours searches the sandbox catalog any more (staging's

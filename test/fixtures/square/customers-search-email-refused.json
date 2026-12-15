@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-11-19",
+    "recorded": "2026-12-15",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -18,7 +18,7 @@
       "query": {
         "filter": {
           "email_address": {
-            "exact": "fixture..1795109057@example.com"
+            "exact": "fixture..1797344772@example.com"
           }
         }
       },

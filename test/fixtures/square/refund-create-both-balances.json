@@ -1,0 +1,44 @@
+{
+  "_source": {
+    "service": "square",
+    "environment": "sandbox",
+    "recorded": "2026-12-15",
+    "squareVersion": "2026-09-16",
+    "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
+  },
+  "status": 200,
+  "request": {
+    "method": "POST",
+    "path": "/v2/refunds",
+    "headers": {
+      "Square-Version": "2026-09-16",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "idempotency_key": "IDEMPOTENCY_KEY_37",
+      "payment_id": "PAYMENT_ID_14",
+      "amount_money": {
+        "amount": 2500,
+        "currency": "USD"
+      },
+      "reason": "Fixture full refund"
+    }
+  },
+  "response": {
+    "refund": {
+      "id": "REFUND_ID_4",
+      "status": "PENDING",
+      "amount_money": {
+        "amount": 2500,
+        "currency": "USD"
+      },
+      "payment_id": "PAYMENT_ID_14",
+      "order_id": "ORDER_ID_18",
+      "created_at": "2026-12-15T14:27:44.882Z",
+      "updated_at": "2026-12-15T14:27:44.933Z",
+      "location_id": "LOCATION_ID_1",
+      "reason": "Fixture full refund",
+      "destination_type": "CARD"
+    }
+  }
+}

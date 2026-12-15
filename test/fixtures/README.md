@@ -56,12 +56,15 @@ same value has the same placeholder in every file, so the payment in
   what Square refused: a payment off the order's total (over or under;
   there are no part payments), on a paid order, or for nothing; a refund
   over what is left; a payment key reused with another body; a payment
-  on a cancelled order. It takes what Square took: an order key reused.
-  The refusal it throws is the recorded one. (2026-10-29: the cancelled
-  order moved to the refusals with `payment-order-canceled`.) Its
-  `getOrder` lists the order's own discounts and service charges in
-  the shapes of `order-get-line-discount` and
-  `order-get-discount-fee-zero`, and leaves the key out when there are
+  on a cancelled order; a payment key over 45 characters and an order
+  key over 192. It takes what Square took: an order key reused, and a
+  refund key of any length. The refusal it throws is the recorded one.
+  (2026-10-29: the cancelled order moved to the refusals with
+  `payment-order-canceled`.) Its `getOrder` lists the order's own
+  discounts and service charges in the shapes of
+  `order-get-line-discount` and `order-get-discount-fee-zero`, or of
+  the balance recordings for an order store credit or gift card money
+  paid some of (2026-12-15), and leaves the key out when there are
   none, as Square does.
 - `test/square-replay.test.mjs` serves the recordings to the real
   functions of `lib/square.mjs` and holds what they send to what each
@@ -113,6 +116,14 @@ same value has the same placeholder in every file, so the payment in
 | `inventory-counts` | `inventoryCounts` |
 | `order-create-line-discount`, `order-get-line-discount`, `order-cancel-line-discount` | `createOrder` with a LINE_ITEM discount per member-priced item (#514) |
 | `order-create-discount-fee-zero`, `order-get-discount-fee-zero`, `order-cancel-discount-fee-zero` | `createOrder` with one ORDER discount and a $0 delivery service charge (#514) |
+| `order-create-store-credit`, `order-get-store-credit`, `order-cancel-store-credit` | `createOrder` with more store credit than the products: the "Store credit" discount capped at them, the delivery fee whole (#1029). Replaces the hand-recorded `create-order-credit-over-items` of 2026-10-26. Recorded in the sandbox 2026-12-15, as are the rows below. |
+| `order-create-gift-card-fee`, `order-get-gift-card-fee`, `order-cancel-gift-card-fee` | gift card money on the products and $3 of the fee: the "Gift card" discount and a $2 delivery charge (#1029) |
+| `order-create-gift-card-fee-zero`, `order-get-gift-card-fee-zero`, `order-cancel-gift-card-fee-zero` | gift card money over the products and the whole fee: no delivery charge, and the note says what the card paid (#1029) |
+| `order-create-both-balances`, `order-get-both-balances`, `payment-both-balances`, `refund-create-both-balances`, `refund-get-both-balances`, `order-get-refunded-both-balances` | store credit, then gift card money, then a card for the rest, refunded in full (#1029) |
+| `order-get-missing` | `getOrder` for an id no order has: 404 NOT_FOUND |
+| `order-create-key-45`, `-46`, `-192`, `-193` | CreateOrder takes a key of 192 characters and refuses 193: 400 VALUE_TOO_LONG |
+| `payment-key-45`, `payment-key-46` | CreatePayment takes 45 characters and refuses 46: 400 VALUE_TOO_LONG |
+| `refund-key-45`, `-46`, `-192`, `-193` | RefundPayment took all four in the sandbox; production's limit is untested, and `lib/square-key.mjs` holds a refund key to 45 |
 
 ## Resend
 

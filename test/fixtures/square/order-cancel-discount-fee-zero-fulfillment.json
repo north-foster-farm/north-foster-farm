@@ -2,14 +2,14 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-10-29",
+    "recorded": "2026-12-15",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
   "status": 200,
   "request": {
     "method": "PUT",
-    "path": "/v2/orders/ORDER_ID_9",
+    "path": "/v2/orders/ORDER_ID_13",
     "headers": {
       "Square-Version": "2026-09-16",
       "Content-Type": "application/json"
@@ -20,7 +20,7 @@
         "version": 1,
         "fulfillments": [
           {
-            "uid": "FULFILLMENT_UID_7",
+            "uid": "FULFILLMENT_UID_9",
             "state": "CANCELED"
           }
         ]
@@ -29,11 +29,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_9",
+      "id": "ORDER_ID_13",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_8",
+          "uid": "LINE_ITEM_UID_10",
           "quantity": "2",
           "name": "Whole Chicken (per each), 3.5 - 3.9 lbs",
           "base_price_money": {
@@ -62,8 +62,8 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_11",
-              "discount_uid": "APPLIED_DISCOUNT_UID_12",
+              "uid": "APPLIED_DISCOUNT_UID_15",
+              "discount_uid": "APPLIED_DISCOUNT_UID_16",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
@@ -83,7 +83,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_12",
+          "uid": "APPLIED_DISCOUNT_UID_16",
           "name": "Welcome",
           "amount_money": {
             "amount": 500,
@@ -99,7 +99,7 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_7",
+          "uid": "FULFILLMENT_UID_9",
           "type": "DELIVERY",
           "state": "CANCELED",
           "delivery_details": {
@@ -116,9 +116,9 @@
               }
             },
             "schedule_type": "SCHEDULED",
-            "deliver_at": "2026-11-05T15:00:00.000Z",
+            "deliver_at": "2026-12-22T15:00:00.000Z",
             "note": "prefers text · cooler: yes · heard via Fixture recorder",
-            "canceled_at": "2026-10-29T23:20:58.704Z",
+            "canceled_at": "2026-12-15T14:27:33.641Z",
             "managed_delivery": false
           }
         }
@@ -127,8 +127,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-10-29T23:20:57.627Z",
-      "updated_at": "2026-10-29T23:20:58.697Z",
+      "created_at": "2026-12-15T14:27:32.453Z",
+      "updated_at": "2026-12-15T14:27:33.633Z",
       "state": "OPEN",
       "version": 2,
       "reference_id": "NFF-2610-FIXT",

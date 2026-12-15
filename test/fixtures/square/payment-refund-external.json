@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-11-22",
+    "recorded": "2026-12-15",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -30,15 +30,15 @@
       "external_details": {
         "type": "SOCIAL",
         "source": "Venmo",
-        "source_id": "NAME-VENMO-2"
+        "source_id": "FIXTURE-VENMO-2"
       }
     }
   },
   "response": {
     "payment": {
       "id": "PAYMENT_ID_12",
-      "created_at": "2026-11-22T04:07:39.254Z",
-      "updated_at": "2026-11-22T04:07:39.346Z",
+      "created_at": "2026-12-15T14:27:18.725Z",
+      "updated_at": "2026-12-15T14:27:18.820Z",
       "amount_money": {
         "amount": 5500,
         "currency": "USD"
@@ -64,7 +64,7 @@
       "external_details": {
         "type": "SOCIAL",
         "source": "Venmo",
-        "source_id": "NAME-VENMO-2"
+        "source_id": "FIXTURE-VENMO-2"
       },
       "receipt_number": "RECEIPT_NUMBER_4",
       "receipt_url": "https://squareupsandbox.com/receipt/preview/PAYMENT_ID_12",

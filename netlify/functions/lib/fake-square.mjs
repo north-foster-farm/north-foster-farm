@@ -92,6 +92,24 @@ export const squareTotal = (built) => {
   return lines - Math.min(lines, off) + fees;
 };
 
+// The longest idempotency key Square takes, by call, and the recording
+// of its refusal one past it (sandbox, 2026-12-15). RefundPayment took
+// 46, 192 and 193 characters there alike (refund-key-193), so no
+// refund key is refused by length here. Production's limit for
+// refunds is untested, and lib/square-key.mjs holds a refund's key to
+// 45 all the same.
+const KEY_LIMITS = {
+  order: [192, "order-create-key-193"],
+  payment: [45, "payment-key-46"],
+};
+
+// Square's refusal of a key past the call's limit, VALUE_TOO_LONG.
+const keyFits = (call, sent, path) => {
+  const [most, name] = KEY_LIMITS[call];
+
+  if (sent.length > most) throw refusal(name, path);
+};
+
 const remember = (squareOrderId, built) => {
   memory.orders.set(squareOrderId, {
     total: squareTotal(built), paid: 0, state: "OPEN", built,
@@ -99,6 +117,8 @@ const remember = (squareOrderId, built) => {
 };
 
 export const createOrder = async (order, key, { env = process.env } = {}) => {
+  keyFits("order", `${key}-order`, "/v2/orders");
+
   const id = customerId(order.customer);
   const built = buildOrder(order, id, cfg(env));
   const squareOrderId = fakeId("FAKE-ORDER", key);
@@ -115,6 +135,8 @@ export const createOrder = async (order, key, { env = process.env } = {}) => {
 export const createChangeOrder = async (order, change, key, {
   env = process.env,
 } = {}) => {
+  keyFits("order", `${key}-order`, "/v2/orders");
+
   const id = customerId(order.customer);
   const built = buildChangeOrder(order, change, id, cfg(env));
   const squareOrderId = fakeId("FAKE-ORDER", key);
@@ -125,10 +147,10 @@ export const createChangeOrder = async (order, change, key, {
 };
 
 // An order with nothing to pay is closed; one with something to pay is
-// refused. What Square does with an order whose credit discount outruns
-// its items is in test/fixtures/square/create-order-credit-over-items.json
-// (test/square-fixtures.test.mjs holds buildOrder to it); the zero-pay
-// answer itself is order-pay-zero.json.
+// refused. An order the balances cover in full is
+// order-create-gift-card-fee-zero.json (test/square-balances.test.mjs
+// holds buildOrder to it); the zero-pay answer itself is
+// order-pay-zero.json.
 export const payZeroOrder = async (squareOrderId) => {
   const known = memory.orders.get(squareOrderId);
 
@@ -163,6 +185,9 @@ export const createPayment = async ({
   order, squareOrderId, key, source, amount = order.totals.total,
 }) => {
   const path = "/v2/payments";
+
+  keyFits("payment", `${key}-payment`, path);
+
   const token = (source && source.sourceId) || "";
   const code = token.startsWith("fake:")
     ? token.slice(5) : SANDBOX_NONCES[token] || "";
@@ -275,12 +300,40 @@ const UNPAID = "order-get-line-discount";
 // delivery (#514).
 const WHOLE = "order-get-discount-fee-zero";
 
+// An order a balance paid some of (#1029) starts from the recording of
+// one with the same balances: store credit, gift card money with a
+// delivery charge left, gift card money that paid the whole fee, or
+// both (bin/fixtures/record, sandbox, 2026-12-15). -> its name, or
+// null for an order no balance paid.
+const balanceTemplate = (built) => {
+  const names = (built.discounts || []).map((d) => d.name);
+  const credit = names.includes("Store credit");
+  const gift = names.includes("Gift card");
+
+  if (credit && gift) return "order-get-both-balances";
+  if (credit) return "order-get-store-credit";
+  if (!gift) return null;
+
+  return built.service_charges
+    ? "order-get-gift-card-fee" : "order-get-gift-card-fee-zero";
+};
+
+// The recorded discount of this name in the balance's recording, if
+// it has one; else the first of its scope's.
+const discountShape = (d, template) => {
+  const own = template && (answer(template).response.order.discounts || [])
+    .find((r) => r.name === d.name);
+  const [shape] = answer(d.scope === "LINE_ITEM" ? UNPAID : WHOLE)
+    .response.order.discounts;
+
+  return own || shape;
+};
+
 // Each discount and service charge as Square lists it, from the
 // recording of one of its kind, with the built order's values put in.
 // Square leaves the key out when there are none.
 const discountsOf = (built) => (built.discounts || []).map((d, i) => {
-  const [shape] = answer(d.scope === "LINE_ITEM" ? UNPAID : WHOLE)
-    .response.order.discounts;
+  const shape = discountShape(d, balanceTemplate(built));
 
   return {
     ...shape, uid: d.uid || `discount-${i}`, name: d.name,
@@ -291,7 +344,10 @@ const discountsOf = (built) => (built.discounts || []).map((d, i) => {
 });
 
 const chargesOf = (built) => (built.service_charges || []).map((c, i) => {
-  const [shape] = answer(WHOLE).response.order.service_charges;
+  const template = balanceTemplate(built);
+  const [own] = (template && answer(template).response.order.service_charges)
+    || [];
+  const shape = own || answer(WHOLE).response.order.service_charges[0];
 
   return {
     ...shape, uid: `service-charge-${i}`, name: c.name,
@@ -306,6 +362,7 @@ const orderTemplate = (built, paid) => {
   const scopes = (built.discounts || []).map((d) => d.scope);
 
   if (paid) return "order-get-paid";
+  if (balanceTemplate(built)) return balanceTemplate(built);
   if (scopes.includes("LINE_ITEM")) return UNPAID;
 
   return built.service_charges || scopes.includes("ORDER") ? WHOLE : UNPAID;

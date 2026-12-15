@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-10-29",
+    "recorded": "2026-12-15",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -15,19 +15,19 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "email_address": "customer-177@example.com"
+      "email_address": "customer-65@example.com"
     }
   },
   "response": {
     "customer": {
       "id": "CUSTOMER_ID_1",
-      "created_at": "2026-10-29T23:20:25.942Z",
-      "updated_at": "2026-10-29T23:21:09Z",
+      "created_at": "2026-12-15T14:26:15.935Z",
+      "updated_at": "2026-12-15T14:28:23Z",
       "given_name": "Given",
       "family_name": "Family",
-      "email_address": "customer-177@example.com",
+      "email_address": "customer-65@example.com",
       "phone_number": "+15555550100",
-      "reference_id": "NFF-2610-FIXT",
+      "reference_id": "NFM-FXTR-2345",
       "preferences": {
         "email_unsubscribed": false
       },
@@ -35,7 +35,7 @@
       "segment_ids": [
         "SEGMENT_ID_1"
       ],
-      "version": 1
+      "version": 2
     }
   }
 }

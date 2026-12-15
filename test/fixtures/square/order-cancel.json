@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-10-29",
+    "recorded": "2026-12-15",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -85,9 +85,9 @@
               }
             },
             "schedule_type": "SCHEDULED",
-            "deliver_at": "2026-11-05T15:00:00.000Z",
+            "deliver_at": "2026-12-22T15:00:00.000Z",
             "note": "prefers text · cooler: yes · heard via Fixture recorder",
-            "canceled_at": "2026-10-29T23:20:43.364Z",
+            "canceled_at": "2026-12-15T14:26:53.989Z",
             "managed_delivery": false
           }
         }
@@ -96,8 +96,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-10-29T23:20:36.932Z",
-      "updated_at": "2026-10-29T23:20:43.889Z",
+      "created_at": "2026-12-15T14:26:37.000Z",
+      "updated_at": "2026-12-15T14:26:55.263Z",
       "state": "CANCELED",
       "version": 8,
       "reference_id": "NFF-2610-FIXT",
@@ -117,13 +117,13 @@
         "amount": 6500,
         "currency": "USD"
       },
-      "closed_at": "2026-10-29T23:20:43.889Z",
+      "closed_at": "2026-12-15T14:26:55.263Z",
       "tenders": [
         {
           "id": "PAYMENT_ID_3",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_3",
-          "created_at": "2026-10-29T23:20:37.654Z",
+          "created_at": "2026-12-15T14:26:38.495Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 6500,
@@ -135,7 +135,7 @@
             "card": {
               "card_brand": "VISA",
               "last_4": "0002",
-              "exp_month": 10,
+              "exp_month": 12,
               "exp_year": 2028,
               "fingerprint": "FINGERPRINT_2",
               "card_type": "CREDIT",
@@ -157,7 +157,7 @@
           "id": "PAYMENT_ID_4",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_3",
-          "created_at": "2026-10-29T23:20:38.448Z",
+          "created_at": "2026-12-15T14:26:40.597Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 6500,
@@ -169,7 +169,7 @@
             "card": {
               "card_brand": "VISA",
               "last_4": "5858",
-              "exp_month": 10,
+              "exp_month": 12,
               "exp_year": 2028,
               "fingerprint": "FINGERPRINT_1",
               "card_type": "CREDIT",
@@ -191,7 +191,7 @@
           "id": "PAYMENT_ID_5",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_3",
-          "created_at": "2026-10-29T23:20:39.315Z",
+          "created_at": "2026-12-15T14:26:45.425Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 6500,
@@ -203,7 +203,7 @@
             "card": {
               "card_brand": "VISA",
               "last_4": "5858",
-              "exp_month": 10,
+              "exp_month": 12,
               "exp_year": 2028,
               "fingerprint": "FINGERPRINT_1",
               "card_type": "CREDIT",
@@ -225,7 +225,7 @@
           "id": "PAYMENT_ID_6",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_3",
-          "created_at": "2026-10-29T23:20:40.136Z",
+          "created_at": "2026-12-15T14:26:47.112Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 6500,

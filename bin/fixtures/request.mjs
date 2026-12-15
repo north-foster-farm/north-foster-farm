@@ -14,6 +14,12 @@
 
 import { pathToFileURL } from "node:url";
 
+import catalog from "../../data/catalog.json" with { type: "json" };
+import terms from "../../data/delivery.json" with { type: "json" };
+import { indexCatalog } from "../../assets/scripts/order/lib/catalog.mjs";
+import { moneyOn } from "../../assets/scripts/order/lib/money-on.mjs";
+import { computeTotals } from "../../assets/scripts/order/lib/totals.mjs";
+import { today } from "../../assets/scripts/order/lib/zoned.mjs";
 import {
   buildChangeOrder, cancelFulfillment, cancelOrder, completeOrder,
   createChangeOrder, createOrder, createPayment, customerOrders,
@@ -27,10 +33,29 @@ import { testStores } from "../../netlify/functions/lib/store.mjs";
 const day = (days) => new Date(Date.now() + days * 864e5)
   .toISOString().slice(0, 10);
 
+const SAMPLE_SKU = "NFF-CHK-WHL-35-39";
+
+// The totals checkout prices the sample's line with, as step 2 of
+// gift cards does (#1029): its discount, its fees and what each
+// balance the customer chose pays. `pricing` is { credit, giftCard,
+// use, zipStatus, day }, `day` the prices' date (today by default),
+// so a test can price an order as it was on the day it was recorded.
+export const pricedTotals = (kind, pricing) => computeTotals({
+  lines: [{ sku: SAMPLE_SKU, qty: 2 }],
+  method: kind === "delivery" ? "delivery" : "onfarm",
+  index: indexCatalog(catalog),
+  money: moneyOn(terms.money,
+    pricing.day || today(new Date(), terms.timeZone)),
+  zipStatus: pricing.zipStatus || "approved",
+  credit: pricing.credit || 0,
+  giftCard: pricing.giftCard || 0,
+  use: pricing.use || null,
+});
+
 // The order record the order function hands square.mjs (see the
 // `order` helper in test/square.test.mjs). `kind` picks the shape.
 export const sampleOrder = ({
-  kind = "pickup", email, variationId, totals,
+  kind = "pickup", email, variationId, totals, pricing,
 }) => ({
   id: "NFF-2610-FIXT",
   customer: {
@@ -56,7 +81,7 @@ export const sampleOrder = ({
       delivery: null,
     },
   lines: [{
-    sku: "NFF-CHK-WHL-35-39",
+    sku: SAMPLE_SKU,
     label: "Whole Chicken, 3.5 - 3.9 lbs",
     name: "Whole Chicken (per each), 3.5 - 3.9 lbs",
     unitPrice: 30,
@@ -65,8 +90,9 @@ export const sampleOrder = ({
     squareVariationId: kind === "catalog" ? variationId : null,
   }],
   // `totals` overrides fields, for the discount shapes the recorder asks
-  // for (line-item member prices, a waived delivery fee).
-  totals: {
+  // for (line-item member prices, a waived delivery fee). `pricing`
+  // prices the order as checkout does instead, for the balances.
+  totals: pricing ? { ...pricedTotals(kind, pricing), ...totals } : {
     ...(kind === "delivery"
       ? {
         subtotal: 6000, discountTier: 0, discountAmount: 0,
