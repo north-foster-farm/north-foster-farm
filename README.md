@@ -253,7 +253,8 @@ that passed its checks, and `main` to a `staging` commit James has
 OKed, by way of a release branch cut at that commit
 (`bin/nff promote main release/<name>`, `docs/staging.md`).
 When each moves is the #502 rule in "Promoting to staging and e2e" in
-`docs/cloud-lanes.md`. The `LGTM` label merges only pull
+`docs/cloud-lanes.md`, and a release's steps are "Releasing to
+`main`" in `docs/rollback.md`. The `LGTM` label merges only pull
 requests into `next`: it waits for the check on the labeled head,
 rebase-merges that exact head, then runs `ci.yml` on `next`, since the
 rebased commits are new. A pull request into `staging` or `main` is

@@ -343,7 +343,9 @@ check belongs to its SHA. So:
   fast-forwards `main` to the head of a release branch cut from a
   commit `staging` was held at, whether `staging` still stands there
   or has moved on. It never makes a merge commit and never
-  force-pushes `main`. Its guards:
+  force-pushes `main`, and `main` is never pushed by hand. The rule
+  is "Releasing to `main`" in `docs/cloud-lanes.md` and the steps are
+  in `docs/rollback.md` (James, 2026-11-22). Its guards:
   - The head descends from `main` with no merge commit between them.
   - `staging` was once pushed or force-pushed to exactly that commit
     (its activity, not mere ancestry: a commit `staging` passed over
@@ -367,10 +369,11 @@ check belongs to its SHA. So:
   Once `main` has moved, promote logs `promote.release` with the
   branch's name and head at once and sends it to the log store before
   any cleanup that could fail or be interrupted. A failed send is
-  reported, and the cleanup goes on. Then it deletes the branch on origin by its full ref, leased on the
-  released commit, so a branch pushed to since the fetch is left and
-  said. The local branch goes only when it is at that commit, and
-  `promote.release_deleted` records what went. Until 2026-12-15 this
+  reported, and the cleanup goes on. Then it deletes the branch on
+  origin by its full ref, leased on the released commit, so a branch
+  pushed to since the fetch is left and said. The local branch goes
+  only when it is at that commit, and `promote.release_deleted`
+  records what went. Until 2026-12-15 this
   path took a merge commit, which linear history on `main` refused
   from 2026-11-18, #612.
 
