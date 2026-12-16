@@ -78,7 +78,9 @@ jobs:
         run: env -i PATH="$PATH" HOME="$HOME" npm run check:svg
 
       - name: Test
-        run: env -i PATH="$PATH" HOME="$HOME" npm test
+        run: >
+          env -i PATH="$PATH" HOME="$HOME"
+          GITHUB_STEP_SUMMARY="$GITHUB_STEP_SUMMARY" npm test
 
       # A reminder, never a gate (#467): the posts and policy pages this
       # change touches, with the date each carries, as warnings and in
