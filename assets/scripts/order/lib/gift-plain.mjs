@@ -64,15 +64,24 @@ const domained = (text) => [...text.matchAll(DOMAIN),
 // A run of digits and the marks that join a phone number's parts.
 const RUN = /\+?\d(?:[\s\-.()/,]*\d)*/g;
 
-// A phone number: 10 digits in a run, 11 beginning with 1, "+" and 8
-// to 15, or the local three and four standing alone.
+// A phone number's digit groups, written as their lengths would be
+// read, whatever separates them (criterion 37): one group of 10
+// digits, or 11 beginning with 1, or 3, 3 and 4 with or without a
+// leading 1, anywhere in the run. A list of separate numbers is none.
+const SHAPES = [/(?:^|,)1?\d{10}(?=,|$)/,
+  /(?:^|,)(?:1,)?\d{3},\d{3},\d{4}(?=,|$)/];
+
+// A phone number: a run with a phone's groups, "+" and 8 to 15 digits,
+// or the local three and four standing alone.
 const phone = (run) => {
-  const digits = run.replace(/\D/g, "");
+  const groups = run.match(/\d+/g);
+  const digits = groups.join("").length;
 
-  if (run.startsWith("+")) return digits.length >= 8 && digits.length <= 15;
+  if (run.startsWith("+")) return digits >= 8 && digits <= 15;
 
-  return digits.length === 10 || (digits.length === 11
-    && digits.startsWith("1")) || /^\d{3}[\s\-.]\d{4}$/.test(run);
+  const shape = groups.join(",");
+
+  return SHAPES.some((s) => s.test(shape)) || /^\d{3},\d{4}$/.test(shape);
 };
 
 const phoned = (text) => (text.match(RUN) || []).some(phone);

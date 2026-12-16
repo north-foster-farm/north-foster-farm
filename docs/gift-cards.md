@@ -192,9 +192,12 @@ and an ending. The endings "com", "net", "org", "io", "biz", "ly" and
 "xyz" always count. Those that are ordinary words ("me", "us", "co",
 "info", "top", "link", "click", "shop", "app") count only when a slash
 follows. A sentence joined without its space ("Feliz Natal.Com amor")
-is no link. A phone number is exactly 10 digits in one run, 11
-beginning with 1, "+" and 8 to 15, or the local three and four
-("555-0199") standing alone. No name poses as the farm. Read with
+is no link. A phone number is judged by the digit groups of a run,
+whatever separates them: one group of 10 digits or 11 beginning with
+1, groups of 3, 3 and 4 with or without a leading 1, "+" and 8 to 15
+digits in all, or 3 and 4 ("555-0199") standing alone. A list of
+separate numbers ("Ages 1, 2, 3", "1985-2025, 40 years") is none. No
+name poses as the farm. Read with
 accents dropped, small capitals and look-alike letters as plain
 Latin, and everything but letters removed, a name holding
 "fosterfarm" is refused for the farm's name, and a word mixing
@@ -996,6 +999,14 @@ that the refusal of a 21st card carries only its own error.
     sent and when (`giftCard.sentAt`, read from the card), never its
     code. For an order of cards alone the problem form does not ask
     "which items".
+36. The account page tells the truth about a held card: its line is
+    marked `held: true`, as the paid answer marks it, and reads in
+    the confirmation's words, "to Robin Example (robin@example.com),
+    which we'll send by email after a quick check", never a send day
+    or its code. Once sent, it reads as any sent card. (#1066)
+37. A list of separate numbers is not a phone number: only digit
+    groups with a phone's shape are refused, as "Plain words" gives
+    them. (#1066)
 
 ## Names the code uses
 

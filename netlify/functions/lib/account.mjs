@@ -32,7 +32,7 @@ import {
   cancelOrder as cancelAndRefund, refundPreview,
 } from "./admin.mjs";
 import { centsIn } from "./giftcard-cart.mjs";
-import { getCard } from "./giftcard-records.mjs";
+import { deliveryOwed, getCard } from "./giftcard-records.mjs";
 import { holderOf } from "./holder.mjs";
 import { isGroupRound, placeOf } from "./describe.mjs";
 import {
@@ -244,15 +244,18 @@ export const knownLines = (order) => (order.lines || [])
 export const canChange = (order, now) => actionable(order, now)
   && knownLines(order) && !siteGone(order);
 
-// A card line as the account shows it: when its email went, read
-// from its card (criterion 35), never its code.
+// A card line as the account shows it, read from its card, never its
+// code: when its email went (criterion 35), or `held: true` while its
+// inbox's count holds it, as the paid answer marks it (#1066).
 const sentLine = async (stores, l) => {
   if (!l.giftCard || l.giftCard.by !== "email") return l;
 
   const card = await getCard(stores, l.card);
   const sentAt = card && card.delivery ? card.delivery.sentAt : null;
 
-  return sentAt ? { ...l, giftCard: { ...l.giftCard, sentAt } } : l;
+  if (sentAt) return { ...l, giftCard: { ...l.giftCard, sentAt } };
+
+  return card && card.held && deliveryOwed(card) ? { ...l, held: true } : l;
 };
 
 // The order as the account page shows it, its cards' sends read.

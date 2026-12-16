@@ -874,7 +874,8 @@
         "e2e/giftcards-cards.spec.mjs",
         "e2e/giftcards-cart-2.spec.mjs",
         "e2e/giftcards-cart-3.spec.mjs",
-        "e2e/giftcards-cart-4.spec.mjs"
+        "e2e/giftcards-cart-4.spec.mjs",
+        "e2e/giftcards-cart-5.spec.mjs"
       ],
       "pages": [
         "/account/"
@@ -2599,6 +2600,14 @@
       ],
       "specs": [
         "e2e/giftcards-cart-4.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-cart-5.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-cart-5.spec.mjs"
       ]
     }
   ]
