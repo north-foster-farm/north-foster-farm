@@ -21,6 +21,7 @@ import {
 import {
   normalizeEmail, receivedEmail, sameSite,
 } from "./lib/auth.mjs";
+import { currentAddress } from "./lib/closed-address.mjs";
 import { now as clock, real } from "./lib/clock.mjs";
 import { alert, noteMail } from "./lib/health.mjs";
 import { json, readJson } from "./lib/http.mjs";
@@ -126,7 +127,10 @@ export const handle = async (req, {
 
   if (!result.ok) return json(422, { errors: result.errors });
 
-  const message = result.message;
+  // A message from a closed address is filed under the new one
+  // (lib/closed-address.mjs).
+  const message = { ...result.message,
+    email: await currentAddress(stores, result.message.email) };
   const order = await ownsOrder(stores, message);
   const id = randomBytes(6).toString("base64url");
   const record = {

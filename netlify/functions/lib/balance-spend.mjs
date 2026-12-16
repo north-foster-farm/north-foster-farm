@@ -7,6 +7,7 @@
 // The order record names the ledger it spends as `creditFrom`, the
 // signed-in account's address, never the email typed on the form.
 
+import { movingInto } from "./closed-address.mjs";
 import { alert } from "./health.mjs";
 import {
   CREDIT, GIFT_CARD, LedgerMoving, balanceOf, getLedger, heldBy,
@@ -58,7 +59,9 @@ export const wantsBalance = (use) => !!use && (use.credit || use.giftCard);
 // balance, and what a retry's reserved id already holds (a timeout
 // kept the spend for it), or the retry would price the order without
 // it and the hold would be lost (security re-re-review, 6427102482).
-// `moving` says the ledger is frozen for a move to another address,
+// `moving` says the ledger is frozen for a move to another address, or
+// marked for one into it (`movingFrom`, or a rename's frozen source,
+// lib/closed-address.mjs movingInto),
 // `closing` that it is closed with its account's deletion.
 export const available = async (stores, email, { reservedId, now }) => {
   const ledger = await getLedger(stores, email);
@@ -66,7 +69,9 @@ export const available = async (stores, email, { reservedId, now }) => {
     + (reservedId ? heldBy(ledger, reservedId, kind) : 0);
 
   return {
-    credit: of(CREDIT), giftCard: of(GIFT_CARD), moving: !!ledger.movingTo,
+    credit: of(CREDIT), giftCard: of(GIFT_CARD),
+    moving: Boolean(ledger.movingTo || ledger.movingFrom)
+      || await movingInto(stores, email),
     closing: !!ledger.closing,
   };
 };

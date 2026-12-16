@@ -18,8 +18,9 @@
 // compare-and-swap marked it granted, however many ran at once.
 
 import { listLatest } from "./address-key.mjs";
+import { currentAddress, movingInto } from "./closed-address.mjs";
 import {
-  GIFT_CARD, LedgerClosing, LedgerMoving, OverCap, creditBalance,
+  GIFT_CARD, LedgerClosing, LedgerMoving, OverCap, capBalance,
   dropClosedMarks, followLedger, getLedger, grantGiftCard, kindOf,
 } from "./credit.mjs";
 import {
@@ -127,7 +128,9 @@ const addLine = (card, to, { event, by }) => ({
 // landed already, then the card marked granted. `fresh` is a claim
 // this call made, whose grant cannot have landed yet. -> { status:
 // "added" | "over_cap" | "closing" | "moving", number, amount? }
-const settle = async (stores, card, { now, fresh = false, event, by }) => {
+const settle = async (stores, card, {
+  now, fresh = false, event, by, granted = null,
+}) => {
   const { number, claimed } = card;
 
   for (let i = 0; i < FOLLOWS; i += 1) {
@@ -136,10 +139,14 @@ const settle = async (stores, card, { now, fresh = false, event, by }) => {
 
     try {
       if (fresh || !await grantedSomewhere(stores, card, to)) {
-        await grantGiftCard(stores, to, {
+        const ledger = await grantGiftCard(stores, to, {
           amount: claimed.amount, card: number, now,
           reissued: card.origin === "reissue",
         });
+
+        // The ledger as this grant left it, for the card-added email,
+        // which never reads it again (#1044 criterion 30).
+        if (granted) granted(ledger);
       }
       await markGranted(stores, card, { now, line });
 
@@ -170,8 +177,10 @@ const again = async (stores, card, how) => {
 // Claims the card for `email` and grants its whole balance.
 // -> { status: "added" | "already" | "invalid" | "over_cap" |
 // "closing" | "moving", number?, amount? }
-const claimFor = async (stores, card, email, { now, event, by }) => {
-  const how = { now, event, by };
+const claimFor = async (stores, card, email, {
+  now, event, by, granted,
+}) => {
+  const how = { now, event, by, granted };
 
   if (await claimedBy(stores, card, email)) return again(stores, card, how);
   if (!claimable(card)) return INVALID;
@@ -183,8 +192,7 @@ const claimFor = async (stores, card, email, { now, event, by }) => {
   if ((await getLedger(stores, to)).closing) {
     return { status: "closing", number: card.number };
   }
-  if (await creditBalance(stores, to, now, GIFT_CARD) + amount
-    > CAPS.accountMax * 100) {
+  if (await capBalance(stores, to) + amount > CAPS.accountMax * 100) {
     return { status: "over_cap", number: card.number };
   }
 
@@ -209,14 +217,36 @@ const claimFor = async (stores, card, email, { now, event, by }) => {
   return settle(stores, claimed, { ...how, fresh: true });
 };
 
+// Whether a job's move holds `email`'s ledger: frozen by it toward
+// another address (`movingBy`) or marked for one into it
+// (`movingFrom`), from the freeze's start until `drop-ledger`.
+const movingAt = async (stores, email) => {
+  const ledger = await getLedger(stores, email);
+
+  return Boolean(ledger.movingBy || ledger.movingFrom)
+    || movingInto(stores, email);
+};
+
 // A customer adds a card by its code. -> { status, number?, amount? }
-export const redeemCard = async (stores, { code, email, now = new Date() }) => {
+// While a job (`movingBy`) holds the account's own ledger frozen for
+// a move, the claim is answered as moving, before anything is claimed,
+// as a spend is (#1044 criterion 24): the job finishes the move, and
+// the card is added at the new address after. A freeze no job holds,
+// from before the base, is followed, as before. `granted` is given the
+// ledger as the grant left it.
+export const redeemCard = async (stores, {
+  code, email, now = new Date(), granted = null,
+}) => {
   const card = await findByCode(stores, code);
+  const to = await currentAddress(stores, emailOf(email));
 
   if (!card) return INVALID;
+  if (await movingAt(stores, to)) {
+    return { status: "moving", number: card.number };
+  }
 
-  return claimFor(stores, card, emailOf(email), {
-    now, event: "giftcard.add", by: "customer",
+  return claimFor(stores, card, to, {
+    now, event: "giftcard.add", by: "customer", granted,
   });
 };
 
@@ -229,7 +259,15 @@ export const claimCard = async (stores, number, {
 
   if (!card) throw new Error(`No gift card ${number}.`);
 
-  return claimFor(stores, card, emailOf(email), {
+  // A closed address's claim lands at the new one
+  // (lib/closed-address.mjs), answered as moving while a move holds it.
+  const to = await currentAddress(stores, emailOf(email));
+
+  if (await movingAt(stores, to)) {
+    return { status: "moving", number: card.number };
+  }
+
+  return claimFor(stores, card, to, {
     now, event: "giftcard.claim", by,
   });
 };

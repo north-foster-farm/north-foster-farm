@@ -98,14 +98,15 @@ const USAGE = `Usage:
                                       deleting an old copy its hash
                                       already replaced. A dry run
                                       unless --apply
-  bin/nff customers rename <old> <new> [--apply]
+  bin/nff customers rename <old> <new> [--apply] [--resume]
                                       a customer's email changed: the
                                       record, orders, links, credit
                                       and gift card money, the Resend
                                       contact and the Square customer
                                       move, and sessions end. A dry
                                       run unless --apply. Run it again
-                                      to finish one cut short
+                                      to finish one cut short;
+                                      --resume passes its park
   bin/nff customers merge <from> <into> [--apply]
                                       fold one account into another
                                       (#776): <from>'s orders, perks,
@@ -1597,7 +1598,8 @@ const run = async () => {
     }));
   case "customers rename":
     return out(await admin.renameCustomer(stores, rest[0], rest[1], {
-      apply: !!flags.apply, by: userInfo().username,
+      apply: !!flags.apply, by: userInfo().username, runner: "cli",
+      resume: !!flags.resume && flags.resume !== "false",
     }));
   case "customers merge":
     return out(await admin.mergeCustomer(stores, rest[0], rest[1], {
@@ -2536,12 +2538,14 @@ const run = async () => {
 
     const ledger = await credit.getLedger(stores, rest[0]);
     const gift = (e) => credit.kindOf(e) === credit.GIFT_CARD;
-    const balance = (kind) => dollars(credit.balanceOf(ledger, now, kind));
+    // True totals, mid-move too (#1044 criterion 30).
+    const balance = (kind) => dollars(credit.worth(ledger.entries, kind));
 
     out(`${ledger.email}  credit ${balance(credit.CREDIT)}  gift card ${
       balance(credit.GIFT_CARD)}`);
     // A move cut short: `customers rename` run again finishes it.
     if (ledger.movingTo) out(`  moving to ${ledger.movingTo}`);
+    if (ledger.movingFrom) out("  moving here from another address");
     for (const e of ledger.entries) {
       out(`  ${e.grantedAt.slice(0, 10)}  ${dollars(e.amount)}  ${
         gift(e) ? `gift card ${e.from.card}`

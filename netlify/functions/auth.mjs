@@ -10,16 +10,15 @@ import {
   fieldError,
 } from "../../assets/scripts/utils/field-errors.mjs";
 import {
-  clearCookieHeader, clearStampHeader, cookieHeader, createSession,
-  endSession, hasStamp, peekToken, publicCustomer, receivedEmail,
+  clearCookieHeader, clearStampHeader, cookieFrom, cookieHeader,
+  createSession, endSession, hasStamp, peekToken, publicCustomer,
+  receivedEmail,
   requestLink, safeNext, sameSite, sessionFrom, stampHeader, tokenEmail,
   verifyToken,
 } from "./lib/auth.mjs";
 import { getCart, saveCart } from "./lib/account.mjs";
 import { finishEmailChange } from "./lib/email-change.mjs";
-import {
-  GIFT_CARD, balanceOf, getLedger,
-} from "./lib/credit.mjs";
+import { GIFT_CARD, creditBalance } from "./lib/credit.mjs";
 import { buyingGroupOf, namedGroup } from "./lib/groups.mjs";
 import { finishInvite } from "./lib/invites.mjs";
 import { finishJoin } from "./lib/join.mjs";
@@ -220,7 +219,7 @@ export const handle = async (req, {
     // move ends the old address's sessions, so this one starts fresh.
     if (result.changeFrom) {
       const moved = await finishEmailChange(stores, result, {
-        now, env, mail, fetchImpl,
+        now, env, mail, fetchImpl, session: cookieFrom(req),
       });
 
       if (!moved.ok) return json(200, { ok: false, reason: moved.reason });
@@ -284,9 +283,11 @@ export const handle = async (req, {
     // A group's host is its member here too (#772).
     // Beside the credit (#1029): `giftCard`, the gift card money in
     // cents, when there is some.
-    const ledger = await getLedger(stores, session.email);
-    const credit = balanceOf(ledger, now);
-    const giftCard = balanceOf(ledger, now, GIFT_CARD);
+    // A ledger mid-move shows none until the move lands, as a spend
+    // there is refused (#1044 criterion 30, lib/credit.mjs).
+    const credit = await creditBalance(stores, session.email, now);
+    const giftCard = await creditBalance(stores, session.email, now,
+      GIFT_CARD);
     const money = giftCard > 0 ? { giftCard } : {};
     const group = await buyingGroupOf(stores, session.customer,
       session.email);

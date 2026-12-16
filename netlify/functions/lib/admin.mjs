@@ -14,15 +14,18 @@ import {
   adjust, getCounts, hiddenCounts, hiddenInStock, setCount,
 } from "./stock.mjs";
 import { normalizeEmail, validEmail } from "./auth.mjs";
-import {
-  authRecordsFor, deleteAuth, putAuth,
-} from "./auth-records.mjs";
+import { authRecordsFor, deleteAuth } from "./auth-records.mjs";
 import { company } from "./company.mjs";
 import { DELIVERING, alert } from "./health.mjs";
 import { completeInSquare } from "./complete.mjs";
 import { holderOf } from "./holder.mjs";
 import { perksOf } from "../../../assets/scripts/order/lib/perks.mjs";
-import { getLedger, mergeLedger, restoreCredit } from "./credit.mjs";
+import {
+  RENAME_BUSY, closedBy, refuseClosed,
+} from "./closed-address.mjs";
+import {
+  LedgerMoving, checkFreeze, getLedger, mergeLedger, restoreCredit,
+} from "./credit.mjs";
 import { cardLines, cardsKept, centsIn } from "./giftcard-cart.mjs";
 import { voidCard } from "./giftcards.mjs";
 import { audit, auditLog, noteJoin, refOf } from "./group-log.mjs";
@@ -30,11 +33,12 @@ import {
   GROUPS, getGroupRecord, groupOf, memberKeyOf, setGroupHost,
 } from "./groups.mjs";
 import {
-  HASHED, addressHash, listAddressed, segmentAddress,
+  HASHED, listAddressed, segmentAddress,
 } from "./address-key.mjs";
 import { log } from "./log.mjs";
 import { devEmails, sendMail } from "./mail.mjs";
 import { maskEmail, maskIn } from "./mask.mjs";
+import { partyOf, runningWords } from "./move-party.mjs";
 import * as newsApi from "./news.mjs";
 import {
   customerEmailWithheld, notifyFarm, recordRefund, sendForOrder,
@@ -42,12 +46,12 @@ import {
 import * as paypalApi from "./paypal.mjs";
 import {
   OPEN, allCustomers, allOrders, amendOrder, answerQuestion, cartKey,
-  creditRefunded, deleteByEmail, deleteCustomer, deleteOrder, dueOn,
+  creditRefunded, deleteCustomer, deleteOrder, dueOn,
   getCartOf, getCustomer, getOrder, keptFee,
-  listCheckouts, moveStatus, ordersFor, paidByHand, paidTotal, paymentRef,
+  moveStatus, ordersFor, paidByHand, paidTotal, paymentRef,
   paymentsOf, questionOpen, refundPlan, refundedTotal, refundsOf,
   saveCustomer,
-  setStatus, settledRefunds, supportKey,
+  setStatus, settledRefunds,
 } from "./records.mjs";
 import { balancePaid } from "./balance-spend.mjs";
 import { paymentPending } from "./pay-pending.mjs";
@@ -65,6 +69,11 @@ import {
 import { pickupSchedule } from "./pickups.mjs";
 
 import { forgetCustomer } from "./forget.mjs";
+import {
+  authCounts, moveAuth, moveSupport, readdressOrders, refuseVenmo,
+} from "./account-move.mjs";
+import { runJob } from "./job-base.mjs";
+import { RENAME, renameUnder } from "./rename-job.mjs";
 
 export { forgetCustomer };
 
@@ -92,12 +101,18 @@ const need = (thing, what) => {
 export const listCustomers = (stores, { by = "site" } = {}) =>
   allCustomers(stores, { by });
 
-export const showCustomer = async (stores, email) => ({
-  customer: need(await getCustomer(stores, email), "customer"),
-  orders: await ordersFor(stores, email),
-});
+export const showCustomer = async (stores, email) => {
+  await refuseClosed(stores, email);
+
+  return {
+    customer: need(await getCustomer(stores, email), "customer"),
+    orders: await ordersFor(stores, email),
+  };
+};
 
 export const setCustomer = async (stores, email, patch, money) => {
+  await refuseClosed(stores, email);
+
   const customer = need(await getCustomer(stores, email), "customer");
   const next = { ...customer };
 
@@ -169,6 +184,8 @@ export const setNames = async (stores, email, { first, last }, {
   by = null, dryRun = false, env = process.env, fetchImpl = globalThis.fetch,
   news = newsApi, contacts = null,
 } = {}) => {
+  await refuseClosed(stores, email);
+
   const customer = need(await getCustomer(stores, email), "customer");
   const given = (value, had) => (value === undefined ? had || ""
     : String(value).trim().slice(0, NAME_MAX));
@@ -228,6 +245,10 @@ export const applyAudience = async (stores, rows, {
   by = null, dryRun = false, env = process.env, fetchImpl = globalThis.fetch,
   news = newsApi, square = squareApi, now = new Date(), pace = APPLY_PACE,
 } = {}) => {
+  // A row naming a rename's closed address stops the run before
+  // anything is written (#1044 criterion 35).
+  for (const row of rows) await refuseClosed(stores, normalizeEmail(row.email));
+
   const outside = news.audienceConfigured(env);
   const contacts = outside && rows.some((r) => r.action === "keep")
     ? await news.listContacts(env, fetchImpl) : null;
@@ -286,119 +307,6 @@ export const applyAudience = async (stores, rows, {
   return { dryRun, rows: done, counts };
 };
 
-// Neither a rename nor a merge goes ahead while a Venmo payment from
-// the address is under way: its order would land on an address that
-// is gone.
-const refuseVenmo = async (stores, email) => {
-  if ((await listCheckouts(stores)).some(
-    (c) => normalizeEmail(c.order && c.order.customer
-      && c.order.customer.email) === email
-  )) {
-    throw new Error(`A Venmo payment from ${email} is under way. Try ` +
-      "again once it has finished or lapsed (a day at most). Nothing " +
-      "changed.");
-  }
-};
-
-// An order's change when its customer's address moves from `from` to
-// `to`: the customer's email when it was `from`, and the address whose
-// credit the order spent when that was `from`, so a later refund puts
-// the credit back on the ledger where it now is (QA on gift cards,
-// step 1). Null when the order names neither.
-const readdressed = (from, to) => (order) => {
-  const mine = normalizeEmail(order.customer && order.customer.email)
-    === from;
-  const spent = !!order.creditFrom
-    && normalizeEmail(order.creditFrom) === from;
-
-  if (!mine && !spent) return null;
-
-  return {
-    ...(mine ? { customer: { ...order.customer, email: to } } : {}),
-    ...(spent ? { creditFrom: to } : {}),
-  };
-};
-
-// The orders whose credit a moved ledger's spends name, from the
-// grants the move marked on `into`'s ledger: an order signed in as
-// `from` and typed under another address too, since orders.mjs takes
-// creditFrom from the session, never the form. Marked, so a rerun
-// after the ledger moved still finds them.
-const spentOn = async (stores, from, into) => {
-  const ref = refOf(from);
-  const { entries } = await getLedger(stores, into);
-
-  return entries.filter((e) => e.mergedFrom === ref)
-    .flatMap((e) => (e.spent || []).map((x) => x.orderId));
-};
-
-// Every order that names `from`, as its customer or as whose credit it
-// spent, re-addressed to `to`, its index under `from` gone. Each is
-// changed once, whatever is run twice.
-const readdressOrders = async (stores, from, to, { orders, event, now }) => {
-  const ids = new Set([
-    ...orders.map((o) => o.id), ...await spentOn(stores, from, to),
-  ]);
-
-  for (const id of ids) {
-    await amendOrder(stores, id, readdressed(from, to), event, now);
-    await deleteByEmail(stores, from, id);
-  }
-};
-
-// The new record's rename mark gone, once the old record is.
-const unmark = async (stores, email) => {
-  const record = await getCustomer(stores, email);
-
-  if (!record || !record.renamedFrom) return;
-
-  const rest = { ...record };
-
-  delete rest.renamedFrom;
-  await saveCustomer(stores, rest);
-};
-
-// Help messages moved under another address; one whose id the address
-// already holds keeps its own under the id with "~merged". One the
-// address already holds unchanged, under either id, is not written
-// again, so a rerun after a failed delete makes no copy. The address's
-// own are found under every form of its key (#758); a moved one goes
-// under the hashed key, naming the address it now sits under, as a
-// rename files it.
-const moveSupport = async (stores, support, email) => {
-  const same = (a, b) => !!a && JSON.stringify(a) === JSON.stringify(b);
-  const idOf = (key) => key.split("/").pop();
-  const keys = new Map((await listAddressed(stores.customers, "support",
-    email)).map(({ key }) => [idOf(key), key]));
-  const heldAs = (id) => (keys.has(id) ? stores.customers.get(keys.get(id))
-    : null);
-
-  for (const { key } of support) {
-    const id = idOf(key);
-    const stored = await stores.customers.get(key);
-    const message = stored && stored.email ? { ...stored, email } : stored;
-
-    if (!same(await heldAs(id), message)
-      && !same(await heldAs(`${id}~merged`), message)) {
-      await stores.customers.set(supportKey(email,
-        keys.has(id) ? `${id}~merged` : id), message);
-    }
-    await stores.customers.delete(key);
-  }
-};
-
-// An address's sessions end and its sign-in links are voided; its
-// unsubscribe and farm-news links name the new address.
-const moveAuth = async (stores, auth, email) => {
-  for (const { key, value } of auth) {
-    if (/^(session|token)\//.test(key)) {
-      await deleteAuth(stores, key, value);
-    } else {
-      await putAuth(stores, key, { ...value, email }, { before: value });
-    }
-  }
-};
-
 // A CLI address argument, cleaned and checked: the one email rule
 // (auth.mjs) rename and forget use.
 const address = (value) => {
@@ -429,6 +337,32 @@ const unmarked = (perk) => {
   return rest;
 };
 
+// The merge's matrix (criterion 27) for today's merge: refused at
+// once, with nothing written, when either address is a party to a live
+// move. -> nothing, or a throw
+const refuseParty = async (stores, source, target) => {
+  const party = await partyOf(stores, [source, target]);
+
+  if (!party) return;
+
+  const named = party.side ? target : source;
+
+  if (party.job === "deletion") {
+    throw new Error(`The credit of ${named} is closing with its account. ` +
+      "Nothing changed.");
+  }
+  if (party.side && party.role === "from") {
+    throw new LedgerMoving(`The credit of ${named} is moving to another ` +
+      "address. Finish that move first. Nothing changed.");
+  }
+  // A source a live rename moves from is that rename's, busy (the
+  // matrix's cell [rename from, merge from]).
+  if (party.job === "rename" && party.role === "from") {
+    throw new Error(RENAME_BUSY);
+  }
+  throw new Error(runningWords(named, party.job));
+};
+
 // One customer folded into another, from the CLI (#776): `from`'s
 // orders (their ids, statuses and money untouched), perks, credit,
 // help messages and links move onto `into`, which keeps everything of
@@ -453,6 +387,18 @@ export const mergeCustomer = async (stores, from, into, {
   const target = address(into);
 
   if (source === target) throw new Error("The two addresses are the same.");
+  // Either address a party to a live move, from that job's first write
+  // (the merge's criterion 27, the rename's 37): a target that is
+  // another move's source is moving, and any other party running.
+  await refuseParty(stores, source, target);
+  // A closed address (lib/closed-address.mjs): its ledger is moving, in
+  // today's words for one mid-move, and the source is busy (criterion
+  // 27).
+  if (await closedBy(stores, target)) {
+    throw new LedgerMoving(`The credit of ${target} is moving to another ` +
+      "address. Finish that move first. Nothing changed.");
+  }
+  await refuseClosed(stores, source);
 
   const customer = need(await getCustomer(stores, source), "customer");
   const keeper = await getCustomer(stores, target);
@@ -618,55 +564,36 @@ export const mergeCustomer = async (stores, from, into, {
   return report;
 };
 
-// A customer's email changed, from the CLI (#238): the record, every
-// order and its index, support messages, unsubscribe and farm-news
-// links, the ledger of credit and gift card money, the Resend contact
-// and the Square customer move to the new address. Sessions end and
-// waiting sign-in links are voided, so the next sign-in is with the
-// new one. Refuses when the new address has a record, or while a
-// Venmo payment for the old one is under way. With `apply` false it
-// only reports what it would do. `by` is who asked: the CLI's user,
-// or "customer" for the account page's change.
-export const renameCustomer = async (stores, from, to, {
-  apply = false, by = null, env = process.env, fetchImpl = globalThis.fetch,
-  square = squareApi, news = newsApi, now = new Date(),
-} = {}) => {
-  const old = normalizeEmail(from);
-  const next = normalizeEmail(to);
+// What a rename would move, read only: the counts of today's report.
+// Its sessions and links are read from its index alone (#508), and
+// only once: applied, the job's own read counts them.
+const renameReport = async (stores, old, next, apply) => ({
+  apply, from: old, to: next,
+  orders: (await ordersFor(stores, old)).map((o) => o.id),
+  credit: (await getLedger(stores, old)).entries.length,
+  supportMessages: (await listAddressed(stores.customers, "support", old))
+    .length,
+  ...authCounts(apply ? [] : await authRecordsFor(stores, old)),
+});
 
-  if (!validEmail(next)) throw new Error(`"${to}" isn't an email address.`);
-  if (old === next) throw new Error("The two addresses are the same.");
-
+// The dry run: today's refusals and the report, Square and Resend only
+// read. A record at the new address that a rename cut short wrote (its
+// job's, or one marked `renamedFrom` from before the base) is the
+// rename's own.
+const previewRename = async (stores, old, next, { env, fetchImpl, square,
+  news }) => {
   need(await getCustomer(stores, old), "customer");
 
   const there = await getCustomer(stores, next);
-  // A rename cut short after it wrote the new record left it marked
-  // with the old address's hash. Run again, it finishes.
-  const resuming = !!there && there.renamedFrom === refOf(old);
+  const own = there && (there.renamedFrom === refOf(old)
+    || await renameUnder(stores, old, next));
 
-  if (there && !resuming) {
+  if (there && !own) {
     throw new Error(`${next} already has an account. Nothing changed.`);
   }
   await refuseVenmo(stores, old);
 
-  const orders = await ordersFor(stores, old);
-  // Its sessions and links, from its index alone (#508): each names
-  // the old address as its email or, a change link, as changeFrom.
-  const auth = await authRecordsFor(stores, old);
-
-  const support = await listAddressed(stores.customers, "support", old);
-  const count = (prefix) => auth.filter((a) => a.key.startsWith(prefix))
-    .length;
-  const report = {
-    apply, from: old, to: next,
-    orders: orders.map((o) => o.id),
-    credit: (await getLedger(stores, old)).entries.length,
-    supportMessages: support.length,
-    sessionsEnded: count("session/"),
-    signInLinksVoided: count("token/"),
-    linksRepointed: count("unsub/") + count("news/"),
-  };
-  // The outside services are asked even on a dry run: reads only.
+  const report = await renameReport(stores, old, next, false);
   const outside = async (name, fn) => {
     try {
       report[name] = await fn();
@@ -675,74 +602,127 @@ export const renameCustomer = async (stores, from, to, {
     }
   };
 
-  if (!apply) {
-    await outside("resend", () => news.moveContact(old, next, {
-      env, fetchImpl,
-    }));
-    await outside("square", () => square.renameCustomerEmail(old, next, {
-      env, fetchImpl,
-    }));
-
-    return report;
-  }
-
-  // The ledger, then the orders, then the record, which is marked
-  // until the old one goes: a rename cut short at any write is run
-  // again and finishes (the ledger's move and each order's change
-  // are made once whatever is run twice).
-  report.credit = await mergeLedger(stores, old, next, { by, now });
-  await readdressOrders(stores, old, next, {
-    orders, event: "email changed", now,
-  });
-  if (!resuming) {
-    await saveCustomer(stores, {
-      ...need(await getCustomer(stores, old), "customer"), email: next,
-      renamedFrom: refOf(old),
-    });
-  }
-  for (const { key } of support) {
-    const message = await stores.customers.get(key);
-
-    await stores.customers.set(
-      `support/${addressHash(next)}/${key.split("/").pop()}`,
-      message && message.email ? { ...message, email: next } : message
-    );
-    await stores.customers.delete(key);
-  }
-  for (const { key, value } of auth) {
-    if (/^(session|token)\//.test(key)) {
-      await deleteAuth(stores, key, value);
-    } else {
-      await putAuth(stores, key, { ...value, email: next }, {
-        before: value,
-      });
-    }
-  }
-  // The address's email-change limit follows it (#240).
-  const spent = await stores.auth.get(`change-rate/${old}`);
-
-  if (spent) {
-    await stores.auth.set(`change-rate/${next}`, spent);
-    await stores.auth.delete(`change-rate/${old}`);
-  }
-  const cart = await getCartOf(stores, old);
-
-  if (cart) await stores.customers.set(cartKey(next), cart);
-  await deleteCustomer(stores, old);
-  await unmark(stores, next);
   await outside("resend", () => news.moveContact(old, next, {
-    env, fetchImpl, apply: true,
+    env, fetchImpl,
   }));
   await outside("square", () => square.renameCustomerEmail(old, next, {
-    env, fetchImpl, apply: true,
+    env, fetchImpl,
   }));
 
   return report;
 };
 
+export { RENAME_BUSY };
+
+// A refused rename's words, today's: the refusal read again where it
+// has its own. Another input meeting the address's live rename
+// (`other`) is that job's busy words, and an address that is a party
+// to another live move names it (criterion 37).
+const refusal = async (stores, { reason, detail = {} }, old, next) => {
+  const named = detail.side === 1 ? next : old;
+
+  if (reason === "venmo") await refuseVenmo(stores, old);
+  if (reason === "frozen") await checkFreeze(stores, old, next);
+  if (reason === "taken") {
+    throw new Error(`${next} already has an account. Nothing changed.`);
+  }
+  if (reason === "no-customer") need(null, "customer");
+  if (reason === "other") throw new Error(RENAME_BUSY);
+  if (reason === "running") throw new Error(runningWords(named, detail.job));
+  if (reason === "closing") {
+    throw new Error(`The credit of ${named} is closing with its account. ` +
+      "Nothing changed.");
+  }
+  throw new Error("The rename was refused. Nothing changed.");
+};
+
+// The job's result as the command's: the report, or a throw.
+const renamed = async (stores, result, report) => {
+  const { from: old, to: next } = report;
+
+  if (result.status === "busy") throw new Error(RENAME_BUSY);
+  if (result.status === "parked") {
+    throw new Error("This rename is waiting on another move of the same " +
+      "credit. Finish that one first (bin/nff jobs stuck), then run this " +
+      "again with --resume.");
+  }
+  if (result.status === "refused") {
+    return refusal(stores, result, old, next);
+  }
+  if (result.status === "ended") return { ...report, already: true };
+  if (result.status !== "done") {
+    throw new Error(result.error || "The rename stopped. Run it again.");
+  }
+
+  const { state, hand } = result;
+
+  return {
+    ...report,
+    ...Object.fromEntries(Object.keys(authCounts([]))
+      .map((name) => [name, state[name] ?? 0])),
+    credit: state.moved ?? report.credit,
+    resend: hand.resend ?? state.resend,
+    square: hand.square ?? state.square,
+  };
+};
+
+// A customer's email changed, from the CLI (#238), or by the customer
+// (lib/email-change.mjs): the record, every order and its index,
+// support messages, unsubscribe and farm-news links, the ledger of
+// credit and gift card money, the Resend contact and the Square
+// customer move to the new address. Sessions end and waiting sign-in
+// links are voided, so the next sign-in is with the new one. Refuses
+// when the new address has a record, or while a Venmo payment for the
+// old one is under way. With `apply` false it only reports what it
+// would do. Applied, it runs the rename job (lib/rename-job.mjs), whose
+// steps a cut-short run resumes, `runner` the caller (`cli`, or
+// `request` for the account page), `resume` the command's --resume,
+// past a park, `notify` whether the old address is told, `mail` for
+// the notice and a park's alert, and `clock` the claim's real time.
+// `by` is who asked: the CLI's user, or "customer" for the account
+// page's change. One masked customer.renamed line per rename finished.
+export const renameCustomer = async (stores, from, to, {
+  apply = false, by = null, env = process.env, fetchImpl = globalThis.fetch,
+  square = squareApi, news = newsApi, now = new Date(), runner = "cli",
+  resume = false, notify = false, mail, clock, session = null,
+} = {}) => {
+  const old = normalizeEmail(from);
+  const next = normalizeEmail(to);
+
+  if (!validEmail(next)) throw new Error(`"${to}" isn't an email address.`);
+  if (old === next) throw new Error("The two addresses are the same.");
+  if (!apply) {
+    return previewRename(stores, old, next, { env, fetchImpl, square, news });
+  }
+
+  const report = await renameReport(stores, old, next, true);
+  const result = await runJob(stores, RENAME, {
+    from: old, to: next, notify, ...(session ? { session } : {}),
+  }, {
+    runner, resume, env, mail, now: () => now, ...(by ? { by } : {}),
+    ...(clock ? { clock } : {}),
+    drivers: { square, news, fetchImpl },
+  });
+  const done = await renamed(stores, result, report);
+
+  if (!done.already) {
+    log.info({
+      event: "customer.renamed", by, record: maskEmail(old),
+      target: maskEmail(next), orders: done.orders.length,
+      credit: done.credit, supportMessages: done.supportMessages,
+      sessionsEnded: done.sessionsEnded,
+      resend: maskIn(maskIn(String(done.resend), old), next),
+      square: maskIn(maskIn(String(done.square), old), next),
+    });
+  }
+
+  return done;
+};
+
 // One log line per deletion, with `by`, who ran it, and the address
 // masked (mask.mjs, #496).
 export const removeCustomer = async (stores, email, { by = null } = {}) => {
+  await refuseClosed(stores, email);
   need(await getCustomer(stores, email), "customer");
   await deleteCustomer(stores, email);
   log.info({
@@ -757,6 +737,8 @@ export const removeCustomer = async (stores, email, { by = null } = {}) => {
 export const decideAddress = async (stores, email, decision, {
   now = new Date(), env = process.env, mail = sendMail,
 } = {}) => {
+  await refuseClosed(stores, email);
+
   const customer = need(await getCustomer(stores, email), "customer");
 
   if (!customer.address) throw new Error("This customer has no address.");

@@ -756,10 +756,14 @@ const takes = async (stores, email) => outcome(async () => {
   return 100;
 });
 
+// (2026-12-16, phase 3 of #1044: a failed write to the new address
+// left the old ledger thawed and usable. It now stays frozen and the
+// rerun resumes it, as docs/resumable-jobs.md, "Email change and the
+// farm's rename", has it.)
 test("21. A move whose write to the new address fails leaves the old " +
-  "ledger usable, with its whole value and not frozen, and the failure " +
-  "is raised. Two moves in opposite directions never leave both " +
-  "ledgers frozen.", async () => {
+  "ledger frozen, the failure raised, and the rerun copies and deletes " +
+  "it. Two moves in opposite directions never leave both ledgers " +
+  "frozen.", async () => {
   const usable = async (stores, what) => {
     assert.deepEqual(await balances(stores, OLD),
       { credit: 1_500, giftCard: 2_500 }, `whole after ${what}`);
@@ -778,7 +782,16 @@ test("21. A move whose write to the new address fails leaves the old " +
     (key) => key === credit.creditKey(NEW));
   await assert.rejects(credit.mergeLedger(broken, OLD, NEW),
     "the store error is raised");
-  await usable(broken, "a store error");
+  assert.equal((await credit.getLedger(broken, OLD)).movingTo, NEW,
+    "the old ledger stays frozen");
+  assert.equal(await outcome(() => credit.spendCredit(broken, OLD, {
+    orderId: "NFF-2611-USED", amount: 100, now: NOW,
+  })), 0, "and takes no spend");
+  await credit.mergeLedger(broken, OLD, NEW);
+  assert.deepEqual(await balances(broken, NEW),
+    { credit: 1_500, giftCard: 2_500 }, "the rerun copies it");
+  assert.deepEqual((await credit.getLedger(broken, OLD)).entries, [],
+    "and deletes it");
 
   // A new address whose own ledger is frozen, mid-move to a third.
   const frozen = testStores();

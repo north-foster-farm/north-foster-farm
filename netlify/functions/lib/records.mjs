@@ -34,6 +34,7 @@ import {
   addressHash, deleteAddressed, dropOldForms, listAddressed, listLatest,
   readAddressed,
 } from "./address-key.mjs";
+import { closedBy } from "./closed-address.mjs";
 import { now as clock } from "./clock.mjs";
 
 export const OPEN = ["paid", "unpaid"];
@@ -912,6 +913,21 @@ export const saveCustomer = async (stores, customer, { consent } = {}) => {
   return record;
 };
 
+// As saveCustomer, but only where no record stands at the address, so
+// of two writes to one new address exactly one lands. -> the record,
+// or null when one stood and nothing was written.
+export const createCustomer = async (stores, customer) => {
+  const record = await customerRecord(stores, customer);
+
+  if (!(await stores.customers.create(customerKey(record.email), record))) {
+    return null;
+  }
+  await dropOldForms(stores.customers, "customer", record.email);
+  await indexMemberId(stores, record);
+
+  return record;
+};
+
 // As saveCustomer, but only if the record still has the etag it was
 // read with (`stores.customers.getTagged(customerKey(email))`), so of two
 // racing changes exactly one lands (#131). -> the record, or null when
@@ -961,16 +977,25 @@ export const customerByMemberId = async (stores, id) => {
 
 // `marketing` true on an order opts the customer in to farm news and
 // dates it; false or absent never opts anyone out. `orderId` goes in
-// the consent log's detail.
-export const touchCustomer = async (
-  stores, { firstName, lastName, name, email, phone, marketing }, now,
-  { orderId } = {}
-) => {
+// the consent log's detail. An order that typed an address a rename
+// closes (`typed`, orders.mjs) stamps only `lastOrderAt` on the
+// account at the new address: it fills no name or phone and subscribes
+// no one, and the order keeps what was typed (#1044 criteria 34 and
+// 35).
+export const touchCustomer = async (stores, {
+  firstName, lastName, name, email: given, phone, marketing, typed,
+}, now, { orderId } = {}) => {
+  const closed = await closedBy(stores, given);
+  const email = closed ? closed.to : given;
   const existing = await getCustomer(stores, email);
   const at = now.toISOString();
-  const optIn = marketing === true;
+  const moved = Boolean(closed || typed);
+  const optIn = marketing === true && !moved;
   const consent = { detail: orderId ? `order ${orderId}` : "an order" };
 
+  if (existing && moved) {
+    return saveCustomer(stores, { ...existing, lastOrderAt: at });
+  }
   if (existing) {
     return saveCustomer(stores, {
       ...existing,
@@ -1007,9 +1032,13 @@ export const touchCustomer = async (
 // deleted and logged as `by` (#794: the CLI passes who ran it).
 export const allCustomers = async (stores, { by = "site" } = {}) => {
   const customers = (await listLatest(stores.customers, "customer", { by }))
-    .map(({ value }) => value);
+    .map(({ value }) => value).filter(Boolean);
+  // A rename's closed address is skipped, so no one is listed twice
+  // (#1044 criterion 35).
+  const closed = await Promise.all(customers
+    .map((c) => closedBy(stores, c.email)));
 
-  return customers.filter(Boolean).sort((a, b) =>
+  return customers.filter((c, i) => !closed[i]).sort((a, b) =>
     (String(a.email) < String(b.email) ? -1 : 1));
 };
 
