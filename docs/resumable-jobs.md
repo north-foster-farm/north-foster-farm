@@ -54,6 +54,9 @@ export const defineJob = ({
   parks = [],   // the reasons the job itself may park with
   tries = 5,    // failures before the job parks
   stuckAfter = 60 * 60_000,
+  lateRetry = false, // its own caller's retry passes a `refused-late`
+                //   park: only for a job whose money step resends
+                //   the same idempotency keys (checkout alone)
 }) => Job;
 
 // A step.
@@ -76,12 +79,14 @@ A job's `parks` may not list a generic reason (The alert):
 `defineJob` throws. A job may still give its own `GUIDE` entry for
 one, such as `job.deletion.tries`, which then comes first.
 
-**A job without steps.** Checkout's steps live in its caller, so its
-definition has `steps: []`, which `defineJob` accepts only with
-`abandon` given and no `rerun`, `recall` or `release`. Such a job is a
-claim and nothing more: `runJob` rejects it with a `TypeError`, and it
-is used only through `claimJob`, `saveJob` and `endJob` (API). It
-counts tries only in `abandon.run`.
+**A job without steps.** A definition with `steps: []`, which
+`defineJob` accepts only with `abandon` given and no `rerun`, `recall`
+or `release`. Such a job is a claim and nothing more: `runJob` rejects
+it with a `TypeError`, and it is used only through `claimJob`,
+`saveJob` and `endJob` (API). It counts tries only in `abandon.run`.
+No job uses the form once checkout has steps, and phase 5 removes it
+(Build order). (2026-12-15: this said checkout's steps lived in its
+caller, which made it this form.)
 
 `release` and `abandon.run` read only `stores`, `state` and the
 record, never `input`, so any run, the sweep's included, can finish
@@ -293,7 +298,9 @@ run's value can pass for it.
 4. A subject other than the input's: `refused`, reason `other`,
    nothing written. The subject is fixed when the record is made,
    whether or not its state is written.
-5. Parked: `parked`, unless the run passes a park (below).
+5. Parked: `parked`, unless the run passes a park (below), or is its
+   job's own caller retrying past `refused-late` (A retry past
+   `refused-late`).
 6. With no `ending` and `matches(record, input)` false: `refused`,
    reason `other`, nothing written.
 7. With `claim.until` after the clock and `claim.ended` false: `busy`
@@ -333,6 +340,21 @@ has lost the record. It changes nothing more: no step, no `release`,
 no alert, no mark. It returns `busy`. Whatever step it had just
 finished is left to the new owner, which repeats it. Every ending in
 the next sections begins with a write under the claim for this reason.
+
+**A retry past `refused-late`.** A job that declares `lateRetry` lets
+its own caller's retry pass a `refused-late` park: a run with runner
+`request` whose input's terms equal the record's, so its money step
+resends the same idempotency keys and the processor deduplicates
+whatever the first run sent. The claiming write sets `parked` to null
+and `tries` to 0, keeps `errors` and the time the farm was told, and
+sets `latePassed`. The money step then runs with `again`. A record
+with `latePassed` is never parked `refused-late` again and never told
+again: the farm's one alert stands, and once the run ends, by its end
+mark, `jobs stuck` no longer lists it. A run with other terms, the
+sweep and every other runner meet the park as before. `defineJob`
+throws for `lateRetry` on a job with no `money` step. Only checkout
+declares it, since no other job's money step resends its caller's
+own keys (2026-12-15, the coordinator's ruling on phase 5).
 
 **Clocks.** A run takes two: `clock`, real time, for leases, every
 time the record holds, the sweep's ages and its budget, read anew at
@@ -396,9 +418,10 @@ word:
   whose `start` plans from what the outside world already holds (the
   order's recorded refunds, a ledger's lines, a card), never from the
   request alone, since a retry after it makes a fresh record under new
-  keys. No job in this release ends after money. That rule is for a
-  job's author and the job's own tests: the base does not check it
-  (2026-12-15).
+  keys. Checkout ends after money (Checkout): its keys come from the
+  request and its look from what Square or PayPal hold. That rule is
+  for a job's author and the job's own tests: the base does not check
+  it (2026-12-15: this said no job in this release ends after money).
 - **`Park(reason, detail)`:** a person must act. The reason is one of
   the job's `parks`. The record stays with `parked` and the farm gets
   one alert.
@@ -604,7 +627,8 @@ jobs store and, for each record:
   is never abandoned: claimed, it parks `refused-late` (detail
   `refused: "abandoned"`) and the farm is told once, with no
   `abandon` run, nothing given back and the record kept. A record
-  parked `refused-late` is not due again. A job with `abandon` is
+  parked `refused-late`, or past one with `latePassed`, is not due
+  again, and the second goes on to `recall` below. A job with `abandon` is
   never told stuck. A claim lost to another run counts the record in
   `left`, never in `resumed` or `abandoned`
 - parked: skipped
@@ -676,7 +700,7 @@ export const runJob = (stores, job, input, {
   clock, now, by, env, mail, runner = "request", resume = false,
 }) => Promise<Result>;
 
-// The claim alone, for a job with no steps (checkout). `adopt` runs
+// The claim alone, for a job with no steps. `adopt` runs
 // while state is null. -> { held, state } or the result above for
 // busy, refused, parked or failed.
 export const claimJob = (stores, job, input, opts) => Promise;
@@ -722,9 +746,11 @@ Each job by key, runners, `recall`, `rerun`, and the other hooks:
   and `End`
 - **merge:** the source's hash, `cli`, both customer records,
   `customers merge`, with `hand` and `End`
-- **checkout:** the submission's key, `request` and `jobs`, no
-  `recall` and no `rerun`, `steps: []`, the claim alone with `adopt`
-  and `abandon`
+- **checkout:** the submission's key, `request` and `jobs`,
+  `placing/<key>` or `checkout/<key>`, no `rerun`, with `terms`,
+  `matches`, `adopt`, `release`, `abandon`, `End` after money and
+  `lateRetry` (2026-12-15: this said no `recall`, `steps: []`, the
+  claim alone with `adopt` and `abandon`)
 - **deletion:** the address's hash, `request`, `cli` and `jobs`, the
   customer record then the ledger, `customers forget`, with `adopt`,
   `release`, `hand`, `ctx.opts` for the moves it runs, and two parks
@@ -965,61 +991,292 @@ idempotent, so it needs no job.
 ### Checkout
 
 `checkout`, keyed on the submission's idempotency key (a UUID the page
-makes), runner `request`. This job fits the base only in part, and is
-built on the claim alone: the customer is waiting, every attempt
-brings its own payment token and Square keys, and a later request is a
-new attempt, not a resume. So the steps stay in `orders.mjs` and
-lib/checkout.mjs, and checkout is a job without steps (A job): its
-definition is `name`, `key`, `subject`, `adopt`, `abandon` and
-`steps: []`, and the request uses `claimJob`, `saveJob` and `endJob`.
-The request holds the session and the account's address itself, so
-nothing needs handing back.
+makes), runners `request` and `jobs`. It is a job with steps, so a
+checkout cut short finishes by itself, and every answer the customer
+gets is the one today's code gives, byte for byte (James, 2026-12-15:
+reusing checkout's retry pattern is fine, changing it is not). Whatever
+`place` checks before it reserves the order id stays in `orders.mjs`
+and answers as now, with no record made: the payment switch,
+maintenance, the rate limit, the key, the form, stock, a changed total,
+a balance moved since the page priced it, a pass or group code refused,
+a closed date. The job begins where `awaitAttempt` stands now.
+(2026-12-15: this said checkout was a job without steps, built on
+`claimJob`, `saveJob` and `endJob`, that a busy claim answered at once,
+that a request meeting `ending` answered as busy, and that only the
+abandon, a day on, settled a checkout cut short.)
 
-- **Claim** where `awaitAttempt` stands now, before the order record
-  is read. `busy` answers 503 with `IN_FLIGHT` at once, and the page
-  retries.
-- **Holder** saved (`saveJob`) as `state.holder`, the account's
-  `addressHash`, before `spendBalances` runs, so a hold never exists
-  that the record does not name. Each hold carries the record's
-  `createdAt` as its tag, and `releaseHolds` and the abandon give back
-  only holds with that tag. A hold made before the base carries no
-  `createdAt` tag, so the phase that moves checkout onto the base
-  says how those older holds are given back: a checkout taking on an
-  `attempt/` record leaves them in place (staging only, since
-  production has none).
-- **Its own fence.** A job without steps gets no `ending` from the
-  base on the request's path, so the request fences itself: it spends
-  or gives back only while its last `saveJob` returned the held claim,
-  stops at the first that returns null, and gives back another
-  account's holds only after `saveJob` has cleared `holder`. The
-  abandon has the base's fence, since the sweep runs it.
-- **Another account's hold** (no session, or another's): the retry
-  reads `state.holder`, finds that ledger's address on
-  `credit/<holder>` (a ledger holds its own `email`), gives the holds
-  back (`releaseHolds`) and clears `holder` before it spends anything
-  of its own.
-- **End**: `endJob`, the record kept while the holder's ledger still
-  holds for an unrecorded order, and given its end mark otherwise.
-- **`abandon`** after `STRANDED_MS`, a day from `createdAt`: the sweep
-  claims, writes `ending`, and gives the holds back unless the order is
-  recorded, then the end mark. A request that claims a record with
-  `ending` finishes the abandon and answers as it does `busy`, so the
-  page's retry starts afresh. It has
-  no `rerun`, since nobody finishes a checkout by hand, and is never
-  told stuck.
-- **`adopt`**: a legacy `attempt/<key>` record (Records already
+- **Subject and terms:** subject `{}`. Terms `{ attempt, stage }`, the
+  page's attempt number and `pay` (a card, a wallet, Cash App, store
+  credit or a family order) or Venmo's `create` or `capture`. Each
+  attempt brings its own token and its keys come from the request
+  (`attemptKey(key, attempt)`), never from the record, so a fresh
+  record for the same attempt sends Square and PayPal what the last one
+  sent, and they deduplicate it.
+- **`matches`:** always true. A request for any attempt or stage of the
+  submission carries on the record, and supersedes one that was kept
+  (below).
+- **`start`:** the plan, `out` `{ attempt, stage, via, orderId }`, the
+  id `reserveOrderId` gave.
+- **Steps, by `state.stage`:** `holder`, `ready`, then `pay` (`money`),
+  or at `create`, `venmo` (`outside`).
+  - `holder`: an order already recorded under the id ends the job,
+    `End("already")`, its record handed back. An adopted legacy
+    record is deleted, and when its holder is another account's,
+    that ledger's holds for the order go back (`releaseHolds`).
+    Then `out` `{ holder }`, the signed-in account's `addressHash` or
+    null.
+  - `ready`: today's work between the lock and the money, in today's
+    order. The pass is held (`Refuse("pass-held")`), the cards
+    numbered, and the order written to `placing/<key>` in the orders
+    store with its attempt and method. Then the balances are spent
+    when today's code spends them (not at Venmo's `create`), each hold
+    tagged with the record's `createdAt`: `Refuse("closing")`,
+    `Refuse("moving")` and `Refuse("changed")`, the last ending a
+    Venmo checkout at capture first. Then the method checks today
+    makes after the spend: `Refuse` `choose`, `no-paypal-order`,
+    `venmo-stage` and `no-card`.
+  - `pay`: `payWithSquare`, `payWithCredit` or `finishVenmo`, reading
+    the order from `placing/<key>` and the token from the input, and
+    `placing/<key>` deleted once the order is recorded (the jobs
+    sweep leftovers after `CHECKOUT_TTL`, as for `checkout/`). Run with
+    `again`, or with no token (the sweep), it first looks: Square's
+    `findPaid` by the order id, or PayPal's status of the attempt's
+    `checkout/<key>`. Found, the payment is recorded through
+    `recordFound` or `finishVenmo` (`captured` for a completed one),
+    and nothing is charged.
+  - `venmo`: `startVenmo`, handing back the PayPal order id, or the
+    record of an earlier attempt PayPal shows paid.
+- **`release`:** each balance hold tagged with the record's
+  `createdAt` goes back (`giveBackBalances`), unless the order is
+  recorded. It runs on every `Refuse` and `End` before `pay` started,
+  as today's `giveBack` does, and leaves the pass held, as today.
+- **Ending after money.** `pay` ends the job itself, with `End` after
+  money, and gives back what certainly took no money before it does,
+  as today's catch does: `declined` (the holds, and the pass back on
+  offer), `checkout` (a `CheckoutError`), `email` (Square refused the
+  address), `failed` (an error not retryable), `unpaid` (the look
+  found nothing and no token came), and `superseded`. `collided`
+  gives nothing back, as today. The base's rule for `End` after money
+  holds: the keys come from the request and the look plans from what
+  Square or PayPal hold, never from the record.
+- **Transient:** a retryable error from Square or PayPal is the base's
+  transient failure. The record is kept with one try, the holds stay,
+  and the claim goes. `tries` is 96, a day of quarter-hour runs, so a
+  checkout reaches its day before `tries` parks it.
+- **Parks:** none of its own. A record past `pay` and a day old parks
+  `refused-late` (property 29), and the farm is told once. Checkout
+  declares `lateRetry` (A retry past `refused-late`, property 32), so
+  the customer's own retry of that attempt passes the park and runs
+  `pay` again under the same keys, as today's retry would, and the
+  farm may also finish it with `jobs resume checkout <key>`. A request
+  under a later attempt, or one meeting a park at `tries`, is answered
+  with the words for an unreachable processor and changes nothing.
+  (2026-12-15: this said no customer's request passed the park, so a
+  customer back after a day waited for the farm.)
+- **`recall`:** the input from `placing/<key>`, or for a Venmo capture
+  from `checkout/<key>`, with no token and no session. It gives null
+  until the record's last write is `PAGE_GRACE` old (ten minutes), so
+  the sweep never races the page's own retries.
+- **`abandon`:** after `STRANDED_MS`, a day from `createdAt`, for a
+  record `pay` never started (parked at `tries` in `holder` or
+  `ready`): the tagged holds back unless the order is recorded. No
+  `rerun`, since nobody finishes a checkout by hand.
+- **`adopt`:** a legacy `attempt/<key>` record (Records already
   written).
 
-The jobs run's Venmo rescue (`rescueVenmo` in lib/checkout.mjs) takes
-the same claim with runner `jobs`.
+**A request.** `place` runs the job with runner `request`, inside
+today's wait: while the result is `busy`, it asks again every 100 ms
+by the real timer until `deadline - PAY_BUDGET_MS`, and then answers
+503 `{ retryable: true, message: IN_FLIGHT }`, logged `order.in_flight`,
+as `awaitAttempt` does now. The input carries the session, the token
+and an `answer` callback, in memory only. Each step that decides an
+answer hands it through `answer` before it ends or throws, the raw
+error included, so the caller's log line, alert, status and body,
+sandbox `detail` too, are today's. A result its own run did not answer
+(another run's `ending` finished, a kept record superseded) runs the
+job again at once, within the same wait.
 
-A crashed attempt frees 12 s after its last write, so the page's next
-retry finds the claim free and nobody waits a minute. Replaces
-lib/attempts.mjs (`lockAttempt`, `awaitAttempt`, `unlockAttempt`,
-`sweepAttempts`, `ATTEMPT_STALE_MS`) and its `attempt/<key>` records,
-which held a full address. Closes the boxes on an attempt that dies
-before its lock names the ledger, the lock naming it as soon as the
-spend lands, and the crashed attempt's slow lock.
+**A kept record.** A record is kept only when a request was cut short
+or failed transiently. The next request of the submission, any attempt
+or stage, claims it once its lease has lapsed, 12 s after the last
+write, and its next step settles it:
+
+- `holder` or `ready` not done: `End("superseded")`, and `release`
+  gives the holds back. A retry from another session gives the first
+  account's holds back this way and spends only its own (James's
+  decision 4 on #1044, the resumable jobs base).
+- `pay` not started: `End("superseded")`, the holds given back first.
+- `pay` started: the look. Found, the payment is recorded and
+  answered as today's later attempt answers it, by `recordFound`
+  against this request's order: 200, or 409 when the amounts differ.
+  Not found, the holds go back and `End("superseded")`. A look that
+  cannot reach the processor is a transient failure, answered as one.
+
+The request then runs on a fresh record, which is today's request
+exactly, its keys the same for the same attempt.
+
+**The sweep.** `resumeStalled` finishes a record no request comes back
+for, through `recall`, with runner `jobs`. Its next step runs as above
+with no token. Before `pay`, it ends `unpaid` with the holds back. At
+`pay`, it looks: a payment found is recorded, and otherwise the holds
+go back and it ends `unpaid`. An order it records gets today's late
+confirmation from `announceNew` and, for a pickup time the farm has
+dropped since, the `pickup.lapsed` alert the Venmo rescue raises. The
+page shows nothing new: a customer who comes back is answered from the
+record by `orderForSubmission`, as an order already paid is now.
+`rescueCheckout` runs a Venmo checkout the customer approved and never
+returned to through the same job, runner `jobs`, in place of
+`lockAttempt`.
+
+Replaces lib/attempts.mjs (`lockAttempt`, `awaitAttempt`'s lock,
+`unlockAttempt`, `ATTEMPT_STALE_MS`), its `attempt/<key>` records,
+which held a full address, and `handle`'s `scope.release`.
+`sweepAttempts` stays one release for leftovers, and the wait loop
+stays, now around `runJob`.
+
+**What 5.1 adds to the same job** (docs/gift-cards.md, step 5). A card
+or Venmo payment beside gift card money:
+
+- `ready` adds `split: { attempt }` to its `out`, before any payment
+- `steps(state)` adds `close` (`money`), PayOrder with both payment
+  ids, after `pay` when `state.split` is set
+- `pay` makes both payments with `autocomplete: false`, and on a
+  decline undoes them by key, confirmed by reading the order, before
+  it gives the holds back
+- the look reads an approved payment on an order still owing as
+  unfinished: both approved, `close` runs, and otherwise the undo,
+  then `End("unpaid")`.
+
+The sweep then cancels a held gift card payment within `PAGE_GRACE`,
+well inside the hour Square holds a card approval, and the abandon
+never meets one, since a record past `pay` is never abandoned. 5.1's
+criterion 22, written for the abandon, then reads as the sweep's, a
+rewording for its tests' author.
+Phase 5 leaves `findPaid` as it is: reading every payment of an order,
+not its first, is 5.1's.
+
+**Phase 5's criteria.** One test per criterion. Answers compare status
+and body byte for byte with today's, and cut tests run through
+`everyCut` with the fake processors.
+
+1. The existing order tests (test/orders*.test.mjs, the checkout tests
+   of test/giftcards-attempts-extra.test.mjs other than "the attempt
+   lock", and the checkout e2e specs) pass with no expectation
+   changed.
+2. A paid card, wallet, Cash App, covered, family and Venmo order each
+   answers 200 with today's body, leaves one record, the balances spent
+   once, the stock moved once and the pass used once, and ends the
+   job's record `done`.
+3. A declined payment answers 402 with today's words for its code,
+   leaves the balances whole and the pass on offer, and makes no
+   order.
+4. A total or balance changed before the claim, a closed date and a
+   refused pass answer as today and make no job record.
+5. A balance short, closing or moving at the spend answers 422 with
+   today's words and, when short, fresh totals, and leaves the ledger
+   whole and a Venmo checkout at capture ended.
+6. "Choose how to pay.", "Missing the PayPal order.", "The Venmo
+   payment didn't come through. Start it again." and "Enter your card
+   details." each answer 422 and leave the ledger whole.
+7. A processor that cannot be reached answers 503 with today's words,
+   keeps the holds, raises `order.create_failed` once, and keeps the
+   record with one try. A failure not retryable answers 502 with the
+   holds back.
+8. A request while another holds the claim waits, and is served once
+   the other ends within its budget, or answers 503 with `IN_FLIGHT`
+   and writes nothing.
+9. A submission already recorded answers 200 with its record and
+   charges nothing, whether it is found before the claim or by
+   `holder`.
+10. Venmo's `create` answers 200 with the order id and PayPal order id,
+    spends nothing, and ends its record `done`. Its capture runs on a
+    fresh record.
+11. A request 20 s after a crashed attempt's last write is served
+    without waiting out its budget (A10).
+12. `state.holder` is `addressHash` of the account, written before any
+    balance is held, and no record or log line holds an address (A9).
+13. A retry under the key from another session, or none, gives the
+    first account's holds back and spends only its own (A8).
+14. A later attempt meeting a kept record whose payment Square holds
+    records it and answers 200, or 409 with today's words when the
+    amounts differ, and charges nothing.
+15. Cut once at every write of a card, a covered and a Venmo capture
+    checkout, the page's retry under the same key and attempt answers
+    as an uncut run does.
+16. Cut at one write, cut again on the retry at every later write,
+    then run a third time, each case ends as an uncut run does.
+17. A run that loses its claim to a takeover stops at its next write,
+    gives nothing back and charges nothing, and the run that took over
+    finishes it.
+18. A card checkout cut after Square took the payment, with no retry,
+    is recorded by the sweep once `PAGE_GRACE` has passed, its
+    confirmation sent by the jobs, and `pickup.lapsed` raised when its
+    time was dropped.
+19. A checkout cut before any payment, with no retry, has its holds
+    given back by the sweep and its record ended `unpaid`, with no
+    order.
+20. A Venmo capture cut after PayPal captured is recorded by the sweep,
+    and an approved checkout the customer never returned to is
+    captured and recorded through the job.
+21. The sweep leaves a record alone until its last write is
+    `PAGE_GRACE` old.
+22. Never charged twice: in every cut test the fake processors hold at
+    most one completed payment per order id and one capture per PayPal
+    order.
+23. Never a paid order unrecorded: in every cut test, once the retry or
+    the sweep has run, each payment the fakes hold has its record.
+24. Never a balance spent without an order: in every cut test, once
+    the answer, the retry or the sweep has settled it, an order id
+    with no record holds nothing on any ledger.
+25. A record past `pay` and a day old is not abandoned: it parks
+    `refused-late` with its holds kept, and the farm is told once.
+26. A record parked at `tries` before `pay` has its holds given back a
+    day after `createdAt`, and none of a recorded order's.
+27. A request under a later attempt meeting a record parked
+    `refused-late`, and any request meeting one parked at `tries`,
+    answers 503 with the words for an unreachable processor and
+    changes nothing.
+28. A busy `attempt/<key>` under 12 s old is waited for. One older, or
+    not busy, is adopted: `state.holder` is the hash of its `from`,
+    `holder` deletes it, and the order is placed as any retry is.
+29. A hold made before the base, with no `createdAt` tag, is given back
+    to another account's retry by `holder`, levelled and tagged by the
+    next record's `ready`, and otherwise given back by
+    `sweepStrandedCredit` a day on.
+30. No code writes an `attempt/` record, and `sweepAttempts` deletes
+    only those left from before phase 5.
+31. The customer's retry of the same attempt and stage of a checkout
+    parked `refused-late` passes the park and runs `pay` again under
+    the same keys: a payment Square or PayPal holds is recorded and
+    answered 200 with today's body, and with none it answers as a
+    fresh run of that attempt does, charging once.
+32. After that retry the record holds no `parked`, `tries` 0, its
+    `errors` and `latePassed`. The farm's `job.checkout.refused-late`
+    alert was raised once and is not raised again, and once the run
+    ends, `jobs stuck` no longer lists the record.
+33. The retry cut at every write, then retried again, ends as an uncut
+    retry does: one charge, one record, the balances spent once. A
+    retry taken over stops at its next write and charges nothing.
+34. A retry that passed the park and then failed transiently is
+    retried by the next request or finished by the sweep through
+    `recall`, and the sweep never parks it `refused-late` again.
+35. Two sessions retrying the same parked attempt at once: one passes
+    the park and runs, the other waits and is answered 200 from the
+    record, or 503 with `IN_FLIGHT`, and the processor holds one
+    payment.
+36. The sweep changes nothing on a record parked `refused-late`, and
+    `jobs resume checkout <key>` passes it for the farm as it does any
+    park.
+
+The lock tests of test/giftcards-attempts-extra.test.mjs ("the attempt
+lock") call lib/attempts.mjs, which goes. Criteria 8, 11 and 28 take
+their place, and retiring them is the tests' author's.
+
+**Left for 5.1 to 5.4.** 5.1: the split payment, `close`, the undo,
+and `findPaid` reading every payment. 5.2: refunds of a split order,
+on the refund job. 5.3: the switch, on the page alone. 5.4: the card
+sale's line in Square. None of them changes `holder`, the claim, the
+wait or an answer above.
 
 ### Account deletion and its gift cards
 
@@ -1211,10 +1468,17 @@ On staging, each shape is read as follows, and each reader is removed
 one release later (Open choices):
 
 - **`attempt/<key>`** (orders store, `{ token, at, busy, from }`):
-  checkout's `adopt`. Busy and under 12 s old, the claim answers
-  `busy` until then. Otherwise `adopt` returns `holder`, the hash of
-  `from`, and deletes the old record. `sweepAttempts` stays for the
-  leftovers.
+  checkout's `adopt`. Busy and under 12 s old, the request's wait reads
+  it as busy. Otherwise `adopt` returns the plan with `holder`, the
+  hash of `from`, and the `holder` step deletes it, giving that
+  ledger's holds for the order back when the request is another
+  account's. A payment today's code took and never recorded has no
+  `placing/` copy, so it is recorded only by the page's retry under
+  the same keys, as now. `sweepAttempts` stays for the leftovers.
+  (2026-12-15: this said `adopt` deleted the old record itself.)
+- **A balance hold with no `createdAt` tag:** levelled and tagged by
+  the next checkout record's `ready`, or given back by
+  `sweepStrandedCredit` a day on, as now.
 - **A frozen ledger with no job record** (`movingTo`, `movingSince`):
   the farm's rerun of `customers rename` or `merge` starts the job,
   and `freeze` finds the ledger frozen toward the same address and
@@ -1349,6 +1613,15 @@ or no record once the sweep has cleared it. One test per property:
     an address, a code or a nested value is refused when the record
     is created, with nothing written, as the same value in state
     would be.
+32. A toy money job with `lateRetry`, parked `refused-late`, is passed
+    by a `request` run whose terms equal the record's: the park
+    cleared, `tries` 0, `errors` kept, `latePassed` set, the money
+    step run with `again`, no second alert, and no listing in
+    `jobs stuck` once it ends. A run with other terms, a `jobs` or
+    `cli` run, and any run of a job without `lateRetry` meet the park
+    and change nothing. A record with `latePassed` due for abandon is
+    not parked again. `defineJob` throws for `lateRetry` on a job with
+    no `money` step. (31 is taken by `ctx.passed`, on another branch.)
 
 Each job then tests only its own steps: that `start` refuses or ends
 what it should, that `recall` and `adopt` rebuild what they should,
@@ -1357,8 +1630,9 @@ and that each step repeated after a cut converges, through
 
 - **rename and merge:** the end state at both addresses after every
   cut, and the re-ask of an email change.
-- **checkout:** the holder saved before the spend, and another
-  account's hold given back.
+- **checkout:** its 36 criteria (Checkout). (2026-12-15: this said
+  the holder saved before the spend, and another account's hold given
+  back, which criteria 12 and 13 now hold.)
 - **deletion:** one email and the same codes after every cut, the
   drop branch, and both secret cases.
 - **giftcard-send:** one email, the same code, the scrub after every
@@ -1420,8 +1694,13 @@ hand-rolled code it replaces, so no job runs two mechanisms.
 3. **rename,** with the email change's re-ask and its `adopt`.
 4. **merge,** with `resolveLedger` and `migrate stranded-credit`.
    Refunds and deletions both build on it.
-5. **checkout,** with its `adopt`, on the base's `saveJob` and
-   `endJob`. Independent of 3 and 4, so it may land beside them.
+5. **checkout,** with its steps, `recall`, `adopt`, `placing/<key>`
+   and today's wait around `runJob`, and with `rescueCheckout` on the
+   job. Independent of 3 and 4, so it may land beside them. It leaves
+   the base's form without steps unused, so the phase removes it
+   (`claimJob`, `saveJob`, `endJob`, property 23) and the lines that
+   name checkout as that form. (2026-12-15: this said checkout was
+   built on `saveJob` and `endJob`.)
 6. **deletion,** which runs move jobs in `land` and so comes after
    3 and 4.
 7. **refund,** the riskiest money path, last: it returns money on
