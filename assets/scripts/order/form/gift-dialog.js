@@ -55,7 +55,9 @@ export class GiftDialog {
 
       if (preset) field(root, "amount").value = preset.value;
       if (e.target.closest("[data-gift-save]")) this.save();
-      if (e.target.closest("[data-gift-cancel]")) root.close();
+      if (e.target.closest("[data-gift-cancel], [data-gift-close]")) {
+        root.close();
+      }
     });
     root.addEventListener("change", () => this.arrange());
   }

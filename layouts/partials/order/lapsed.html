@@ -5,7 +5,12 @@
      order/lapsed.js fills and runs it. Draft wording. */}}
 <dialog class="order-lapsed" id="order-lapsed" aria-labelledby="order-lapsed-title" aria-describedby="order-lapsed-lead">
   <div class="order-lapsed-panel">
-    <h2 class="h4 order-lapsed-title" id="order-lapsed-title"></h2>
+    {{/* The heading and a close control, "Never mind" as Escape is,
+         kept in view as the dialog scrolls (#1068). */}}
+    <div class="order-dialog-head">
+      <h2 class="h4 mb-0 order-lapsed-title" id="order-lapsed-title"></h2>
+      <button type="button" class="btn-close order-dialog-close" aria-label="Close" data-lapsed-close></button>
+    </div>
     <p class="order-lapsed-lead" id="order-lapsed-lead"></p>
     <fieldset class="order-lapsed-choices" data-lapsed-choices>
       <legend class="visually-hidden" data-lapsed-legend></legend>

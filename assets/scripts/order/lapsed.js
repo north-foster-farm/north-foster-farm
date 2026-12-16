@@ -87,6 +87,9 @@ export class Lapsed {
       this.onOther(this.method);
     });
     this.never.addEventListener("click", () => this.close(true));
+    // So is the close control at the top (#1068).
+    q("[data-lapsed-close]").addEventListener("click",
+      () => this.close(true));
     // Escape is "Never mind" too.
     dialog.addEventListener("cancel", (e) => {
       e.preventDefault();

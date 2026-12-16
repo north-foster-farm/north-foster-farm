@@ -1168,6 +1168,10 @@
     border-radius: 0.75rem;
     box-shadow: 0 1.5rem 3rem rgb(0 0 0 / 30%);
 
+    // A field scrolled into view (a backward tab, a phone's keyboard)
+    // lands below the sticky head, which is about 4rem tall (#1068).
+    scroll-padding-top: 4.5rem;
+
     &::backdrop {
       background: rgb(10 16 13 / 55%);
     }
@@ -1175,6 +1179,31 @@
 
   .order-lapsed-panel {
     padding: 1.5rem;
+  }
+
+  // A dialog's heading and its close control, held at the top of the
+  // dialog as its content scrolls, so a phone always shows a way out
+  // (#1068). It spans the panel's padding, on the dialog's ground.
+  .order-dialog-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: space-between;
+    margin: -1.5rem -1.5rem 1rem;
+    padding: 0.75rem 0.75rem 0.5rem 1.5rem;
+    background: var(--bs-body-bg);
+  }
+
+  // The catalog's close button, its own box a 44 pixel touch target.
+  .order-dialog-close {
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
   }
 
   .order-lapsed-choices {

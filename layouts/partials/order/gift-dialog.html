@@ -5,12 +5,19 @@
 {{/* Drawn as the lapsed-time dialog, its panel padded the same. */}}
 <dialog class="order-lapsed" aria-labelledby="order-gift-dialog-h" data-gift-dialog>
   <div class="order-lapsed-panel">
-  <h2 class="h4" id="order-gift-dialog-h">Buy a gift card</h2>
+  {{/* The heading and a close control, kept in view as the dialog
+       scrolls, so a phone shows a way out at once (#1068). */}}
+  <div class="order-dialog-head">
+    <h2 class="h4 mb-0" id="order-gift-dialog-h">Buy a gift card</h2>
+    <button type="button" class="btn-close order-dialog-close" aria-label="Close" data-gift-close></button>
+  </div>
   <fieldset class="mb-3">
     <legend class="form-label fs-6">Amount</legend>
     <div class="d-flex flex-wrap gap-2 mb-2">
-      {{ range $caps.presets }}
-        <button type="button" class="btn btn-sm btn-outline-primary" value="{{ . }}" data-gift-preset>${{ . }}</button>
+      {{/* The first amount takes the focus as the dialog opens, as it
+           did before the close control came first (#1068). */}}
+      {{ range $i, $preset := $caps.presets }}
+        <button type="button" class="btn btn-sm btn-outline-primary" value="{{ $preset }}" data-gift-preset{{ if eq $i 0 }} autofocus{{ end }}>${{ $preset }}</button>
       {{ end }}
     </div>
     <label class="form-label" for="gift-amount">Or type an amount, ${{ $caps.min }} to ${{ $caps.max }}</label>
