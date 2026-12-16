@@ -113,7 +113,10 @@ import {
 import { confirmationSent, sendForOrder } from "./payments.mjs";
 import { addressHash } from "./address-key.mjs";
 import { STRANDED_MS, stuckMoves, sweepStrandedCredit } from "./credit.mjs";
-import { sweepAttempts } from "./attempts.mjs";
+import {
+  CHECKOUT, attemptsSwept, freedByDrop, heldForPayment, keptJob,
+  passUnrecorded, untagDropped,
+} from "./checkout-job.mjs";
 import { tellUntoldGrants } from "./credit-notice.mjs";
 import { finishClaims, scrubCards } from "./giftcards.mjs";
 import { sendDueCards } from "./giftcard-cart.mjs";
@@ -158,9 +161,24 @@ export const TOMORROW_REPORT_HOUR = 18;
 // The jobs on lib/job-base.mjs, which the run resumes and bin/nff jobs
 // acts on, in the order docs/resumable-jobs.md, "Build order", moves
 // them onto the base.
-export const JOBS = [SEND];
+export const JOBS = [SEND, CHECKOUT];
 
 const tz = terms.timeZone;
+
+// The orders of the Venmo checkouts the sweep keeps: each whose rescue
+// failed this run, and each whose submission's checkout job is kept and
+// not ended, open or parked, since its `pay` still needs the checkout
+// to record the order (round 2 of #1078, R2-1). -> `keep`, added to
+const keptCheckouts = async (stores, keep) => {
+  for (const checkout of await listCheckouts(stores)) {
+    if (checkout && checkout.order && checkout.key
+      && await keptJob(stores, checkout.key)) {
+      keep.add(checkout.order.id);
+    }
+  }
+
+  return keep;
+};
 
 const sent = (order, key) => !!(order.emails && order.emails[key]);
 
@@ -419,7 +437,7 @@ export const runJobs = async (stores, {
       const saved = await attempt(checkout.order && checkout.order.id,
         "rescue", () => rescueCheckout(stores, checkout, {
           ...opts, paypal, square, fetchImpl, finishEdit: finishEditVenmo,
-          editOpen,
+          editOpen, clock: leaseClock,
         }).catch((error) => {
           if (checkout.order) unrescued.add(checkout.order.id);
 
@@ -436,8 +454,10 @@ export const runJobs = async (stores, {
 
   report.rebuilt = (await step("rebuild",
     () => rebuildDaily(stores, { env, now: realNow, fetchImpl, fail }))) || [];
-  report.checkoutsSwept = (await step("checkouts",
-    () => sweepCheckouts(stores, realNow, { keep: unrescued }))) || 0;
+  report.checkoutsSwept = (await step("checkouts", async () =>
+    sweepCheckouts(stores, realNow, {
+      keep: await keptCheckouts(stores, unrescued),
+    }))) || 0;
   report.authSwept = (await step("auth",
     () => sweepAuth(stores, realNow))) || 0;
   // PayPal records never pulled hold a payer's details: gone after 7
@@ -509,14 +529,27 @@ export const runJobs = async (stores, {
   });
 
   // Credit a submission spent a day ago and never settled goes back
-  // to its member (lib/credit.mjs). Every run; nothing twice.
-  report.creditSwept = (await step("creditSweep",
-    () => sweepStrandedCredit(stores, { now, by }))) || [];
-  // The record of an ended attempt that named whose ledger held its
-  // balances goes with them, a day on (lib/attempts.mjs).
+  // to its member (lib/credit.mjs). Every run; nothing twice. A
+  // checkout parked `unrecorded` is passed first, to record its
+  // payment, and what stays parked keeps its holds.
+  report.creditSwept = (await step("creditSweep", async () => {
+    await passUnrecorded(stores, { clock: leaseClock, now: () => now, by,
+      env, mail, drivers: Object.fromEntries(Object.entries({ square,
+        paypal, fetchImpl }).filter(([, driver]) => Boolean(driver))) });
+
+    await untagDropped(stores);
+
+    return sweepStrandedCredit(stores, {
+      now, by, keep: await heldForPayment(stores),
+      release: await freedByDrop(stores),
+    });
+  })) || [];
+  // A lock from before the checkout job that named whose ledger held
+  // its balances goes with them, a day on, and an order left placing
+  // after CHECKOUT_TTL (lib/checkout-job.mjs).
   report.attemptsSwept = ((await step("attemptsSwept",
-    () => sweepAttempts(stores, { now, olderThan: STRANDED_MS }))) || [])
-    .length;
+    () => attemptsSwept(stores, { now, realNow, olderThan: STRANDED_MS })))
+    || []).length;
   // Store credit granted and not yet told, its email having failed at
   // the settlement, is told now (lib/credit-notice.mjs). Once each.
   report.creditTold = (await step("creditTold",
@@ -530,7 +563,9 @@ export const runJobs = async (stores, {
   // It runs before the sends below, so a send that fails in this run
   // is tried again by the next one, not at once.
   report.jobs = await step("resumeStalled", () => resumeStalled(stores,
-    JOBS, { clock: leaseClock, now: () => now, by, env, mail }));
+    JOBS, { clock: leaseClock, now: () => now, by, env, mail,
+      drivers: Object.fromEntries(Object.entries({ square, paypal,
+        fetchImpl }).filter(([, driver]) => Boolean(driver))) }));
   for (const e of report.jobs?.errors || []) {
     fail(`${e.name}/${e.key}`, "jobs", e.error);
   }

@@ -773,10 +773,11 @@ addresses or ids it needs. 4. If the job should not finish, run
 `bin/nff jobs drop <name> <key>`, which lists what its steps did and
 undoes none of it.
 
-**`job.<name>.refused-late`.** A job stopped after its money had moved:
-it found it should not go on, or it was due to be given up unfinished.
-Money is never undone by guesswork, so the job stopped there: what moved
-stays where it went, nothing was given back, and the alert gives the
+**`job.<name>.refused-late`.** A job stopped after its money step began,
+so its money may have moved: it found it should not go on, or it was due
+to be given up unfinished. Money is never undone by guesswork, so the job
+stopped there: whatever moved stays where it went, nothing was given
+back, and the alert gives the
 reason (abandoned for one due to be given up) and what the job names. 1.
 Run `bin/nff jobs stuck` to see the job and the step. 2. Check the money
 the alert names and set it right by hand if it should not have moved. 3.
@@ -807,6 +808,41 @@ what the job needs, the rerun the alert names with --resume and the
 addresses or ids it needs. 3. If that cannot be done, run
 `bin/nff jobs drop <name> <key>`, which lists what its steps did and
 undoes none of it.
+
+**`job.checkout.refused-late`.** A checkout stopped a day after it
+began, its payment begun, so money may have moved: Square or PayPal may
+hold a payment for an order that was never recorded. Money is never
+undone by guesswork, so the job stopped there. The store credit and gift
+card money it held went back to the customer's account a day after the
+checkout began. If the order is recorded later, that money is spent
+again, and if the customer spent it meanwhile, a credit.unspent alert
+follows. The alert names the order, its total, the part paid from the
+account, and the payment when one is known. Look for the payment, then
+finish the checkout or drop it:
+
+1. Run `bin/nff jobs stuck`. It lists the checkout under checkout, by
+   its key.
+2. Look in Square, or in PayPal for Venmo, for a payment for the order
+   the alert names.
+3. If there is one, run `bin/nff jobs resume checkout <key>`. It records
+   the order and spends the account's money again.
+4. If there is none, run `bin/nff jobs drop checkout <key>`. Nothing was
+   charged, and the account's money is already back.
+
+**`job.checkout.unrecorded`.** Square or PayPal took the customer's
+payment for an order the site could not record. The customer has paid,
+and the account's store credit and gift card money stay held for the
+order. The site tries again every quarter hour. Record the order, or
+refund the payment:
+
+1. Run `bin/nff jobs stuck`: it lists the checkout by key.
+2. Find the payment this alert names in Square, or in PayPal for
+   Venmo, and check its amount against the order.
+3. If it matches, run `bin/nff jobs resume checkout <key>` to record
+   it now.
+4. If it does not match, refund it in Square or PayPal, then run
+   `bin/nff jobs drop checkout <key>`. The held money goes back with
+   the next jobs run, and the customer can order again.
 
 **`job.giftcard-send.no-secret`.** A gift card is due to be emailed, and
 the site has no secret to make its code from: neither

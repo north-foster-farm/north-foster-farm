@@ -62,7 +62,7 @@ export const onRecord = (held) => ride(held, "recall", null, async (run) => {
 // runs. -> a result, or { status: "none" }.
 export const resumeJob = async (stores, job, record, opts) => {
   const got = await claim(stores, job, wantOf(record),
-    options({ ...opts, runner: "cli", resume: true }))
+    options({ runner: "cli", ...opts, resume: true }))
     .catch((error) => failure("claim", error));
 
   if (!got.held) return got;

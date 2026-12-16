@@ -127,10 +127,19 @@ const abandoned = async (ctx, job, record) => {
 
 // Due to be abandoned, parked or not, unless an `ending` is already
 // written, which its own hook finishes, or it is parked `refused-late`,
-// which only a record past its money is, waiting for a person.
+// which only a record past its money is, or for one of the job's own
+// `parks`, each waiting for a person who has been told (2026-12-16,
+// round 2 of #1078: a job's own park was parked again `refused-late`).
+// A record a late retry passed (`latePassed`) is not due again either.
 const abandonDue = (ctx, job, record) => Boolean(job.abandon)
   && !record.ending && record.parked?.reason !== "refused-late"
+  && !job.parks.includes(record.parked?.reason) && !record.latePassed
   && ageOf(record.createdAt, ctx) > job.abandon.after;
+
+// A job's `recallAfter` holds the sweep off a record until its last
+// write is that old, so a caller still at work is never raced.
+const recallDue = (ctx, job, record) => Boolean(job.recall)
+  && ageOf(record.updatedAt, ctx) >= job.recallAfter;
 
 const due = (ctx, seen, job) => {
   const record = seen.found.value;
@@ -138,8 +147,10 @@ const due = (ctx, seen, job) => {
   if (abandonDue(ctx, job, record)) return abandoned(ctx, job, record);
   if (record.parked) return null;
   if (record.ending) return recalled(ctx, job, record);
+  if (job.recall) return recallDue(ctx, job, record) ? recalled(ctx, job,
+    record) : null;
 
-  return job.recall ? recalled(ctx, job, record) : stuck(ctx, seen, job);
+  return stuck(ctx, seen, job);
 };
 
 const sweepRecord = async (ctx, path) => {

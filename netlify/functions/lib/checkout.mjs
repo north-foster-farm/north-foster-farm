@@ -22,7 +22,7 @@
 import { createHash } from "node:crypto";
 
 import { retry } from "./http.mjs";
-import { alert, mark } from "./health.mjs";
+import { alert, mark, readMark } from "./health.mjs";
 import { now as clock } from "./clock.mjs";
 import { log } from "./log.mjs";
 import { sendMail } from "./mail.mjs";
@@ -30,7 +30,6 @@ import { welcome } from "./news.mjs";
 import {
   balancePayments, coveredBy, holdForCapture, settleBalances,
 } from "./balance-spend.mjs";
-import { lockAttempt, unlockAttempt } from "./attempts.mjs";
 import {
   cardLines, countOrderCards, issueOrderCards, sendOrderCards,
 } from "./giftcard-cart.mjs";
@@ -257,6 +256,14 @@ const ensureCards = async (stores, id, options) => {
   await countOrderCards(stores, saved, options);
 };
 
+// A caller's marks of where its payment stands (lib/checkout-job.mjs):
+// `sending(fenced)` just before a payment request leaves, which may
+// refuse it, and `answered(paid)` once the answer names the payment,
+// { id, amount }. A caller that gives none is not told.
+const sending = (options, fenced = true) => (options.sending
+  ? options.sending(fenced) : undefined);
+const answered = (options, paid) => options.answered?.(paid);
+
 // The customer joined farm news by ticking the box on this order: the
 // opt-in was written at the moment the order was paid.
 const joinedBy = (customer, order) => !!customer
@@ -279,13 +286,18 @@ export const payWithSquare = async (stores, order, {
   const until = deadline || 0;
 
   // A later attempt has fresh keys, so Square would not know that an
-  // earlier one took the money. It is asked first.
+  // earlier one took the money. It is asked first, and a payment it
+  // finds is money moved, as one this attempt took would be.
   if (attempt > 1) {
     const found = await retry(() => square.findPaid(order, {
       env, fetchImpl, deadline, now: options.now,
     }), { sleep, until });
 
-    if (found) return recordFound(stores, order, found, method, options);
+    if (found) {
+      answered(options, { id: found.squarePaymentId, amount: found.amount });
+
+      return recordFound(stores, order, found, method, options);
+    }
   }
 
   const created = await retry(
@@ -312,13 +324,19 @@ export const payWithSquare = async (stores, order, {
   }
 
   try {
-    paid = await retry(() => square.createPayment({
-      order,
-      squareOrderId: created.squareOrderId,
-      customerId: created.customerId,
-      key: k,
-      source: { sourceId, verificationToken },
-    }, { env, fetchImpl, deadline }), { sleep, until });
+    paid = await retry(async () => {
+      await sending(options);
+
+      return square.createPayment({
+        order,
+        squareOrderId: created.squareOrderId,
+        customerId: created.customerId,
+        key: k,
+        source: { sourceId, verificationToken },
+      }, { env, fetchImpl, deadline });
+    }, { sleep, until });
+    answered(options, { id: paid.squarePaymentId,
+      amount: order.totals.total });
   } catch (error) {
     // A declined card leaves an open order behind in Square; close it
     // so the dashboard does not show an order nobody paid for.
@@ -359,7 +377,7 @@ export const payWithSquare = async (stores, order, {
 // between tries; or money that came through Venmo) is left for the
 // farm, and still not charged again. -> the paid record.
 // throws CheckoutError { code: "payment.unreconciled" }.
-const recordFound = async (stores, order, found, method, options) => {
+export const recordFound = async (stores, order, found, method, options) => {
   const env = options.env || process.env;
   const now = options.now || clock();
   const mail = options.mail || sendMail;
@@ -370,18 +388,29 @@ const recordFound = async (stores, order, found, method, options) => {
   };
 
   if (found.external || found.amount !== order.totals.total) {
+    // One alert per cause, the kind and the payment it names, however
+    // many runs meet it (criterion 43): a jobs run passing the park
+    // finds the same payment again.
+    const told = `told/payment.unreconciled/${
+      found.squarePaymentId || order.id}`;
+
     log.error({ event: "payment.unreconciled", ...detail });
-    await alert(stores, "payment.unreconciled", {
-      ...detail,
-      why: found.external
-        ? "Square holds a payment for this order that came through Venmo"
-        : "Square holds a payment for this order id for another amount " +
-          "than the order now totals",
-    }, { env, mail, now });
+    if (!await readMark(stores, told)) {
+      await alert(stores, "payment.unreconciled", {
+        ...detail,
+        why: found.external
+          ? "Square holds a payment for this order that came through Venmo"
+          : "Square holds a payment for this order id for another amount " +
+            "than the order now totals",
+      }, { env, mail, now });
+      await mark(stores, told, {}, now);
+    }
 
     throw new CheckoutError("We found a payment for this order already, " +
       "and we will work it out with you by email. Please do not pay " +
-      "again.", { code: "payment.unreconciled" });
+      "again.", { code: "payment.unreconciled", found: {
+      id: found.squarePaymentId, amount: found.amount,
+    } });
   }
 
   log.warn({ event: "payment.reconciled", ...detail });
@@ -532,18 +561,21 @@ export const finishVenmo = async (stores, validated, {
   // nothing captured (#1029, step 2). A capture PayPal already made
   // is recorded whatever the ledger holds.
   const refused = captured ? null
-    : await holdForCapture(stores, order, { key, paypalOrderId, now });
+    : await holdForCapture(stores, order, {
+      key, paypalOrderId, now, tag: options.tag,
+    });
 
   if (refused) throw new CheckoutError(refused, { code: "balance.changed" });
 
   const k = attemptKey(key, checkout.attempt || attempt);
   const { deadline } = options;
-  const captureUnder = (captureKey) => retry(
-    () => paypal.captureOrder(paypalOrderId, captureKey, {
+  const captureUnder = (captureKey) => retry(async () => {
+    await sending(options);
+
+    return paypal.captureOrder(paypalOrderId, captureKey, {
       env, fetchImpl, now, deadline,
-    }),
-    { sleep, until: deadline || 0 }
-  );
+    });
+  }, { sleep, until: deadline || 0 });
   // After the first capture's INSTRUMENT_DECLINED the checkout is
   // marked, so every later capture, the page's after its restart or
   // the jobs' when the tab closed first, goes under the restart's id.
@@ -578,6 +610,8 @@ export const finishVenmo = async (stores, validated, {
     capture = await captureUnder(`${k}-restart`);
   }
 
+  answered(options, { id: capture.paypalCaptureId,
+    amount: capture.amount });
   if (capture.amount !== null && capture.amount !== order.totals.total) {
     // Money moved, and not the right amount. Keep the order (the
     // farm sorts it out) but say so loudly.
@@ -721,6 +755,10 @@ export const payWithCredit = async (stores, order, {
     throw error;
   }
 
+  // No money moves, so nothing is fenced: the record's write is where
+  // the order is paid.
+  await sending(options, false);
+
   return completeOrder(stores, order, {
     square: squareRecord(created),
     payment: coveredBy(order) || { via: "family", method: "family" },
@@ -743,24 +781,16 @@ const balanceChanged = (error) => {
   throw error;
 };
 
-// A new order's Venmo checkout finished by the jobs, as one attempt of
-// its submission (lib/attempts.mjs): while the page has one under
-// way, the next run tries again. -> the record, or null.
+// A new order's Venmo checkout finished by the jobs through its
+// submission's checkout job (lib/checkout-job.mjs), runner `jobs`:
+// while the page has a run under way, the next run tries again.
+// Imported when called, since that file builds on this one.
+// -> the record, or null.
 const rescueVenmo = async (stores, checkout, { captured, now }, options) => {
-  const lock = await lockAttempt(stores, checkout.key, now);
+  const { rescueByJob } = await import("./checkout-job.mjs");
 
-  if (!lock) return null;
-
-  try {
-    return await finishVenmo(stores, checkout.order, {
-      key: checkout.key, attempt: checkout.attempt,
-      paypalOrderId: checkout.paypalOrderId, captured,
-    }, options).catch(balanceChanged);
-  } finally {
-    await unlockAttempt(stores, checkout.key, lock, {
-      id: checkout.order.id, from: checkout.order.creditFrom || lock.from,
-    });
-  }
+  return rescueByJob(stores, checkout, { captured, now }, options)
+    .catch(balanceChanged);
 };
 
 export const rescueCheckout = async (stores, checkout, {
@@ -851,10 +881,15 @@ export const rescueCheckout = async (stores, checkout, {
   if (!saved) return null;
 
   log.warn({ event: "venmo.rescued", id: saved.id, status: current.status });
+  await alertLapsed(stores, saved, { env, mail: options.mail, now });
 
-  // The customer approved while the page was open, but the farm may
-  // have dropped the pickup time since (W11d). The money is in, so the
-  // order stands; the farm hears, to give the time up or keep it.
+  return saved;
+};
+
+// A paid order the jobs recorded after the customer left: the farm may
+// have dropped the pickup time since (W11d). The money is in, so the
+// order stands; the farm hears, to give the time up or keep it.
+export const alertLapsed = async (stores, saved, { env, mail, now }) => {
   const f = saved.fulfilment || {};
   const lapsed = f.method === "onfarm" && !pickupSchedule(env).some((w) =>
     w.date === f.date && w.id === (f.onfarm || {}).window);
@@ -862,10 +897,8 @@ export const rescueCheckout = async (stores, checkout, {
   if (lapsed) {
     await alert(stores, "pickup.lapsed", {
       id: saved.id, date: f.date, window: (f.onfarm || {}).window,
-    }, { env, mail: options.mail || sendMail, now });
+    }, { env, mail: mail || sendMail, now });
   }
-
-  return saved;
 };
 
 // For the jobs: a Venmo order whose Square copy failed gets another
@@ -912,9 +945,12 @@ export class OrderCollisionError extends Error {
 }
 
 export class CheckoutError extends Error {
-  constructor(message, { code = "checkout" } = {}) {
+  constructor(message, { code = "checkout", found = null } = {}) {
     super(message);
     this.name = "CheckoutError";
     this.code = code;
+    // The payment Square or PayPal holds, { id, amount }, when one
+    // moved money that cannot be recorded.
+    this.found = found;
   }
 }

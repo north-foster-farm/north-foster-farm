@@ -162,6 +162,46 @@ export const GUIDE = {
         "order with bin/nff orders refund, which voids the cards.",
     ],
   },
+  "job.checkout.refused-late": {
+    means: "A checkout stopped a day after it began, its payment begun, " +
+      "so money may have moved: Square or PayPal may hold a payment for " +
+      "an order that was never recorded. Money is never undone by " +
+      "guesswork, so the job stopped there. The store credit and gift " +
+      "card money it held went back to the customer's account a day " +
+      "after the checkout began. If the order is recorded later, that " +
+      "money is spent again, and if the customer spent it meanwhile, a " +
+      "credit.unspent alert follows. The alert names the order, its " +
+      "total, the part paid from the account, and the payment when one " +
+      "is known.",
+    action: "Look for the payment, then finish the checkout or drop it.",
+    steps: [
+      "Run bin/nff jobs stuck. It lists the checkout under checkout, by " +
+        "its key.",
+      "Look in Square, or in PayPal for Venmo, for a payment for the " +
+        "order the alert names.",
+      "If there is one, run bin/nff jobs resume checkout <key>. It " +
+        "records the order and spends the account's money again.",
+      "If there is none, run bin/nff jobs drop checkout <key>. Nothing " +
+        "was charged, and the account's money is already back.",
+    ],
+  },
+  "job.checkout.unrecorded": {
+    means: "Square or PayPal took the customer's payment for an order " +
+      "the site could not record. The customer has paid, and the " +
+      "account's store credit and gift card money stay held for the " +
+      "order. The site tries again every quarter hour.",
+    action: "Record the order, or refund the payment.",
+    steps: [
+      "Run bin/nff jobs stuck: it lists the checkout by key.",
+      "Find the payment this alert names in Square, or in PayPal for " +
+        "Venmo, and check its amount against the order.",
+      "If it matches, run bin/nff jobs resume checkout <key> to record " +
+        "it now.",
+      "If it does not match, refund it in Square or PayPal, then run " +
+        "bin/nff jobs drop checkout <key>. The held money goes back with " +
+        "the next jobs run, and the customer can order again.",
+    ],
+  },
   "job.giftcard-send.no-secret": {
     means: "A gift card is due to be emailed, and the site has no secret to " +
       "make its code from: neither GIFT_CARD_CODE_SECRET nor " +

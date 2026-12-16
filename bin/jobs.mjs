@@ -165,13 +165,19 @@ const drop = async ({ stores, rest, out, clock, by, jobs, confirm }) => {
     throw new Error(`The ${name} job ${key} is running until ${
       record.claim.until}. Try again after that.`);
   }
-  show(record, jobs.find((j) => j.name === name), out);
+  const job = jobs.find((j) => j.name === name);
+  // A job may name what a drop leaves, in place of today's words.
+  const words = job?.dropWords?.(record) || null;
+
+  show(record, job, out);
+  if (words) out(words.before);
   if (!await confirm({ group: "jobs", action: "drop", rest })) {
     return out("Nothing changed.");
   }
   await dropJob(stores, name, key, { by, clock });
 
-  return out(`Dropped the ${name} job ${key}. Nothing it did was undone.`);
+  return out(words ? words.after
+    : `Dropped the ${name} job ${key}. Nothing it did was undone.`);
 };
 
 const ACTIONS = { stuck, resume, drop };
@@ -187,5 +193,9 @@ export const jobsCommand = async (action, rest, {
 
   if (!act) throw new Error(`Usage: ${USAGE}`);
 
-  return act({ stores, rest, out, clock, now, by, env, mail, jobs, confirm });
+  // The business clock as a reading or as the time itself.
+  const read = now instanceof Date ? () => now : now;
+
+  return act({ stores, rest, out, clock, now: read, by, env, mail, jobs,
+    confirm });
 };

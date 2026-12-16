@@ -42,10 +42,11 @@ const BY_REASON = {
       `step, ${AGAIN}. 4. If the job should not finish, ${DROP}`,
   },
   "refused-late": {
-    means: "A job stopped after its money had moved: it found it should " +
-      "not go on, or it was due to be given up unfinished. Money is " +
-      "never undone by guesswork, so the job stopped there: what moved " +
-      "stays where it went, nothing was given back, and the alert gives " +
+    means: "A job stopped after its money step began, so its money may " +
+      "have moved: it found it should not go on, or it was due to be " +
+      "given up unfinished. Money is never undone by guesswork, so the " +
+      "job stopped there: whatever moved stays where it went, nothing " +
+      "was given back, and the alert gives " +
       "the reason (abandoned for one due to be given up) and what the " +
       "job names.",
     action: `${STUCK} 2. Check the money the alert names and set it right ` +

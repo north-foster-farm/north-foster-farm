@@ -55,8 +55,25 @@ const ADDRESS = new RegExp(`(${LOCAL})${MARK}(${LABEL}(?:\\.${LABEL})*)`,
   "gu");
 const MARKED = new RegExp(MARK, "u");
 
+// What maskEmail leaves of a part longer than six characters is its
+// first three, a star for each one between and its last three, and of
+// a shorter part stars alone. The address pattern stops at a star, so
+// in an address masked already it finds only the local part's last
+// three and the domain's first three, each run into that part's
+// stars, with the part's other three beyond them.
+const BEFORE = /[^*\s]{3}\*+$/u;
+const AFTER = /^\*+[^*\s]{3}/u;
+const leftByMask = (found, local, domain, at, text) => local.length === 3
+  && domain.length === 3 && BEFORE.test(text.slice(0, at))
+  && AFTER.test(text.slice(at + found.length));
+
 // Each part masked as maskEmail masks it, whichever mark joined them.
-const maskAddress = (found, local, domain) => maskEmail(`${local}@${domain}`);
+// Only what maskEmail itself leaves stays as it is, so an address is
+// masked once however often its text passes through here, and a whole
+// address between stars is masked like any other.
+const maskAddress = (found, local, domain, at, text) => (
+  leftByMask(found, local, domain, at, text)
+    ? found : maskEmail(`${local}@${domain}`));
 
 // A gift card code (lib/giftcard-records.mjs): 16 characters of the
 // passes' alphabet in any case, between characters that are not
@@ -90,6 +107,18 @@ export const maskText = (text) => piecesOf(String(text)
 export const unmasked = (text) => MARKED.test(String(text))
   || SHOWN_ONE.test(String(text))
   || piecesOf(text).some((piece, i) => i % 2 === 0 && ALONE_ONE.test(piece));
+
+// Whether `text` shows an address with a part unmasked, or a code: what
+// an alert may not carry from a job's `facts` (property 34). Only what
+// maskEmail itself leaves counts as masked, as maskText reads it.
+export const exposed = (text) => {
+  const s = String(text);
+  const shown = [...s.matchAll(ADDRESS)].some((found) => !leftByMask(
+    found[0], found[1], found[2], found.index, s));
+
+  return shown || SHOWN_ONE.test(s)
+    || piecesOf(s).some((piece, i) => i % 2 === 0 && ALONE_ONE.test(piece));
+};
 
 // Every string a value holds, its keys and numbers included.
 const stringsOf = (value) => (value !== null && typeof value === "object"

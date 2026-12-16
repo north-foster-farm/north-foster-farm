@@ -83,14 +83,25 @@ const escape = (s) => String(s)
   .replace(/>/g, "&gt;")
   .replace(/"/g, "&quot;");
 
+// A value set into the words (a customer's own, an address, an
+// alert's detail, masked or not): its stars are its own, never James's
+// marks, so each stands in as STAR through the markup pass and comes
+// back as typed after it (round 3 of #1078). STAR is no private-use
+// character, which lib/typed-text.mjs draws its mark from.
+const STAR = "\u0000";
+const ownStars = (value) => String(value).replaceAll("*", STAR);
+const unstar = (s) => s.replaceAll(STAR, "*");
+
 // The two marks James writes with: **bold** and _**bold italic**_.
-// The HTML turns them into tags; the plain text drops them (#490).
-const inline = (s) => escape(s)
+// The HTML turns them into tags; the plain text drops them (#490). A
+// bold span is bold whatever its typed text holds, stars included.
+const BOLD = /\*\*(.+?)\*\*/g;
+const inline = (s) => unstar(escape(s)
   .replace(/_\*\*(.+?)\*\*_/g, "<em><strong>$1</strong></em>")
-  .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-const plain = (s) => s
+  .replace(BOLD, "<strong>$1</strong>"));
+const plain = (s) => unstar(s
   .replace(/_\*\*(.+?)\*\*_/g, "$1")
-  .replace(/\*\*(.+?)\*\*/g, "$1");
+  .replace(BOLD, "$1"));
 
 // Accepts a customer record or a bare name. A record with firstName or
 // lastName greets by firstName alone, so an empty first name gives
@@ -1558,7 +1569,7 @@ export const addressReview = (customer, { links } = {}) => {
       }
       : p(`${who} (${customer.email}) saved an address outside the ` +
         "published delivery area."),
-    p(`Location: **${streetAddress(a)}**`),
+    p(`Location: **${ownStars(streetAddress(a))}**`),
     button("View location in Maps", mapsUrl(a)),
     p("Approve it:"),
     command(`bin/nff address approve ${customer.email}`),
@@ -2147,7 +2158,8 @@ export const farmAlert = (kind, detail = {}, {
   const guide = guideFor(kind);
   const rows = Object.entries(detail)
     .filter(([, v]) => v !== null && v !== undefined && v !== "")
-    .map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)]);
+    .map(([k, v]) => [k, ownStars(typeof v === "string" ? v
+      : JSON.stringify(v))]);
   const blocks = [
     p(`**${kind}** at ${when(at ? at.toISOString() : null)}.${
       held ? ` Further alerts ${held === true ? "of this kind" : held} are ` +

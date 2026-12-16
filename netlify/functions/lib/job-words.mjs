@@ -55,6 +55,25 @@ export class Stop extends Error {
 // The job should not run: `release` runs and the record ends.
 export class Refuse extends Stop {}
 
+// A run's claim gone to another run, met by `ctx.renew()` (property
+// 33): the run stops there and steps back, as at any write.
+export class ClaimLost extends Error {
+  constructor() {
+    super("Another run holds the job's record now.");
+    this.name = "ClaimLost";
+  }
+}
+
+// The run steps back for its caller, changing nothing but letting its
+// claim go (property 35): the record stays as it was, for the caller's
+// next run.
+export class Yield extends Error {
+  constructor() {
+    super("The run steps back for its caller's fresh run.");
+    this.name = "Yield";
+  }
+}
+
 // The job stops by design with what it has done: before any money step
 // as a refusal does, after one with nothing undone.
 export class End extends Stop {}
@@ -77,10 +96,12 @@ const timer = (value, what) => {
 
 // A run's options with their defaults. `clock` is real time, for the
 // record and its claim, `now` the business clock for the job's own
-// decisions (The claim, "Clocks"). `runner` sets the lease.
+// decisions (The claim, "Clocks"). `runner` sets the lease. `drivers`
+// are the outside services a job's steps reach (checkout's Square,
+// PayPal and fetch), held in memory and never written.
 export const options = ({
   clock = () => new Date(), now = businessNow, by = "site", env, mail,
-  runner = "request", resume = false,
+  runner = "request", resume = false, drivers = {},
 } = {}) => {
   if (!Object.hasOwn(LEASE, runner)) {
     throw new TypeError(`No runner ${runner}.`);
@@ -88,14 +109,15 @@ export const options = ({
 
   return {
     clock: timer(clock, "clock"), now: timer(now, "now"), by, env, mail,
-    runner, resume,
+    runner, resume, drivers: Object.freeze({ ...drivers }),
   };
 };
 
 // The options a step passes whole to a job it runs (`ctx.opts`): the
 // runner and both clocks, never a park's pass.
-export const passedOn = ({ clock, now, by, env, mail, runner }) =>
-  Object.freeze({ clock, now, by, env, mail, runner });
+export const passedOn = ({
+  clock, now, by, env, mail, runner, drivers,
+}) => Object.freeze({ clock, now, by, env, mail, runner, drivers });
 
 const flatSafe = (subject) => {
   if (subject === null || typeof subject !== "object"

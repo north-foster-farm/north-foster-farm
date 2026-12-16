@@ -1,7 +1,9 @@
 // The implementer's own tests for the third round of gift cards, step
-// 2 (#1029): the attempt lock's parts that criteria 21 and 22 do not
-// reach, the copy deck's words for a balance that changed under a card
+// 2 (#1029): the copy deck's words for a balance that changed under a card
 // order, and a grant's email key across a move to a new address.
+// (2026-12-16: the attempt lock's tests went with lib/attempts.mjs, in
+// phase 5 of #1044; criteria 8, 11 and 28 of the checkout job take
+// their place, in test/job-checkout.test.mjs and its second file.)
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -9,9 +11,6 @@ import { describe, it } from "node:test";
 import terms from "../data/delivery.json" with { type: "json" };
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
 import { handle as placeOrder } from "../netlify/functions/orders.mjs";
-import {
-  ATTEMPT_STALE_MS, IN_FLIGHT, lockAttempt, sweepAttempts, unlockAttempt,
-} from "../netlify/functions/lib/attempts.mjs";
 import { createSession } from "../netlify/functions/lib/auth.mjs";
 import { tellGrants } from "../netlify/functions/lib/credit-notice.mjs";
 import {
@@ -26,7 +25,6 @@ const now = instant("2026-11-02", 9, 0, TZ);
 const EMAIL = "pat@example.com";
 const KEY = "4f7c1e3a-9c9b-4b3a-8e9d-1a2b3c4d5e6f";
 const FROM = { group: "vff", round: "2026-10-25", kind: "share" };
-const later = (ms) => new Date(now.getTime() + ms);
 
 // A $55 order of the group's round, as the page sends it.
 const body = (claimedTotal, use) => ({
@@ -117,90 +115,6 @@ describe("a balance that changed under a card order", () => {
         "Check the new total, then place your order again.");
     });
   }
-});
-
-describe("the attempt lock", () => {
-  it("refuses a second attempt while the first is under way", async () => {
-    const stores = testStores();
-    const first = await lockAttempt(stores, KEY, now);
-
-    assert.ok(first);
-    assert.equal(await lockAttempt(stores, KEY, now), null);
-    assert.equal(await lockAttempt(stores, KEY, later(1_000)), null);
-  });
-
-  it("is taken over once the first is past going stale", async () => {
-    const stores = testStores();
-
-    await lockAttempt(stores, KEY, now);
-    assert.ok(await lockAttempt(stores, KEY, later(ATTEMPT_STALE_MS)));
-  });
-
-  it("answers an order still held when its budget runs short: try again",
-    async () => {
-      const { stores, cookie } = await member();
-
-      await lockAttempt(stores, KEY, now);
-
-      // No budget to spare for waiting: answered at once.
-      const { status, data } = await send(stores, body(5_500, {}), cookie, {
-        deadline: Date.now() + 5_000,
-      });
-
-      assert.equal(status, 503);
-      assert.equal(data.retryable, true);
-      assert.equal(data.message, IN_FLIGHT);
-    });
-
-  it("waits for the attempt under way, then places the order", async () => {
-    const { stores, cookie } = await member();
-    const held = await lockAttempt(stores, KEY, now);
-
-    setTimeout(() => {
-      unlockAttempt(stores, KEY, held, { id: "ORDER", from: null });
-    }, 250);
-
-    const { status, data } = await send(stores, body(5_500, {}), cookie);
-
-    assert.equal(status, 200, JSON.stringify(data));
-  });
-
-  it("goes when nothing is held, and keeps whose ledger holds", async () => {
-    const { stores } = await member();
-    const gone = await lockAttempt(stores, KEY, now);
-
-    await unlockAttempt(stores, KEY, gone, { id: "ORDER", from: EMAIL });
-    assert.equal(await stores.orders.get(`attempt/${KEY}`), null);
-
-    await spendCredit(stores, EMAIL, { orderId: "ORDER", amount: 500, now });
-
-    const kept = await lockAttempt(stores, KEY, now);
-
-    await unlockAttempt(stores, KEY, kept, { id: "ORDER", from: EMAIL });
-
-    const record = await stores.orders.get(`attempt/${KEY}`);
-
-    assert.equal(record.busy, false);
-    assert.equal(record.from, EMAIL);
-    // The next attempt is told whose ledger it was.
-    assert.equal((await lockAttempt(stores, KEY, now)).from, EMAIL);
-  });
-
-  it("is swept a day on, and not before", async () => {
-    const stores = testStores();
-    const lock = await lockAttempt(stores, KEY, now);
-    const DAY = 86_400_000;
-
-    await stores.orders.set(`attempt/${KEY}`, {
-      ...lock, busy: false, from: EMAIL,
-    });
-    assert.deepEqual(await sweepAttempts(stores, {
-      now: later(DAY - 1), olderThan: DAY,
-    }), []);
-    assert.deepEqual(await sweepAttempts(stores, {
-      now: later(DAY + 1), olderThan: DAY,
-    }), [`attempt/${KEY}`]);
-  });
 });
 
 describe("a grant's email key", () => {

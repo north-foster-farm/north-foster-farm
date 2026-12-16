@@ -54,6 +54,19 @@ const checkClaimOnly = ({ name, rerun, recall, release, abandon }) => {
   }
 };
 
+// A late retry resends its money step's own keys, so only a job with
+// a money step may declare one (A retry past `refused-late`).
+const checkLate = ({ name, steps, lateRetry }) => {
+  if (!lateRetry) return;
+
+  const listed = typeof steps === "function" ? steps({}) : steps;
+
+  if (!listed.some((step) => step.money)) {
+    throw new TypeError(`The ${name} job has no money step, so it may ` +
+      "not declare lateRetry.");
+  }
+};
+
 const checkEnds = ({ name, rerun, abandon }) => {
   if (!rerun && !abandon) {
     throw new TypeError(`The ${name} job names its rerun or its abandon.`);
@@ -76,6 +89,7 @@ const check = (definition) => {
   checkParks(name, parks);
   if (Array.isArray(steps) && !steps.length) checkClaimOnly(definition);
   checkEnds(definition);
+  checkLate(definition);
 };
 
 // The default `matches`: a new input carries on the record when its
@@ -88,10 +102,11 @@ export const defineJob = ({
   name, key, subject = () => ({}), terms = () => ({}), matches = null,
   adopt = null, start = async () => ({}), steps, recall = null,
   release = null, rerun = null, abandon = null, parks = [], tries = 5,
-  stuckAfter = HOUR,
+  stuckAfter = HOUR, lateRetry = false, recallAfter = 0, facts = null,
+  dropWords = null,
 }) => {
   check({ name, key, terms, steps, recall, release, rerun, abandon,
-    parks });
+    parks, lateRetry });
   recordSafe({ rerun });
 
   return register(Object.freeze({
@@ -99,6 +114,7 @@ export const defineJob = ({
     adopt,
     start, steps, recall, release, rerun, abandon,
     parks: Object.freeze([...parks]), tries, stuckAfter,
+    lateRetry: lateRetry === true, recallAfter, facts, dropWords,
   }));
 };
 
@@ -106,5 +122,5 @@ export { live, readJob, standsAt } from "./job-record.mjs";
 export { recallFor, resumeJob } from "./job-recall.mjs";
 export { claimJob, endJob, runJob, saveJob } from "./job-run.mjs";
 export { dropJob, resumeStalled } from "./job-sweep.mjs";
-export { End, Park, Refuse } from "./job-words.mjs";
+export { ClaimLost, End, Park, Refuse, Yield } from "./job-words.mjs";
 export { recordSafe } from "./mask.mjs";

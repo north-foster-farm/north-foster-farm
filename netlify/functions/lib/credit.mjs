@@ -600,32 +600,80 @@ export const heldBy = (ledger, orderId, kind = CREDIT) => ledger.entries
     .filter((x) => x.orderId === orderId)
     .reduce((t, x) => t + x.amount, 0), 0);
 
+// The order's lines on the grants of one kind.
+const linesFor = (ledger, orderId, mine) => ledger.entries.filter(mine)
+  .flatMap((e) => (e.spent || []).filter((x) => x.orderId === orderId));
+
+// Whether every line the order has of one kind carries `tag`, the
+// `createdAt` of the checkout's record that holds it (docs/
+// resumable-jobs.md, "A job"): a hold made before the base has none.
+export const taggedAs = (ledger, orderId, kind, tag) => {
+  const lines = linesFor(ledger, orderId, ofKind(kind));
+
+  return lines.length > 0 && lines.every((x) => x.tag === tag);
+};
+
+// A line without its tag.
+const untagged = (line) => Object.fromEntries(Object.entries(line)
+  .filter(([name]) => name !== "tag"));
+
+// The entry with the order's lines untagged.
+const untagEntry = (entry, orderId) => ({ ...entry,
+  spent: (entry.spent || []).map((x) => (x.orderId === orderId
+    ? untagged(x) : x)) });
+
+// The order's lines with their tags dropped once it is recorded: a
+// recorded order's holds never go back, so the tag has done its work
+// and the ledger keeps the shape it had before the base. Writes
+// nothing when no line carries one. -> the ledger.
+export const untagCredit = (stores, email, orderId) => swapLedger(stores,
+  email, (ledger) => (linesFor(ledger, orderId, () => true)
+    .some((x) => "tag" in x)
+    ? { ...ledger, entries: ledger.entries
+      .map((e) => untagEntry(e, orderId)) }
+    : null));
+
+// Every line of the order, of the grants `mine` picks, under `tag`.
+const retag = (entries, orderId, mine, tag) => entries.map((e) => (mine(e)
+  ? { ...e, spent: e.spent.map((x) => (x.orderId === orderId
+    ? { ...x, tag } : x)) } : e));
+
 // Brings what an order holds of the ledger to exactly `amount`: more
 // is spent from the oldest grants (`grantedAt`) first, less is put
 // back on the grants the order spent (security re-re-review, 6427102482: a
 // retry under the same order id may hold some already, or too much).
 // A hold already at `amount` leaves the ledger. Throws when the
 // balance is short of what more is needed. Only `kind`'s grants are
-// spent or given back. -> the ledger.
+// spent or given back. With `tag`, every line of the order's hold,
+// old and new, carries it, so a hold made before is levelled and
+// tagged. -> the ledger.
 export const spendCredit = async (stores, email, {
-  orderId, amount, now = new Date(), kind = CREDIT,
+  orderId, amount, now = new Date(), kind = CREDIT, tag,
 }) => {
   const mine = ofKind(kind);
 
   return swapLedger(stores, email, (ledger) => spendFrom(ledger, {
-    email, orderId, amount, now, kind, mine,
+    email, orderId, amount, now, kind, mine, tag,
   }));
 };
 
 // The change spendCredit makes, from what is stored. -> the next
 // ledger.
-const spendFrom = (ledger, { email, orderId, amount, now, kind, mine }) => {
+const spendFrom = (ledger, {
+  email, orderId, amount, now, kind, mine, tag,
+}) => {
   const held = heldBy(ledger, orderId, kind);
+  const tagged = !tag || !linesFor(ledger, orderId, mine).length
+    || taggedAs(ledger, orderId, kind, tag);
 
-  if (held === amount) return null;
+  if (held === amount && tagged) return null;
 
   const at = now.toISOString();
-  const entries = ledger.entries.map((e) => ({ ...e, spent: [...e.spent] }));
+  const marks = tag ? { tag } : {};
+  const copied = ledger.entries.map((e) => ({ ...e, spent: [...e.spent] }));
+  const entries = tag ? retag(copied, orderId, mine, tag) : copied;
+
+  if (held === amount) return { ...ledger, entries };
 
   if (held > amount) {
     // Too much held: give the difference back, newest grants first.
@@ -641,7 +689,7 @@ const spendFrom = (ledger, { email, orderId, amount, now, kind, mine }) => {
 
       const give = Math.min(ours, back);
 
-      e.spent.push({ orderId, amount: -give, at, trimmed: true });
+      e.spent.push({ orderId, amount: -give, at, trimmed: true, ...marks });
       back -= give;
     }
 
@@ -660,7 +708,7 @@ const spendFrom = (ledger, { email, orderId, amount, now, kind, mine }) => {
 
     const take = Math.min(leftOf(e), left);
 
-    e.spent.push({ orderId, amount: take, at });
+    e.spent.push({ orderId, amount: take, at, ...marks });
     left -= take;
   }
 
@@ -691,10 +739,11 @@ const linesOf = (ledger, orderId, refundId, kind) => ledger.entries
 // before, how much it put back then).
 // With `closing` it lands on a ledger closed for its account's
 // deletion too: a give-back for an order never recorded, which the
-// deletion waits for (unsettledHolds).
+// deletion waits for (unsettledHolds). With `tag`, only a hold whose
+// every line carries it goes back (taggedAs), and its lines keep it.
 export const restoreCredit = async (stores, email, {
   orderId, amount, refundId, now = new Date(), kind = CREDIT, whole = false,
-  closing = false,
+  closing = false, tag,
 }) => {
   const mine = ofKind(kind);
   let restored = 0;
@@ -705,6 +754,7 @@ export const restoreCredit = async (stores, email, {
 
     restored = -done.reduce((s, x) => s + x.amount, 0);
     if (done.length) return null;
+    if (tag && !taggedAs(stored, orderId, kind, tag)) return null;
     if (whole && heldBy(stored, orderId, kind) < amount) {
       throw new Error(`The ledger of ${emailOf(email)} holds less than ${
         amount} against ${orderId}. Nothing went back.`);
@@ -725,7 +775,7 @@ export const restoreCredit = async (stores, email, {
       restored += give;
       spent.push({
         orderId, amount: -give, at, refund: true,
-        ...(refundId ? { refundId } : {}),
+        ...(refundId ? { refundId } : {}), ...(tag ? { tag } : {}),
       });
 
       return { ...e, spent };
@@ -822,7 +872,7 @@ export const unsettledHolds = async (stores, ledger) => {
 // cleaned on the way is logged as `by` (#794).
 // -> [{ email, orderId, restored }]
 // One ledger's stranded holds back, each noted on `out`.
-const sweepLedger = async (stores, ledger, now, out) => {
+const sweepLedger = async (stores, ledger, now, out, { keep, release }) => {
   const since = new Map();
 
   for (const e of ledger.entries) {
@@ -836,8 +886,9 @@ const sweepLedger = async (stores, ledger, now, out) => {
     const kinds = [CREDIT, GIFT_CARD].filter((kind) =>
       heldBy(ledger, orderId, kind) > 0);
 
-    if (!kinds.length) continue;
-    if (now.getTime() - Date.parse(at) < STRANDED_MS) continue;
+    if (!kinds.length || keep.has(orderId)) continue;
+    if (!release.has(orderId)
+      && now.getTime() - Date.parse(at) < STRANDED_MS) continue;
     if (await getOrder(stores, orderId)) continue;
 
     // No refund, so no refund id: the whole hold of each kind goes
@@ -854,8 +905,13 @@ const sweepLedger = async (stores, ledger, now, out) => {
   }
 };
 
+// `keep` names orders whose holds stay however old: a payment for each
+// is known and not yet recorded (lib/checkout-job.mjs heldForPayment).
+// `release` names orders whose holds go back now, however new: the
+// farm dropped the checkout that held them (lib/checkout-job.mjs
+// freedByDrop).
 export const sweepStrandedCredit = async (stores, {
-  now = new Date(), by = "site",
+  now = new Date(), by = "site", keep = new Set(), release = new Set(),
 } = {}) => {
   const out = [];
 
@@ -868,7 +924,7 @@ export const sweepStrandedCredit = async (stores, {
     if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo
       || ledger.closing) continue;
     try {
-      await sweepLedger(stores, ledger, now, out);
+      await sweepLedger(stores, ledger, now, out, { keep, release });
     } catch (error) {
       if (!(error instanceof LedgerMoving)) throw error;
     }

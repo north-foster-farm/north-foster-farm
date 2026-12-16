@@ -156,7 +156,8 @@ const readyToPay = async (page, email) => {
 const SETTLE_MS = 3_000;
 
 // A record with what differs between two orders by design taken out:
-// the order id, the email address, the fakes' hashed ids, the
+// the order id, the email address, the fakes' hashed ids (sixteen
+// characters, or twenty for a Square payment's, lib/fake.mjs), the
 // submission's keys, the outbox's message ids (the send time, then a
 // count) and the times.
 const comparable = (record, { id, email }) => JSON.parse(
@@ -164,7 +165,7 @@ const comparable = (record, { id, email }) => JSON.parse(
     .replaceAll(id, "<order id>")
     .replaceAll(email, "<email>")
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-\d+/g, "<outbox id>")
-    .replace(/-[0-9A-F]{16}\b/g, "-<fake id>")
+    .replace(/-[0-9A-F]{16,20}\b/g, "-<fake id>")
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
       "<key>")
     .replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})/g,

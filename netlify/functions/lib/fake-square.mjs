@@ -25,7 +25,7 @@
 // sandbox does (SANDBOX_NONCES), so a spec that posts one passes here
 // and on staging alike.
 
-import { fakeId, recorded } from "./fake.mjs";
+import { fakeId, fakePaymentId, recorded } from "./fake.mjs";
 import {
   DECLINE_MESSAGES, SquareError, buildChangeOrder, buildOrder, customerView,
   failure, paymentRecord, paymentView, refundRecord, replaceableReference,
@@ -226,7 +226,7 @@ export const createPayment = async ({
     });
   }
 
-  const id = fakeId("FAKE-PAYMENT", key);
+  const id = fakePaymentId(key);
   const known = memory.orders.get(squareOrderId);
 
   sent(key, "payment");

@@ -7,7 +7,7 @@
 import {
   contextOf, copyOf, letGo, markEnd, stamp, stepsOf, tell, write,
 } from "./job-record.mjs";
-import { End, Refuse, Stop } from "./job-words.mjs";
+import { ClaimLost, End, Refuse, Stop, Yield } from "./job-words.mjs";
 import { log } from "./log.mjs";
 import { maskText, recordSafe } from "./mask.mjs";
 
@@ -67,13 +67,21 @@ export const close = async (run, status, stop = null) => {
   return { status, ...RESULTS[status](run.held.record, run, stop) };
 };
 
+// A run that passed a park and parks there again tells no one: the
+// farm was told when the job first parked there (criterion 43 of
+// checkout).
 export const park = async (run, reason, detail = {}) => {
-  const parked = { at: stamp(run.held.opts), step: run.at, reason };
+  // The park's detail is kept with it, record-safe as the alert's, so
+  // the farm's commands can name what it holds (`jobs drop`).
+  const parked = { at: stamp(run.held.opts), step: run.at, reason,
+    ...(Object.keys(detail).length ? { detail } : {}) };
+  const again = run.held.passed === true
+    && run.held.prior?.parked?.reason === reason;
 
   if (!await save(run, { parked }, letGo)) return lost(run);
   log.warn({ event: "job.parked", ...fieldsOf(run.held), step: run.at,
-    reason });
-  await tell(run.held, reason, { step: run.at, ...detail });
+    reason, ...(again ? { again } : {}) });
+  if (!again) await tell(run.held, reason, { step: run.at, ...detail });
 
   return { status: "parked", reason, step: run.at };
 };
@@ -166,9 +174,15 @@ const detailOf = (held, error) => {
   }
 };
 
+// A run that yields lets its claim go and changes nothing else.
+const stepBack = async (run) => (await save(run, {}, letGo)
+  ? { status: "yielded", step: run.at } : lost(run));
+
 // How a thrown error ends the run: a Refuse, End or listed Park as
 // itself, anything else as a transient failure.
 export const stopped = (run, error) => {
+  if (error instanceof ClaimLost) return lost(run);
+  if (error instanceof Yield) return stepBack(run);
   if (!(error instanceof Stop)) return fail(run, error);
 
   const stop = { reason: error.reason, detail: detailOf(run.held, error) };

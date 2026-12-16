@@ -1,0 +1,111 @@
+{
+  "_source": "Captured 2026-12-16 from the checkout of cc2ed28e8 (before phase 5) through test/job-checkout-kit.mjs: each case's status and body, as sent. Never edited by hand.",
+  "card": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-TFWWBX\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"square\",\"method\":\"card\",\"brand\":\"VISA\",\"last4\":\"5858\",\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "wallet": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-H4PZNJ\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"square\",\"method\":\"applepay\",\"brand\":\"VISA\",\"last4\":\"5858\",\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "cashapp": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-3UEW8F\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"square\",\"method\":\"cashapp\",\"brand\":\"VISA\",\"last4\":\"5858\",\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "covered": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-AMYMVK\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"giftCard\":3000,\"total\":0},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"giftcard\",\"method\":\"giftcard\",\"brand\":null,\"last4\":null,\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "family": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-VD33W8\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":\"Family\",\"discountAmount\":3000,\"deliveryFee\":0,\"areaFee\":0,\"feeWaived\":true,\"perks\":[\"family\"],\"discountPerk\":\"family\",\"total\":0},\"fulfilment\":{\"method\":\"delivery\",\"date\":\"2026-10-08\",\"onfarm\":null,\"delivery\":{\"address1\":\"1 Main St\",\"address2\":\"\",\"town\":\"Foster\",\"state\":\"RI\",\"zip\":\"02825\",\"cooler\":\"Porch\",\"notes\":\"\",\"zipStatus\":\"approved\"},\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"brand\":null,\"last4\":null,\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "venmoCreate": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-JX8S7K\",\"paypalOrderId\":\"FAKE-PP-3000-0FD24C543DD29A0A\"}"
+  },
+  "venmoCapture": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-M5KGBQ\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"venmo\",\"method\":\"venmo\",\"brand\":null,\"last4\":null,\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "declined": {
+    "status": 402,
+    "text": "{\"declined\":true,\"code\":\"CARD_DECLINED\",\"message\":\"Your card was declined. Try another card.\"}"
+  },
+  "changedTotal": {
+    "status": 422,
+    "text": "{\"errors\":{\"total\":\"The total changed while you were on this page. Check it and pay again.\"},\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000}}"
+  },
+  "balanceChanged": {
+    "status": 422,
+    "text": "{\"errors\":{\"total\":\"Your credit changed since this page loaded. Check the new total, then place your order again.\"},\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"giftCard\":2000,\"total\":1000}}"
+  },
+  "closedDate": {
+    "status": 409,
+    "text": "{\"errors\":{\"fulfilment.date\":\"That date is no longer available.\"},\"dates\":[{\"date\":\"2026-10-07\",\"label\":\"Wednesday, October 7\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]},{\"date\":\"2026-10-08\",\"label\":\"Thursday, October 8\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]},{\"date\":\"2026-10-09\",\"label\":\"Friday, October 9\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]},{\"date\":\"2026-10-12\",\"label\":\"Monday, October 12\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]},{\"date\":\"2026-10-13\",\"label\":\"Tuesday, October 13\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]},{\"date\":\"2026-10-14\",\"label\":\"Wednesday, October 14\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]},{\"date\":\"2026-10-15\",\"label\":\"Thursday, October 15\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]},{\"date\":\"2026-10-16\",\"label\":\"Friday, October 16\",\"windows\":[{\"id\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\",\"label\":\"9:00 AM – 12:00 PM\"},{\"id\":\"13:00-17:00\",\"from\":\"13:00\",\"to\":\"17:00\",\"label\":\"1:00 – 5:00 PM\"}]}]}"
+  },
+  "inFlight": {
+    "status": 503,
+    "text": "{\"retryable\":true,\"message\":\"We're still taking your payment. Please wait a moment.\"}"
+  },
+  "alreadyPaid": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-A2UYCV\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"square\",\"method\":\"card\",\"brand\":\"VISA\",\"last4\":\"5858\",\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "unreachable": {
+    "status": 503,
+    "text": "{\"retryable\":true,\"orderId\":\"NFF-2610-N3XHMN\",\"message\":\"We couldn't reach our payment system. Please try again in a moment. A retry never charges you twice.\",\"detail\":{\"error\":\"Network error calling /v2/payments\",\"processor\":\"TypeError: fetch failed\"}}"
+  },
+  "notRetryable": {
+    "status": 502,
+    "text": "{\"retryable\":false,\"orderId\":\"NFF-2610-TD27AY\",\"message\":\"Something went wrong taking your payment.\",\"detail\":{\"error\":\"Square 400 on /v2/payments\",\"processor\":[{\"code\":\"ORDER_TOTAL_MISMATCH\",\"detail\":\"The payment total does not match the order total.\",\"category\":\"INVALID_REQUEST_ERROR\"}]}}"
+  },
+  "unknownPaypal": {
+    "status": 409,
+    "text": "{\"errors\":{\"payment\":\"That payment doesn't match this order. Start again.\"},\"code\":\"checkout.unknown\"}"
+  },
+  "choose": {
+    "status": 422,
+    "text": "{\"errors\":{\"payment\":\"Choose how to pay.\"}}"
+  },
+  "missingPaypal": {
+    "status": 422,
+    "text": "{\"errors\":{\"payment\":\"Missing the PayPal order.\"}}"
+  },
+  "venmoStage": {
+    "status": 422,
+    "text": "{\"errors\":{\"payment\":\"The Venmo payment didn't come through. Start it again.\"}}"
+  },
+  "noCard": {
+    "status": 422,
+    "text": "{\"errors\":{\"payment\":\"Enter your card details.\"}}"
+  },
+  "closing": {
+    "status": 422,
+    "text": "{\"errors\":{\"payment\":\"Your account is being deleted, so we couldn't take this order. Nothing was charged.\"}}"
+  },
+  "moving": {
+    "status": 422,
+    "text": "{\"errors\":{\"payment\":\"We're moving your credit to your new email address, so we couldn't use it just now. Try again in a minute.\"}}"
+  },
+  "short": {
+    "status": 422,
+    "text": "{\"errors\":{\"total\":\"Your credit changed since this page loaded. Check the new total, then place your order again.\"},\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"giftCard\":2000,\"total\":1000}}"
+  },
+  "found": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-UXGFH4\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"square\",\"method\":\"card\",\"brand\":\"VISA\",\"last4\":\"5858\",\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "foundOther": {
+    "status": 409,
+    "text": "{\"errors\":{\"payment\":\"We found a payment for this order already, and we will work it out with you by email. Please do not pay again.\"},\"code\":\"payment.unreconciled\"}"
+  },
+  "sameAgain": {
+    "status": 200,
+    "text": "{\"orderId\":\"NFF-2610-DBDW3A\",\"status\":\"paid\",\"totals\":{\"subtotal\":3000,\"discountTier\":null,\"discountGroup\":null,\"discountCode\":null,\"discountLabel\":null,\"discountAmount\":0,\"deliveryFee\":0,\"areaFee\":0,\"total\":3000},\"fulfilment\":{\"method\":\"onfarm\",\"date\":\"2026-10-07\",\"onfarm\":{\"window\":\"09:00-12:00\",\"from\":\"09:00\",\"to\":\"12:00\"},\"delivery\":null,\"state\":\"agreed\"},\"lines\":[{\"sku\":\"NFF-CHK-WHL-35-39\",\"label\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"name\":\"Whole Chicken, 3.5 – 3.9 lbs\",\"unitPrice\":30,\"qty\":1,\"lineTotal\":30,\"squareVariationId\":\"OPLMUNCU7WFHKHSQHLBT6V2E\"}],\"customer\":{\"firstName\":\"Pat\",\"name\":\"Pat Example\",\"email\":\"pat@example.com\"},\"payment\":{\"via\":\"square\",\"method\":\"card\",\"brand\":\"VISA\",\"last4\":\"5858\",\"wallet\":null,\"receiptUrl\":null}}"
+  },
+  "passRefused": {
+    "status": 422,
+    "text": "{\"errors\":{\"pass\":\"That code isn't valid.\"}}"
+  }
+}

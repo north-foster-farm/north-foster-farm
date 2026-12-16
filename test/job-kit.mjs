@@ -174,3 +174,42 @@ export const everyCut = async (job, setup, check, {
 
   return writes;
 };
+
+// `everyCut` for a run that is not one `runJob` call: a request
+// through its handler, a sweep. `act(world, stores)` runs it once on
+// the stores given; it is run unbroken on a fresh world, its writes to
+// every store of the world counted, then once per write and per kind
+// of fault on another fresh world, cut there. `check(world, { cut,
+// mode, first })` then settles the world (a retry, a sweep) and
+// asserts its end state; `first` is what `act` gave, or `{ crashed }`
+// with the error it threw, and `cut` is null for the unbroken run.
+// -> the writes counted.
+export const everyWriteCut = async (setup, act, check, {
+  modes = ["throw", "lose"],
+} = {}) => {
+  const clean = await setup();
+  let writes = 0;
+  const counted = faultyStores(clean.stores, () => {
+    writes += 1;
+
+    return null;
+  });
+  const whole = await act(clean, counted);
+
+  assert.ok(writes > 0, "the run writes");
+  await check(clean, { cut: null, mode: null, first: whole });
+
+  for (let cut = 1; cut <= writes; cut += 1) {
+    for (const mode of modes) {
+      const world = await setup();
+      const faulty = faultyStores(world.stores, (method, key, n) =>
+        (n === cut ? mode : null));
+      const first = await act(world, faulty)
+        .catch((error) => ({ crashed: error }));
+
+      await check(world, { cut, mode, first });
+    }
+  }
+
+  return writes;
+};

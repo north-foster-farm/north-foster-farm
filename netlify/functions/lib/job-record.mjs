@@ -11,7 +11,7 @@ import { log } from "./log.mjs";
 import {
   CLEARING_MS, LEASE, keyWord, passedOn, same, wordOf,
 } from "./job-words.mjs";
-import { maskText } from "./mask.mjs";
+import { exposed, maskText } from "./mask.mjs";
 
 // Reads of a record lost to another run's write before giving up.
 const CLAIM_TRIES = 3;
@@ -60,15 +60,27 @@ const frozen = (value) => {
 
 export const copyOf = (value) => frozen(structuredClone(value));
 
+// A step's `renew` (property 33) is its run's own. Anywhere else it
+// is a fault in the job.
+const NO_RENEW = async () => {
+  throw new TypeError("Only a step's run may renew its claim.");
+};
+
 // What a job's own functions are given (docs/resumable-jobs.md, "A
 // job"), frozen. The input is held in memory only.
-export const contextOf = (held, input, again = false) => Object.freeze({
-  stores: held.stores, input, state: copyOf(held.record.state),
-  record: copyOf(held.record), now: held.opts.now(), clock: held.opts.clock,
-  opts: passedOn(held.opts), by: held.opts.by, env: held.opts.env,
-  mail: held.opts.mail, runner: held.opts.runner, again,
-  resumed: held.resumed, passed: held.passed === true,
-});
+export const contextOf = (held, input, again = false, renew = NO_RENEW) =>
+  Object.freeze({
+    stores: held.stores, input, state: copyOf(held.record.state),
+    record: copyOf(held.record), now: held.opts.now(),
+    clock: held.opts.clock, opts: passedOn(held.opts), by: held.opts.by,
+    env: held.opts.env, mail: held.opts.mail, runner: held.opts.runner,
+    again, resumed: held.resumed, passed: held.passed === true,
+    passedFrom: held.passed === true ? held.prior?.parked?.reason ?? null
+      : null,
+    passedPark: held.passed === true ? copyOf(held.prior?.parked ?? null)
+      : null,
+    drivers: held.opts.drivers, renew,
+  });
 
 // A write whose answer may be lost reaches here as a throw: made when
 // the record now holds this run's own value, which its claim's `run`
@@ -166,17 +178,35 @@ const noteClaim = ({ job, opts }, record) => {
   }
 };
 
+// Whether this run is its job's own caller retrying past `refused-late`
+// (A retry past `refused-late`): a request whose terms are the
+// record's, so its money step resends the same idempotency keys.
+const lateRetry = ({ job, opts }, record, want) => job.lateRetry === true
+  && record.parked?.reason === "refused-late" && opts.runner === "request"
+  && want.input !== null && same(record.terms, want.ident.terms);
+
+// What the claiming write clears: a park passed by the farm, its tries
+// with it, or one passed by the caller's late retry, which also sets
+// `latePassed`. A job not parked keeps its tries.
+const passing = (base, record, want) => {
+  if (base.opts.resume && record.parked) return { parked: null, tries: 0 };
+  if (lateRetry(base, record, want)) {
+    return { parked: null, tries: 0, latePassed: stamp(base.opts) };
+  }
+
+  return {};
+};
+
 // This run's claim swapped in, which clears a park, and its tries with
-// it, when the run passes one: a job not parked keeps its tries. Its
-// `updatedAt` stays, so a claim alone never makes a stuck job look
-// fresh. The record as found is kept as `prior`, so a run that then
-// finds nothing to do can put a park back, and `passed` says whether
-// this run passed a park (`ctx.passed`).
-const takeOver = async (base, found) => {
+// it, when the run passes one. Its `updatedAt` stays, so a claim alone
+// never makes a stuck job look fresh. The record as found is kept as
+// `prior`, so a run that then finds nothing to do can put a park back,
+// and `passed` says whether this run passed a park (`ctx.passed`).
+const takeOver = async (base, found, want) => {
   const { opts } = base;
   const value = {
     ...found.value, claim: claimOf(opts),
-    ...(opts.resume && found.value.parked ? { parked: null, tries: 0 } : {}),
+    ...passing(base, found.value, want),
   };
   const made = await settled(base.stores.jobs, base.path, value,
     () => base.stores.jobs.swap(base.path, value, found.etag));
@@ -214,7 +244,8 @@ const judge = ({ job, opts }, record, want) => {
   if (record.clearing) return clearingVerdict(record, opts);
   if (record.end) return { replace: true };
   if (!same(record.subject, want.ident.subject)) return { ...OTHER };
-  if (record.parked && !opts.resume && !want.pastPark) {
+  if (record.parked && !opts.resume && !want.pastPark
+    && !lateRetry({ job, opts }, record, want)) {
     return { status: "parked", reason: record.parked.reason,
       step: record.parked.step };
   }
@@ -233,7 +264,7 @@ const attempt = async (base, want) => {
   if (verdict && want.input === null) return { status: "gone" };
 
   const held = verdict ? await place(base, want.ident, found)
-    : await takeOver(base, found);
+    : await takeOver(base, found, want);
 
   return held && { held };
 };
@@ -264,13 +295,42 @@ const refOf = (mute) => createHash("sha256").update(mute).digest("hex")
 // One alert of kind `job.<name>.<reason>` (The alert): the job, its
 // key, the step, its rerun and the park's detail, masked, and never an
 // error's text. Held an hour for this kind and key alone.
+// A job's `facts` for its alert (property 34): a flat object of
+// strings, numbers and nulls, shown nowhere but the alert. One that
+// throws, is not flat, or shows an address or a code is left out, and
+// the alert says so.
+const FLAT = new Set(["string", "number"]);
+
+const factsOf = async (job, stores, record) => {
+  if (!job.facts) return {};
+
+  let found;
+
+  try {
+    found = await job.facts(stores, copyOf(record));
+  } catch {
+    return { facts: "left out: they could not be read" };
+  }
+
+  const flat = found && typeof found === "object" && !Array.isArray(found)
+    && Object.values(found).every((v) => v === null || FLAT.has(typeof v));
+
+  if (!flat) return { facts: "left out: they were not flat" };
+  if (exposed(JSON.stringify(found))) {
+    return { facts: "left out: they showed an address or a code" };
+  }
+
+  return found;
+};
+
 export const tell = async (held, reason, detail) => {
   const { stores, job, record, opts } = held;
   const kind = `job.${job.name}.${reason}`;
   const mute = `${kind}/${record.key}`;
+  const facts = await factsOf(job, stores, record);
 
   await alert(stores, kind, masked({
-    job: job.name, key: record.key, ...detail,
+    job: job.name, key: record.key, ...facts, ...detail,
     ...(job.rerun ? { rerun: job.rerun } : {}),
   }), { env: opts.env, mail: opts.mail, now: opts.clock(), mute,
     ref: refOf(mute), heldFor: "for this job and key" });

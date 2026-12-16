@@ -10,11 +10,11 @@
 import { alert } from "./health.mjs";
 import {
   CREDIT, GIFT_CARD, LedgerMoving, balanceOf, getLedger, heldBy,
-  restoreCredit, spendCredit,
+  restoreCredit, spendCredit, taggedAs,
 } from "./credit.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
-import { deleteCheckout } from "./records.mjs";
+import { deleteCheckout, getOrder } from "./records.mjs";
 
 // Each kind on the ledger, with the totals' field that says what the
 // order takes of it, store credit first: it comes off first and goes
@@ -105,9 +105,12 @@ const usedKinds = (order) => KINDS
   .map(([kind, field]) => ({ kind, amount: amountOf(order, field) }))
   .filter(({ amount }) => amount > 0);
 
-// Brings the order's hold of one kind to `amount`.
-const holdAt = (stores, order, { id, kind, amount, now }) =>
-  spendCredit(stores, order.creditFrom, { orderId: id, amount, now, kind });
+// Brings the order's hold of one kind to `amount`, under `tag` when
+// given.
+const holdAt = (stores, order, { id, kind, amount, now, tag }) =>
+  spendCredit(stores, order.creditFrom, {
+    orderId: id, amount, now, kind, tag,
+  });
 
 // What the order id holds of each kind on the account's ledger: a
 // retry under the same key may hold some from its first try.
@@ -119,8 +122,11 @@ export const holdsAny = async (stores, email, id) => {
 
 // One kind brought from what the order held to what it takes, logged
 // as spent or as returned by the difference.
-const moveHold = async (stores, order, { id, kind, from, to, now }) => {
-  await holdAt(stores, order, { id, kind, amount: to, now });
+const moveHold = async (stores, order, {
+  id, kind, from, to, now, tag,
+}) => {
+  await holdAt(stores, order, { id, kind, amount: to, now, tag });
+  if (from === to) return;
   noted(order, {
     id, kind, amount: Math.abs(to - from),
     event: to > from ? "credit.spent" : "credit.returned",
@@ -132,8 +138,10 @@ const moveHold = async (stores, order, { id, kind, from, to, now }) => {
 // changed a box leaves the ledger agreeing with the order (QA on gift
 // cards, step 2). A spend that fails puts each kind this call changed
 // back to what it held before, and throws: LedgerMoving for a ledger
-// frozen for a move, any other error for a balance short.
-export const spendBalances = async (stores, order, { id, now }) => {
+// frozen for a move, any other error for a balance short. With `tag`,
+// the `createdAt` of the checkout's record, every hold it leaves
+// carries the tag, one made before levelled and tagged.
+export const spendBalances = async (stores, order, { id, now, tag }) => {
   const before = await getLedger(stores, order.creditFrom);
   const done = [];
 
@@ -142,8 +150,9 @@ export const spendBalances = async (stores, order, { id, now }) => {
       const from = heldBy(before, id, kind);
       const to = amountOf(order, field);
 
-      if (from === to) continue;
-      await moveHold(stores, order, { id, kind, from, to, now });
+      if (from === to && (!tag || to === 0
+        || taggedAs(before, id, kind, tag))) continue;
+      await moveHold(stores, order, { id, kind, from, to, now, tag });
       done.push(kind);
     }
   } catch (error) {
@@ -196,6 +205,39 @@ export const giveBackBalances = async (stores, order, { id, now }) => {
   }
 };
 
+// Every hold the order id has under `tag` on the ledger `credit/<hash>`
+// back on it, unless the order is recorded: a checkout's record giving
+// back what it holds (docs/resumable-jobs.md, "Checkout", `release`).
+// A hold under another tag, or none, is another record's or the
+// sweep's (sweepStrandedCredit). -> how much went back.
+export const giveBackTagged = async (stores, hash, { id, tag, now }) => {
+  const ledger = hash ? await stores.customers.get(`credit/${hash}`) : null;
+
+  if (!ledger || !Array.isArray(ledger.entries) || await getOrder(stores, id)) {
+    return 0;
+  }
+
+  let back = 0;
+
+  for (const [kind] of KINDS) {
+    const amount = heldBy(ledger, id, kind);
+
+    if (amount <= 0 || !taggedAs(ledger, id, kind, tag)) continue;
+
+    const { restored } = await restoreCredit(stores, ledger.email, {
+      orderId: id, amount, now, kind, closing: true, tag,
+    });
+
+    if (restored) {
+      noted({ creditFrom: ledger.email }, { id, kind, amount: restored,
+        event: "credit.returned" });
+    }
+    back += restored;
+  }
+
+  return back;
+};
+
 // A Venmo checkout whose balance changed under it is ended, so neither
 // the page nor the jobs ever capture it: the customer starts again.
 export const endVenmoCheckout = async (stores, { key, paypalOrderId, id }) => {
@@ -209,11 +251,11 @@ export const endVenmoCheckout = async (stores, { key, paypalOrderId, id }) => {
 // captured. A capture already completed is never refused. -> null when
 // held, or the words for the page.
 export const holdForCapture = async (stores, order, {
-  key, paypalOrderId, now,
+  key, paypalOrderId, now, tag,
 }) => {
   if (!order.creditFrom) return null;
   try {
-    await spendBalances(stores, order, { id: order.id, now });
+    await spendBalances(stores, order, { id: order.id, now, tag });
 
     return null;
   } catch (error) {

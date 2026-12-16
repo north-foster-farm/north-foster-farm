@@ -46,6 +46,12 @@ export const fakeId = (prefix, ...parts) => `${prefix}-${createHash("sha256")
   .update(parts.map(String).join("|")).digest("hex").slice(0, 16)
   .toUpperCase()}`;
 
+// A fake payment's id, which alerts and logs show: twenty characters,
+// since sixteen without a 0 or a 1 read as a gift card code
+// (lib/mask.mjs) and are hidden. Square's real ids are longer still.
+export const fakePaymentId = (key) => `FAKE-PAYMENT-${createHash("sha256")
+  .update(String(key)).digest("hex").slice(0, 20).toUpperCase()}`;
+
 // A vendor's recorded answer, for the fake to return in place of the
 // vendor's (test/fixtures/README.md, bin/fixtures/record): { _source,
 // status, request, response }. Read when asked for, so a deploy that

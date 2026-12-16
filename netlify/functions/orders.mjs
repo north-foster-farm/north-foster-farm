@@ -27,53 +27,45 @@ import { indexCatalog } from "../../assets/scripts/order/lib/catalog.mjs";
 import { perkEffects } from "../../assets/scripts/order/lib/perks.mjs";
 import { lockOn } from "../../assets/scripts/order/lib/totals.mjs";
 import { validateOrder } from "../../assets/scripts/order/lib/validate.mjs";
-import { fieldError } from "../../assets/scripts/utils/field-errors.mjs";
 import { today } from "../../assets/scripts/order/lib/zoned.mjs";
 import { saveCart } from "./lib/account.mjs";
 import { sameSite, sessionFrom } from "./lib/auth.mjs";
+import { METHODS, announceNew, ownRecord } from "./lib/checkout.mjs";
 import {
-  METHODS, announceNew, finishVenmo, nothingDue, ownRecord, payWithCredit,
-  payWithSquare, startVenmo,
-} from "./lib/checkout.mjs";
+  collided, keptJob, placeByJob, settlesFirst, stageOf,
+} from "./lib/checkout-job.mjs";
 import { now as clock, real } from "./lib/clock.mjs";
-import { IN_FLIGHT, awaitAttempt, unlockAttempt } from "./lib/attempts.mjs";
 import {
   CLOSING, MOVING, NO_SESSION, PLENTY, answerPayment, available, balanceMoved,
-  changedMessage, endVenmoCheckout, giveBackBalances, holdsAny, readUse,
-  releaseHolds, spendBalances, wantsBalance,
+  endVenmoCheckout, readUse, wantsBalance,
 } from "./lib/balance-spend.mjs";
-import { LedgerClosing, LedgerMoving } from "./lib/credit.mjs";
-import { heldOf, numberCards } from "./lib/giftcard-cart.mjs";
+import { heldOf } from "./lib/giftcard-cart.mjs";
 import { CAPS as GIFT_CAPS } from "./lib/giftcard-records.mjs";
 import { json, ORDER_BUDGET_MS, readJson } from "./lib/http.mjs";
-import { alert, count } from "./lib/health.mjs";
+import { alert } from "./lib/health.mjs";
 import { log } from "./lib/log.mjs";
 import { withLog } from "./lib/with-log.mjs";
 import { sendMail } from "./lib/mail.mjs";
 import { gate } from "./lib/maintenance.mjs";
-import { DECLINE_MESSAGES as PAYPAL_DECLINES } from "./lib/paypal.mjs";
 import {
   INVALID_CODE, NOT_MEMBER, buyingGroupOf, findGroupByCode, groupCodeOf,
   hostsGroup, memberTerms, roundFor, roundGroupOf,
 } from "./lib/groups.mjs";
 import {
-  PASS_MESSAGES, getPass, holdPass, passCodeOf, passProblem, releasePass,
-  waivesFee,
+  PASS_MESSAGES, getPass, passCodeOf, passProblem, waivesFee,
 } from "./lib/passes.mjs";
 import { PAYMENTS_OFF, paymentsOff } from "./lib/payments.mjs";
 import { perkTypes } from "./lib/perks.mjs";
 import { ID_LENGTH, orderId } from "./lib/order-id.mjs";
 import { pickupSchedule } from "./lib/pickups.mjs";
 import {
-  getOrder, orderForSubmission, paymentsOf, reserveOrderId, submissionKey,
+  orderForSubmission, paymentsOf, reserveOrderId, submissionKey,
 } from "./lib/records.mjs";
-import {
-  DECLINE_MESSAGES as SQUARE_DECLINES, receiptLink,
-} from "./lib/square.mjs";
+import { receiptLink } from "./lib/square.mjs";
 import { checkLines } from "./lib/stock.mjs";
 import { scopeOf } from "./lib/stock-pins.mjs";
 import { limitExempt } from "./lib/limit-exempt.mjs";
-import { deployContext, stores as defaultStores } from "./lib/store.mjs";
+import { stores as defaultStores } from "./lib/store.mjs";
 
 const index = indexCatalog(catalog);
 
@@ -155,18 +147,8 @@ const clearCart = async (stores, session, now) => {
   }
 };
 
-// Another submission's record turned up (#253), and the farm has been
-// alerted. Not retryable, and no order id: the one at hand is someone
-// else's.
-const collided = () => json(502, {
-  retryable: false,
-  message: "Something went wrong taking your payment.",
-});
-
-// Places one attempt of a submission. `scope` carries its lock out to
-// `handle`, which lets it go however the attempt answers.
+// Places one attempt of a submission.
 const place = async (req, {
-  scope,
   stores = defaultStores(),
   mail = sendMail,
   env = process.env,
@@ -258,10 +240,6 @@ const place = async (req, {
   // changed since (the stock, the date, a new attempt's fresh keys):
   // it is never charged again.
   const prior = await orderForSubmission(stores, key);
-
-  if (prior) return own(prior);
-  if (closed && !capturing) return closed;
-
   const attempt = Number.isInteger(payload.attempt)
     && payload.attempt >= 1 && payload.attempt <= MAX_ATTEMPT
     ? payload.attempt
@@ -270,6 +248,22 @@ const place = async (req, {
     ? payload.payment
     : {};
   const method = String(payment.method || "");
+  // Settled on the submission's job, a kept record's next step, before
+  // the request is checked (`early`): its order may be recorded, or
+  // its payment may have moved. -> the answer, or null.
+  const onJob = (id, mine, paid, recorded = false) => placeByJob(stores, {
+    key, id, attempt, stage: stageOf(method, payment), method, payment,
+    mine, sleep, deadline, own, paid, early: true, recorded,
+  }, { until: deadline - PAY_BUDGET_MS, opts: {
+    now: () => now, env, mail, drivers: given({ square, paypal, fetchImpl }),
+  } });
+
+  if (prior) {
+    const kept = await keptJob(stores, key);
+
+    return (kept && await onJob(kept, null, own, true)) || own(prior);
+  }
+  if (closed && !capturing) return closed;
 
   if (!METHODS[method]) {
     return json(422, { errors: { payment: "Choose how to pay." } });
@@ -287,6 +281,16 @@ const place = async (req, {
       errors: { payment: "Choose whether to use your credit." },
     });
   }
+
+  // A submission whose payment may have moved, or whose job is parked,
+  // is met on its job first, as a paid one is above: its `pay` needs
+  // no session, and a sign-in gone since must not strand the money.
+  const started = await settlesFirst(stores, key);
+  const settled = started && await onJob(started,
+    session ? session.email : null,
+    async (record) => own(await announce(record)));
+
+  if (settled) return settled;
   if (wantsBalance(use) && !session) {
     return json(422, { errors: { payment: NO_SESSION } });
   }
@@ -479,48 +483,6 @@ const place = async (req, {
     });
   }
 
-  // One attempt of the submission at a time, from here to its answer
-  // (lib/attempts.mjs): another under way is waited for, here while
-  // enough of the budget is left for this one's own calls, then by the
-  // page's retry. So no attempt trims or gives back what another
-  // relies on.
-  const lock = await awaitAttempt(stores, key, {
-    now, until: deadline - PAY_BUDGET_MS,
-  });
-
-  if (!lock) {
-    log.info({ event: "order.in_flight", id, attempt });
-
-    return json(503, { retryable: true, message: IN_FLIGHT });
-  }
-  // Whose ledger holds balances for the order once this attempt ends.
-  const holding = { from: lock.from };
-
-  scope.release = () => unlockAttempt(stores, key, lock, {
-    id, from: holding.from,
-  });
-
-  // Paid already, and the answer was lost: the page may have moved on
-  // to a new attempt, whose fresh keys would charge again. The record
-  // is the answer; nothing is charged twice.
-  const recorded = await getOrder(stores, id);
-
-  if (recorded) return own(recorded);
-
-  // A first try held one account's balances and this retry is not
-  // that account's (no session, or another's): they go back to it,
-  // and this order spends only its own (gift cards step 2, 22).
-  const mine = session ? session.email : null;
-
-  if (holding.from && holding.from !== mine) {
-    await releaseHolds(stores, holding.from, { id, now });
-    holding.from = null;
-  }
-
-  // What a first try under this key holds, of either kind: a retry
-  // that unchecked a box gives it back (QA on gift cards, step 2).
-  const priorHold = mine ? await holdsAny(stores, mine, id) : 0;
-
   // Every way is booked by paying: a window the schedule offers needs
   // no second yes from the farm (W11d).
   // The pass is used only for what the customer's perks (#514) do not
@@ -528,20 +490,10 @@ const place = async (req, {
   const waived = !!passCode && !problem
     && ((result.order.flags.minimumWaived && !lifted.minimum)
       || (!!result.order.totals.feeWaived && !lifted.fee));
-
-  // Held by a swap (#301): another submission that took the pass in
-  // the meantime wins, and this one is refused like any spent code.
-  if (waived && !pass.standing
-    && !(await holdPass(stores, pass, key, now))) {
-    return json(422, {
-      errors: { pass: PASS_MESSAGES.held },
-    });
-  }
-
-  // Each gift card line takes its number now (#1029, step 4), so
-  // Square's line can name it: the same number on every attempt.
-  const lines = await numberCards(stores, result.order.lines, { key, now });
-  const order = {
+  const mine = session ? session.email : null;
+  // The order as it is recorded, its cards numbered, once the job has
+  // checked what a first try under this key holds (`priorHold`).
+  const draft = async (lines, priorHold) => ({
     id,
     submittedAt: now.toISOString(),
     ...result.order,
@@ -568,7 +520,7 @@ const place = async (req, {
     // Whose balances the order spends (security review, 6425904452):
     // the signed-in account's, never the email typed on the form.
     // Also when a first try under this key holds some, so the spend
-    // below brings that hold to what this order takes.
+    // brings that hold to what this order takes.
     ...((result.order.totals.credit > 0 || result.order.totals.giftCard > 0
       || priorHold > 0) && session ? { creditFrom: session.email } : {}),
     fulfilment: { ...result.order.fulfilment, state: "agreed" },
@@ -577,243 +529,43 @@ const place = async (req, {
       idempotencyKey: key,
       attempt,
     },
-  };
-  const options = {
-    env, mail, now, fetchImpl, sleep, square, paypal, deadline,
-  };
-
-  if (order.creditFrom) holding.from = order.creditFrom;
-
-  // The balances come off the ledger before any money moves (security
-  // review, 6425904452): a conditional write keyed on the order, so
-  // two checkouts at once can spend the same balance only once, and a
-  // balance that fell short since the page looked answers that it
-  // changed, with nothing charged. Venmo's first step takes no money,
-  // so the spend waits for its capture.
-  const spendsNow = !!order.creditFrom
-    && !(method === "venmo" && String(payment.stage || "") === "create");
-  let spent = false;
-
-  if (spendsNow) {
-    try {
-      await spendBalances(stores, order, { id, now });
-      spent = true;
-    } catch (error) {
-      if (error instanceof LedgerClosing) {
-        return json(422, { errors: { payment: CLOSING } });
-      }
-      if (error instanceof LedgerMoving) {
-        return json(422, { errors: { payment: MOVING } });
-      }
-      log.warn({
-        event: "credit.short", id, credit: order.totals.credit || 0,
-        giftCard: order.totals.giftCard || 0,
-        error: String(error && error.message),
-      });
-
-      const held = await available(stores, order.creditFrom, {
-        reservedId: id, now,
-      });
-      const fresh = validateOrder(payload, checks(held));
-
-      await endCapture();
-
-      return json(422, {
-        errors: { total: changedMessage() },
-        totals: fresh.ok ? fresh.order.totals : order.totals,
-      });
-    }
-  }
-  // A payment that certainly took no money gives the balances back. A
-  // retry under the same order id spends again and must be able to
-  // give back again. A recorded order's balances are its own: only a
-  // refund or a cancel returns them.
-  const giveBack = async () => {
-    if (spent && !(await getOrder(stores, id))) {
-      await giveBackBalances(stores, order, { id, now });
-    }
-  };
-
-  try {
-    // Credit covered the whole order (#471): nothing to charge, so no
-    // card and no Venmo. The page says so with method `credit`; the
-    // totals, not the page, decide, so a card on a covered order is
-    // never charged and credit alone never pays an order with money
-    // due.
-    // A family order (#514) is the same: its discount is the whole of
-    // it, and nothing is charged.
-    const covered = nothingDue(order);
-
-    if (covered || method === "credit") {
-      if (!covered) {
-        await giveBack();
-
-        return json(422, { errors: { payment: "Choose how to pay." } });
-      }
-
-      return own(await announce(await payWithCredit(stores, order, {
-        key, attempt,
-      }, options)));
-    }
-
-    if (method === "venmo") {
-      const stage = String(payment.stage || "");
-
-      if (stage === "create") {
-        const started = await startVenmo(stores, order, {
-          key, attempt,
-        }, options);
-
-        // An earlier attempt of this submission was paid after all.
-        if (started.paid) return own(await announce(started.paid));
-
-        return json(200, {
-          orderId: order.id, paypalOrderId: started.paypalOrderId,
-        });
-      }
-      if (stage === "capture") {
-        const paypalOrderId = String(payment.paypalOrderId || "");
-
-        if (!paypalOrderId) {
-          await giveBack();
-
-          return json(422, {
-            errors: { payment: "Missing the PayPal order." },
-          });
-        }
-
-        // The capture after the page restarted the Venmo sheet (#721).
-        return own(await announce(await finishVenmo(stores, order, {
-          key, attempt, paypalOrderId, restart: payment.restart === true,
-        }, options)));
-      }
-
-      await giveBack();
-
-      return json(422, { errors: {
-        payment: "The Venmo payment didn't come through. Start it again.",
-      } });
-    }
-
-    const sourceId = String(payment.sourceId || "");
-
-    if (!sourceId) {
-      await giveBack();
-
-      return json(422, { errors: { payment: "Enter your card details." } });
-    }
-
-    return own(await announce(await payWithSquare(stores, order, {
-      key, attempt, method, sourceId,
-      verificationToken: payment.verificationToken
-        ? String(payment.verificationToken)
-        : undefined,
-    }, options)));
-  } catch (error) {
-    const retryable = !!(error && error.retryable);
-    const declined = !!(error && error.declined);
-    const code = (error && error.code) || null;
-
-    if (declined) {
-      log.info({
-        event: "payment.declined", id: order.id, method, code, attempt,
-        ...(payment.restart === true ? { restart: true } : {}),
-      });
-      await count(stores, "declined", now);
-
-      // A decline is the one failure that certainly took no money, so
-      // the pass goes back on offer now rather than when the hold runs
-      // out (QA, #182). Every other failure keeps the hold: a timeout
-      // may have charged after all, and this submission's retry, with
-      // the same key, holds the pass still (security review).
-      if (order.pass && !pass.standing) {
-        await releasePass(stores, order.pass, key).catch((e) => log.warn({
-          event: "pass.release_failed", id: order.id,
-          error: String(e.message),
-        }));
-      }
-
-      await giveBack();
-
-      return json(402, {
-        declined: true,
-        code,
-        message: SQUARE_DECLINES[code] || PAYPAL_DECLINES[code]
-          || "The payment didn't go through. Try another way to pay.",
-      });
-    }
-    if (error && error.name === "CheckoutError") {
-      // A payment the checkout refused before taking money; a
-      // timeout or an unknown failure keeps the spend, since the
-      // retry under the same key may find the money taken.
-      await giveBack();
-
-      return json(409, { errors: { payment: error.message }, code });
-    }
-    if (error && error.name === "OrderCollisionError") return collided();
-    // Square refused the address our own rule passed (#678): it is the
-    // customer's to correct, as an error on the email field, and no
-    // money moved, since the customer comes before the charge.
-    if (error && error.emailRefused) {
-      log.info({ event: "order.email_refused", id: order.id, attempt });
-      await giveBack();
-
-      return json(422, {
-        errors: {
-          "customer.email": fieldError("email", order.customer.email),
-        },
-      });
-    }
-
-    log.error({
-      event: "order.failed",
-      retryable,
-      error: String(error && error.message),
-      detail: error && error.detail,
-      order,
+  });
+  // Fresh totals for the page when the balance fell short at the spend.
+  const refresh = async (order) => {
+    const held = await available(stores, order.creditFrom, {
+      reservedId: id, now,
     });
-    // The customer's page retries a retryable failure and shows the
-    // failure card otherwise; either way the farm hears now.
-    await alert(stores, "order.create_failed", {
-      id: order.id,
-      retryable,
-      method: order.fulfilment.method,
-      payment: method,
-      total: order.totals.total,
-      error: String(error && error.message),
-      detail: error && error.detail ? JSON.stringify(error.detail).slice(0, 500)
-        : null,
-    }, { env, mail, now });
+    const fresh = validateOrder(payload, checks(held));
 
-    // Outside production the answer carries the processor's own
-    // error, so a sandbox failure can be read from the response. Both
-    // must say so: a production deploy missing SQUARE_ENV is still
-    // production, and its customers get no processor detail.
-    const sandbox = env.SQUARE_ENV !== "production"
-      && deployContext(env) !== "production";
+    return fresh.ok ? fresh.order.totals : order.totals;
+  };
 
-    // A failure that will not be retried took no money for good (a
-    // retryable one may have, and its retry settles it), so the
-    // credit goes back.
-    if (!retryable) await giveBack();
-
-    return json(retryable ? 503 : 502, {
-      retryable,
-      orderId: order.id,
-      message: retryable
-        ? "We couldn't reach our payment system. Please try again in a " +
-          "moment. A retry never charges you twice."
-        : "Something went wrong taking your payment.",
-      detail: sandbox
-        ? { error: String(error.message), processor: error.detail }
-        : undefined,
-    });
-  }
+  // From here to its answer the submission runs on its checkout job
+  // (lib/checkout-job.mjs): one run at a time, another under way
+  // waited for while enough of the budget is left for this one's own
+  // calls, then by the page's retry. A run cut short is settled by
+  // the next request or by the jobs.
+  return placeByJob(stores, {
+    key, id, attempt, stage: stageOf(method, payment), method, payment,
+    mine, sleep, deadline,
+    own,
+    paid: async (record) => own(await announce(record)),
+    prepared: {
+      lines: result.order.lines, waived, pass, draft, refresh, endCapture,
+    },
+  }, {
+    until: deadline - PAY_BUDGET_MS,
+    opts: {
+      now: () => now, env, mail, drivers: given({ square, paypal, fetchImpl }),
+    },
+  });
 };
 
-// One attempt of a submission (lib/attempts.mjs): the lock `place`
-// takes is let go however it answers, a failure to let go logged and
-// left to go stale.
+// Only the drivers the caller gave, so the job's defaults stand.
+const given = (drivers) => Object.fromEntries(Object.entries(drivers)
+  .filter(([, driver]) => Boolean(driver)));
+
+// One attempt of a submission.
 //
 // Another site's page is refused first, before any store, lock,
 // processor or email is touched: a signed-in order can spend credit,
@@ -823,17 +575,7 @@ const place = async (req, {
 export const handle = async (req, options = {}) => {
   if (!sameSite(req)) return json(403, { error: "Cross-site request." });
 
-  const scope = {};
-
-  try {
-    return await place(req, { ...options, scope });
-  } finally {
-    if (scope.release) {
-      await scope.release().catch((error) => log.warn({
-        event: "order.unlock_failed", error: String(error && error.message),
-      }));
-    }
-  }
+  return place(req, options);
 };
 
 export default withLog("orders", async (req, context) =>

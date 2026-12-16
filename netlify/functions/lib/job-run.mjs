@@ -9,7 +9,7 @@ import {
 import {
   close, failure, finish, lost, save, stopped,
 } from "./job-end.mjs";
-import { identify, options } from "./job-words.mjs";
+import { ClaimLost, identify, options } from "./job-words.mjs";
 import { recordSafe } from "./mask.mjs";
 
 // The claim, or the answer to give back: a store that fails before a
@@ -87,17 +87,34 @@ const stamped = (held, name, field) => ({
   },
 });
 
+// The claim alone written, its lease renewed from the clock (property
+// 33). -> the milliseconds the lease has left. A run that has lost its
+// claim stops, as at any write.
+const renewed = async (run) => {
+  if (!await save(run, {})) throw new ClaimLost();
+
+  return Date.parse(run.held.record.claim.until)
+    - run.held.opts.clock().getTime();
+};
+
 // An outside or money step's start is written before it runs, so a
-// rerun knows it may have happened (`again`).
+// rerun knows it may have happened (`again`). Its `before`, given, runs
+// first, while nothing of the step has happened: what it throws ends
+// the run as from any step, with the step never marked started.
 const perform = async (run, step) => {
   const again = Boolean(run.held.record.steps[step.name]?.startedAt);
+  const marked = step.outside || step.money;
 
-  if ((step.outside || step.money) && !again
+  if (marked && !again && step.before) {
+    await step.before(contextOf(run.held, run.input));
+  }
+  if (marked && !again
     && !await save(run, stamped(run.held, step.name, "startedAt"))) {
     return false;
   }
 
-  const answer = await step.run(contextOf(run.held, run.input, again));
+  const answer = await step.run(contextOf(run.held, run.input, again,
+    () => renewed(run)));
   const out = outOf(answer);
 
   handed(run, answer?.hand);
