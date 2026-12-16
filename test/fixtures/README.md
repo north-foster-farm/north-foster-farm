@@ -121,6 +121,21 @@ same value has the same placeholder in every file, so the payment in
 | `order-create-gift-card-fee`, `order-get-gift-card-fee`, `order-cancel-gift-card-fee` | gift card money on the products and $3 of the fee: the "Gift card" discount and a $2 delivery charge (#1029) |
 | `order-create-gift-card-fee-zero`, `order-get-gift-card-fee-zero`, `order-cancel-gift-card-fee-zero` | gift card money over the products and the whole fee: no delivery charge, and the note says what the card paid (#1029) |
 | `order-create-both-balances`, `order-get-both-balances`, `payment-both-balances`, `refund-create-both-balances`, `refund-get-both-balances`, `order-get-refunded-both-balances` | store credit, then gift card money, then a card for the rest, refunded in full (#1029) |
+| `order-create-split` | step 5, case 1 of the design's "Sandbox recordings" (pull request #1070, gift card money as a payment; bodies written by hand from it, recorded in the sandbox 2026-12-15): a pickup, $60 less a $15 "Store credit" discount, a $45 total that 2 to 7 pay. The rows below to case 15 are step 5's too, recorded before 5.1 is built; `order-create-gift-card-fee`, `-fee-zero` and `-both-balances` above go once 5.1 lands |
+| `payment-card-delayed` | case 2: the card's part, `autocomplete: false`, `delay_duration: "PT1H"`: approved and held |
+| `payment-gift-card-delayed` | case 3: $8 `EXTERNAL`, `OTHER_GIFT_CARD`, `autocomplete: false`: approved and held, or refused (then 5, 6, 7 and 13 are skipped) |
+| `order-get-split-approved` | case 4: the order before PayOrder, as `findPaid` sees an unfinished attempt |
+| `order-pay-split`, `order-pay-split-replay` | case 5: PayOrder with both payment ids, then the same key again |
+| `order-get-split-paid`, `payment-get-gift-card`, `payment-get-card-split` | case 6: the two tenders, the gift card payment's `external_details`, the card's `receipt_url` after PayOrder |
+| `orders-search-split` | case 7: `findPaid`'s search listing the order with both tenders |
+| `order-create-split-probe`, `payment-card-delayed-probe`, `payment-gift-card-autocomplete-part` | case 8: a held card payment, then gift card money for the rest with `autocomplete: true`; what it made is cancelled and not kept |
+| `order-create-split-cancel`, `payment-card-delayed-cancel`, `payment-gift-card-delayed-cancel`, `payment-cancel-card`, `payment-cancel-by-key-gift-card`, `order-get-split-canceled`, `order-cancel-split-fulfillment`, `order-cancel-split` | case 9: the card cancelled by id, the gift card payment by its key, then the order |
+| `order-create-gift-card-only`, `payment-gift-card-full`, `order-get-gift-card-paid` | case 10: a delivery, $30 and a $5 fee, paid by one $35 gift card payment |
+| `order-create-credit-gift-card`, `payment-gift-card-rest` | case 11: store credit on $40 of products and $2 of the fee (a $3 charge), $3 of gift card money |
+| `order-create-venmo-split`, `payment-venmo-delayed`, `payment-gift-card-venmo-delayed`, `order-pay-venmo-split`, `order-get-venmo-split-paid` | case 12: a held `SOCIAL` payment and a held gift card payment, completed together |
+| `refund-gift-card-part`, `refund-gift-card-rest`, `refund-get-gift-card`, `payment-get-gift-card-refunded`, `refund-gift-card-too-large` | case 13: $3, then $5, of the split order's gift card payment, and a refund past what is left |
+| `gift-cards-list-before`, `order-create-gift-card-item-type`, `payment-gift-card-item-type`, `order-get-gift-card-item-type`, `gift-cards-list-after` | case 14: a "Gift card No. 2026-901" line of `item_type: "GIFT_CARD"`, no fulfillment, paid by card, and the seller's own gift cards before and after (ids and GANs numbered) |
+| `order-create-gift-card-item-type-mixed` | case 15: the same line beside a product with a "Member price" line-item discount |
 | `order-get-missing` | `getOrder` for an id no order has: 404 NOT_FOUND |
 | `order-create-key-45`, `-46`, `-192`, `-193` | CreateOrder takes a key of 192 characters and refuses 193: 400 VALUE_TOO_LONG |
 | `payment-key-45`, `payment-key-46` | CreatePayment takes 45 characters and refuses 46: 400 VALUE_TOO_LONG |

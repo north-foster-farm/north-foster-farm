@@ -95,6 +95,9 @@ const NUMBERED = [
   [/^(secret|password|signature|api_key)$/, "SECRET"],
   // A PayPal delivery's signature: the header and the verify call's field.
   [/transmission[-_]sig$/, "SIGNATURE"],
+  // A Square gift card's number (its GAN), all digits, which the review
+  // list would take for a harmless number (#1029, step 5).
+  [/^gan$/, "GAN"],
 ];
 
 // Keys that name a person: besides being fixed, each value is taken out

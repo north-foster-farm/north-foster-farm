@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -34,8 +34,8 @@
       },
       "payment_id": "PAYMENT_ID_18",
       "order_id": "ORDER_ID_27",
-      "created_at": "2026-12-15T21:55:15.956Z",
-      "updated_at": "2026-12-15T21:55:16.009Z",
+      "created_at": "2026-12-16T03:55:56.747Z",
+      "updated_at": "2026-12-16T03:55:56.801Z",
       "location_id": "LOCATION_ID_1",
       "reason": "Fixture key limit",
       "destination_type": "CARD"

@@ -2,14 +2,14 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
   "status": 200,
   "request": {
     "method": "GET",
-    "path": "/v2/customers/CUSTOMER_ID_55",
+    "path": "/v2/customers/CUSTOMER_ID_46",
     "headers": {
       "Square-Version": "2026-09-16"
     },
@@ -17,9 +17,9 @@
   },
   "response": {
     "customer": {
-      "id": "CUSTOMER_ID_55",
-      "created_at": "2026-12-15T21:55:31.056Z",
-      "updated_at": "2026-12-15T21:55:31Z",
+      "id": "CUSTOMER_ID_46",
+      "created_at": "2026-12-16T03:56:37.811Z",
+      "updated_at": "2026-12-16T03:56:37Z",
       "given_name": "Given",
       "family_name": "Family",
       "preferences": {

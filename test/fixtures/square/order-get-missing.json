@@ -2,14 +2,14 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
   "status": 404,
   "request": {
     "method": "GET",
-    "path": "/v2/orders/ORDER_ID_68",
+    "path": "/v2/orders/ORDER_ID_85",
     "headers": {
       "Square-Version": "2026-09-16"
     },
@@ -19,7 +19,7 @@
     "errors": [
       {
         "code": "NOT_FOUND",
-        "detail": "Order not found for id ORDER_ID_68",
+        "detail": "Order not found for id ORDER_ID_85",
         "category": "INVALID_REQUEST_ERROR"
       }
     ]

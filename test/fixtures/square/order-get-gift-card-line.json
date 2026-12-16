@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -165,7 +165,7 @@
               }
             },
             "schedule_type": "SCHEDULED",
-            "deliver_at": "2026-12-22T15:00:00.000Z",
+            "deliver_at": "2026-12-23T15:00:00.000Z",
             "note": "prefers text · cooler: yes · heard via Fixture recorder",
             "managed_delivery": false
           }
@@ -175,8 +175,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T21:54:02.475Z",
-      "updated_at": "2026-12-15T21:54:02.475Z",
+      "created_at": "2026-12-16T03:55:39.963Z",
+      "updated_at": "2026-12-16T03:55:39.963Z",
       "state": "OPEN",
       "version": 1,
       "reference_id": "NFF-2610-FIXT",

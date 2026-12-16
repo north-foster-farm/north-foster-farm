@@ -1,0 +1,76 @@
+{
+  "_source": {
+    "service": "square",
+    "environment": "sandbox",
+    "recorded": "2026-12-16",
+    "squareVersion": "2026-09-16",
+    "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
+  },
+  "status": 200,
+  "request": {
+    "method": "POST",
+    "path": "/v2/payments",
+    "headers": {
+      "Square-Version": "2026-09-16",
+      "Content-Type": "application/json"
+    },
+    "body": {
+      "idempotency_key": "IDEMPOTENCY_KEY_62",
+      "amount_money": {
+        "amount": 800,
+        "currency": "USD"
+      },
+      "order_id": "ORDER_ID_31",
+      "location_id": "LOCATION_ID_1",
+      "customer_id": "CUSTOMER_ID_1",
+      "buyer_email_address": "customer@example.com",
+      "reference_id": "NFF-2610-FIXT",
+      "note": "North Foster Farm order NFF-2610-FIXT",
+      "source_id": "EXTERNAL",
+      "external_details": {
+        "type": "OTHER_GIFT_CARD",
+        "source": "North Foster Farm gift card"
+      },
+      "autocomplete": false
+    }
+  },
+  "response": {
+    "payment": {
+      "id": "PAYMENT_ID_24",
+      "created_at": "2026-12-16T03:56:08.858Z",
+      "updated_at": "2026-12-16T03:56:08.858Z",
+      "amount_money": {
+        "amount": 800,
+        "currency": "USD"
+      },
+      "status": "APPROVED",
+      "source_type": "EXTERNAL",
+      "location_id": "LOCATION_ID_1",
+      "order_id": "ORDER_ID_31",
+      "reference_id": "NFF-2610-FIXT",
+      "buyer_email_address": "customer@example.com",
+      "note": "North Foster Farm order NFF-2610-FIXT",
+      "customer_id": "CUSTOMER_ID_1",
+      "total_money": {
+        "amount": 800,
+        "currency": "USD"
+      },
+      "capabilities": [
+        "EDIT_AMOUNT_UP",
+        "EDIT_AMOUNT_DOWN",
+        "EDIT_TIP_AMOUNT_UP",
+        "EDIT_TIP_AMOUNT_DOWN"
+      ],
+      "external_details": {
+        "type": "OTHER_GIFT_CARD",
+        "source": "North Foster Farm gift card"
+      },
+      "receipt_number": "RECEIPT_NUMBER_14",
+      "application_details": {
+        "square_product": "ECOMMERCE_API",
+        "application_id": "APPLICATION_ID_1"
+      },
+      "version_token": "TOKEN_26"
+    }
+  }
+}

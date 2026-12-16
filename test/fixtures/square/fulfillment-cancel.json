@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -103,16 +103,16 @@
           "type": "PICKUP",
           "state": "CANCELED",
           "pickup_details": {
-            "pickup_at": "2026-12-22T14:00:00.000Z",
+            "pickup_at": "2026-12-23T14:00:00.000Z",
             "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
-            "placed_at": "2026-12-15T21:53:05.332Z",
+            "placed_at": "2026-12-16T03:54:49.397Z",
             "schedule_type": "SCHEDULED",
             "recipient": {
               "display_name": "Display Name",
               "email_address": "customer@example.com",
               "phone_number": "+15555550100"
             },
-            "canceled_at": "2026-12-15T21:53:06.724Z"
+            "canceled_at": "2026-12-16T03:54:50.606Z"
           }
         }
       ],
@@ -120,8 +120,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T21:53:04.310Z",
-      "updated_at": "2026-12-15T21:53:06.712Z",
+      "created_at": "2026-12-16T03:54:48.503Z",
+      "updated_at": "2026-12-16T03:54:50.600Z",
       "state": "OPEN",
       "version": 4,
       "reference_id": "NFF-2610-FIXT",
@@ -146,7 +146,7 @@
           "id": "PAYMENT_ID_10",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_5",
-          "created_at": "2026-12-15T21:53:05.192Z",
+          "created_at": "2026-12-16T03:54:49.275Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 5500,

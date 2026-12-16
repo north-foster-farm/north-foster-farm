@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -103,8 +103,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T21:54:15.087Z",
-      "updated_at": "2026-12-15T21:54:22.471Z",
+      "created_at": "2026-12-16T03:55:43.472Z",
+      "updated_at": "2026-12-16T03:55:44.883Z",
       "state": "COMPLETED",
       "version": 3,
       "reference_id": "NFF-2610-FIXT",
@@ -124,13 +124,13 @@
         "amount": 7500,
         "currency": "USD"
       },
-      "closed_at": "2026-12-15T21:54:22.488Z",
+      "closed_at": "2026-12-16T03:55:44.896Z",
       "tenders": [
         {
           "id": "PAYMENT_ID_16",
           "location_id": "LOCATION_ID_1",
           "transaction_id": "ORDER_ID_21",
-          "created_at": "2026-12-15T21:54:22.226Z",
+          "created_at": "2026-12-16T03:55:44.642Z",
           "note": "North Foster Farm order NFF-2610-FIXT",
           "amount_money": {
             "amount": 7500,

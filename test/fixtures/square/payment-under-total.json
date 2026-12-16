@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -39,8 +39,8 @@
     ],
     "payment": {
       "id": "PAYMENT_ID_9",
-      "created_at": "2026-12-15T21:53:02.706Z",
-      "updated_at": "2026-12-15T21:53:02.984Z",
+      "created_at": "2026-12-16T03:54:47.090Z",
+      "updated_at": "2026-12-16T03:54:47.355Z",
       "amount_money": {
         "amount": 5400,
         "currency": "USD"
@@ -65,15 +65,15 @@
         "avs_status": "AVS_ACCEPTED",
         "statement_description": "SQ *DEFAULT TEST ACCOUNT",
         "card_payment_timeline": {
-          "authorized_at": "2026-12-15T21:53:02.836Z",
-          "voided_at": "2026-12-15T21:53:02.984Z"
+          "authorized_at": "2026-12-16T03:54:47.222Z",
+          "voided_at": "2026-12-16T03:54:47.355Z"
         }
       },
       "location_id": "LOCATION_ID_1",
       "order_id": "ORDER_ID_4",
       "reference_id": "NFF-2610-FIXT",
       "risk_evaluation": {
-        "created_at": "2026-12-15T21:53:02.836Z",
+        "created_at": "2026-12-16T03:54:47.222Z",
         "risk_level": "NORMAL"
       },
       "buyer_email_address": "customer@example.com",
@@ -88,7 +88,7 @@
         "currency": "USD"
       },
       "delay_action": "CANCEL",
-      "delayed_until": "2026-12-22T21:53:02.706Z",
+      "delayed_until": "2026-12-23T03:54:47.090Z",
       "application_details": {
         "square_product": "ECOMMERCE_API",
         "application_id": "APPLICATION_ID_1"

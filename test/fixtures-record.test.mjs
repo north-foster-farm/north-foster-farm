@@ -173,6 +173,33 @@ describe("bin/fixtures/scrub", () => {
   });
 });
 
+describe("bin/fixtures/scrub on the seller's gift cards", () => {
+  const [list] = scrubAll([raw("gift-cards-list", 1, {
+    request: {
+      method: "GET", path: "/v2/gift-cards?limit=200",
+      headers: { "Square-Version": "2026-09-16" }, body: null,
+    },
+    response: {
+      gift_cards: [{
+        id: "gftc:RealGiftCard0001", type: "DIGITAL", gan_source: "SQUARE",
+        state: "ACTIVE", gan: "7783320001234567",
+        balance_money: { amount: 2500, currency: "USD" },
+        customer_ids: ["RealCustomerId01"],
+      }],
+    },
+  })]);
+  const [card] = list.json.response.gift_cards;
+
+  it("numbers each card's id and number, and keeps its kind", () => {
+    assert.equal(card.id, "GIFT_CARD_ID_1");
+    assert.equal(card.gan, "GAN_1");
+    assert.deepEqual(card.customer_ids, ["CUSTOMER_ID_1"]);
+    assert.equal(card.state, "ACTIVE");
+    assert.equal(card.balance_money.amount, 2500);
+    assert.deepEqual(list.review, []);
+  });
+});
+
 describe("bin/fixtures/record", () => {
   const envFile = (text) => {
     const dir = mkdtempSync(join(tmpdir(), "record-"));

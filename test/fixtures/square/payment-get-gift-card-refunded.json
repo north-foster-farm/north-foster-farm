@@ -1,0 +1,66 @@
+{
+  "_source": {
+    "service": "square",
+    "environment": "sandbox",
+    "recorded": "2026-12-16",
+    "squareVersion": "2026-09-16",
+    "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
+  },
+  "status": 200,
+  "request": {
+    "method": "GET",
+    "path": "/v2/payments/PAYMENT_ID_20",
+    "headers": {
+      "Square-Version": "2026-09-16"
+    },
+    "body": null
+  },
+  "response": {
+    "payment": {
+      "id": "PAYMENT_ID_20",
+      "created_at": "2026-12-16T03:55:59.844Z",
+      "updated_at": "2026-12-16T03:56:20.907Z",
+      "amount_money": {
+        "amount": 800,
+        "currency": "USD"
+      },
+      "refunded_money": {
+        "amount": 800,
+        "currency": "USD"
+      },
+      "status": "COMPLETED",
+      "source_type": "EXTERNAL",
+      "location_id": "LOCATION_ID_1",
+      "order_id": "ORDER_ID_29",
+      "reference_id": "NFF-2610-FIXT",
+      "refund_ids": [
+        "REFUND_ID_9",
+        "REFUND_ID_10"
+      ],
+      "buyer_email_address": "customer@example.com",
+      "note": "North Foster Farm order NFF-2610-FIXT",
+      "customer_id": "CUSTOMER_ID_1",
+      "total_money": {
+        "amount": 800,
+        "currency": "USD"
+      },
+      "capabilities": [
+        "EDIT_AMOUNT_UP",
+        "EDIT_AMOUNT_DOWN",
+        "EDIT_TIP_AMOUNT_UP",
+        "EDIT_TIP_AMOUNT_DOWN"
+      ],
+      "external_details": {
+        "type": "OTHER_GIFT_CARD",
+        "source": "North Foster Farm gift card"
+      },
+      "receipt_number": "RECEIPT_NUMBER_11",
+      "receipt_url": "https://squareupsandbox.com/receipt/preview/PAYMENT_ID_20",
+      "application_details": {
+        "square_product": "ECOMMERCE_API",
+        "application_id": "APPLICATION_ID_1"
+      },
+      "version_token": "TOKEN_32"
+    }
+  }
+}

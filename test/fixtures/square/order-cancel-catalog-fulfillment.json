@@ -2,14 +2,14 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
   "status": 200,
   "request": {
     "method": "PUT",
-    "path": "/v2/orders/ORDER_ID_29",
+    "path": "/v2/orders/ORDER_ID_39",
     "headers": {
       "Square-Version": "2026-09-16",
       "Content-Type": "application/json"
@@ -20,7 +20,7 @@
         "version": 1,
         "fulfillments": [
           {
-            "uid": "FULFILLMENT_UID_19",
+            "uid": "FULFILLMENT_UID_26",
             "state": "CANCELED"
           }
         ]
@@ -29,11 +29,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_29",
+      "id": "ORDER_ID_39",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_23",
+          "uid": "LINE_ITEM_UID_33",
           "catalog_object_id": "CATALOG_OBJECT_ID_1",
           "catalog_version": 1793550941228,
           "quantity": "2",
@@ -65,8 +65,8 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_49",
-              "discount_uid": "APPLIED_DISCOUNT_UID_50",
+              "uid": "APPLIED_DISCOUNT_UID_62",
+              "discount_uid": "APPLIED_DISCOUNT_UID_63",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
@@ -86,7 +86,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_50",
+          "uid": "APPLIED_DISCOUNT_UID_63",
           "name": "Discount",
           "amount_money": {
             "amount": 500,
@@ -102,11 +102,11 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_19",
+          "uid": "FULFILLMENT_UID_26",
           "type": "PICKUP",
           "state": "CANCELED",
           "pickup_details": {
-            "pickup_at": "2026-12-22T14:00:00.000Z",
+            "pickup_at": "2026-12-23T14:00:00.000Z",
             "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
             "schedule_type": "SCHEDULED",
             "recipient": {
@@ -114,7 +114,7 @@
               "email_address": "customer@example.com",
               "phone_number": "+15555550100"
             },
-            "canceled_at": "2026-12-15T21:55:20.856Z"
+            "canceled_at": "2026-12-16T03:56:29.259Z"
           }
         }
       ],
@@ -122,8 +122,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T21:55:19.329Z",
-      "updated_at": "2026-12-15T21:55:20.848Z",
+      "created_at": "2026-12-16T03:56:28.129Z",
+      "updated_at": "2026-12-16T03:56:29.252Z",
       "state": "OPEN",
       "version": 2,
       "reference_id": "NFF-2610-FIXT",

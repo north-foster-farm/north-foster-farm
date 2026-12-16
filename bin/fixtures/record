@@ -679,6 +679,344 @@ rm -f "$OUT"
 key_refund 192 "$PROBE_PAYMENT" 100 any
 key_refund 193 "$PROBE_PAYMENT" 100 any
 
+# ---- Gift card money as a payment (#1029, step 5) -----------------------
+# Cases 1 to 15 of the design's "Sandbox recordings" (pull request #1070,
+# step 5 of docs/gift-cards.md once it lands). The bodies are written
+# by hand from the design, before any code builds them: each
+# starts from what our code sends today and is changed as the design
+# says. Square may refuse any of them (3, 8, 14 and 15 are the open
+# questions): a refusal is kept as its fixture and the run goes on, and
+# a later case that needs what was refused is skipped, with a line on
+# standard error.
+
+# A value from the last answer, or nothing; never stops the run.
+maybe() {
+  jq -r "$1 // empty" "$OUT"
+}
+# Whether the last answer was a 2xx.
+took() {
+  [ "${STATUS%"${STATUS#?}"}" = 2 ]
+}
+skip() {
+  echo "  (skipped $1: $2)" >&2
+}
+# One order line: line NAME QUANTITY CENTS -> its JSON.
+line() {
+  jq -nc --arg n "$1" --arg q "$2" --argjson a "$3" \
+    '{name: $n, quantity: $q, base_price_money: {amount: $a,
+      currency: "USD"}}'
+}
+# An order-scope discount or a delivery charge of CENTS, as JSON.
+store_credit() {
+  jq -nc --argjson a "$1" '{name: "Store credit", scope: "ORDER",
+    amount_money: {amount: $a, currency: "USD"}}'
+}
+delivery_fee() {
+  jq -nc --argjson a "$1" '{name: "Delivery fee",
+    calculation_phase: "SUBTOTAL_PHASE", taxable: false,
+    amount_money: {amount: $a, currency: "USD"}}'
+}
+
+COMPANY="$(jq -r .name "$ROOT/data/company.json")"
+GIFT_SOURCE="$(jq -nc --arg s "$COMPANY gift card" \
+  '{external: {source: $s, type: "OTHER_GIFT_CARD"}}')"
+CARD_SOURCE='{"sourceId": "cnon:card-nonce-ok"}'
+VENMO_SOURCE='{"external": {"source": "Venmo",
+  "sourceId": "FIXTURE-VENMO-3", "type": "SOCIAL"}}'
+HELD_CARD='.body.autocomplete = false | .body.delay_duration = "PT1H"'
+HELD='.body.autocomplete = false'
+AUTOCOMPLETE='.body.autocomplete = true'
+CHICKEN="Whole Chicken (per each), 3.5 - 3.9 lbs"
+CHICKENS="[$(line "$CHICKEN" 2 3000)]"
+CREDIT_15="[$(store_credit 1500)]"
+CARD_LINE="$(line "Gift card No. 2026-901" 1 2500 | jq -c \
+  '.item_type = "GIFT_CARD" | .note = "Sold in Rhode Island. No expiration."')"
+
+# An order of KIND (pickup, delivery, or none for no fulfillment) as our
+# code sends it, with its lines, discounts and service charges replaced
+# by the JSON arrays given ([] for none), and NOTE, if given, put in a
+# delivery's note before "heard via". Sets ORDER_ID and ORDER_TOTAL,
+# empty when Square refused it.
+#   hand_order NAME KIND LINES DISCOUNTS CHARGES [NOTE]
+hand_order() {
+  local name="$1" kind="$2" base="$2"
+
+  [ "$kind" = none ] && base=pickup
+  send "order-create-$name" square "$(pick create-order "$(margs \
+    --arg key "$K-$name" --arg kind "$base" --arg variationId "")" 2 \
+    | jq -c --arg c "$CUSTOMER_ID" --arg kind "$kind" \
+      --argjson lines "$3" --argjson discounts "$4" --argjson charges "$5" \
+      --arg note "${6:-}" '
+      .body.order.customer_id = $c
+      | .body.order.line_items = $lines
+      | del(.body.order.discounts, .body.order.service_charges)
+      | if ($discounts | length) > 0
+        then .body.order.discounts = $discounts else . end
+      | if ($charges | length) > 0
+        then .body.order.service_charges = $charges else . end
+      | if $kind == "none" then del(.body.order.fulfillments) else . end
+      | if $note == "" then . else
+          .body.order.fulfillments[0].delivery_details.note
+          |= sub(" · heard via"; " · \($note) · heard via") end')" any
+  ORDER_ID="$(maybe .response.order.id)"
+  ORDER_TOTAL="$(maybe .response.order.total_money.amount)"
+}
+
+# A payment of AMOUNT for ORDER_ID as createPayment sends it, from
+# SOURCE (as pay takes it), under KEY, changed by the jq filter EXTRA
+# (held, or autocomplete said outright). Sets PAID to its id, or to
+# nothing when Square refused it.
+#   hand_pay NAME AMOUNT SOURCE KEY EXTRA
+hand_pay() {
+  send "$1" square "$(pick create-payment "$(margs --arg key "$K" \
+    --arg orderId "$ORDER_ID" --arg customerId "$CUSTOMER_ID" \
+    --argjson amount "$2" --argjson source "$3")" 0 \
+    | rekey "$4" | jq -c "$5")" any
+  PAID="$(maybe .response.payment.id)"
+}
+
+# PayOrder as payZeroOrder sends it, with the payment ids given.
+#   pay_request ORDER KEY ID...
+pay_request() {
+  local order="$1" key="$2"
+
+  shift 2
+  pick pay-zero "$(margs --arg orderId "$order" --arg key "$key")" 0 \
+    | jq -c '.body.payment_ids = $ARGS.positional' --args "$@"
+}
+
+# Part of the split order's gift card payment back, as refundPayment
+# sends it. gift_refund NAME AMOUNT KEY WANT
+gift_refund() {
+  send "$1" square "$(pick refund "$(margs --arg paymentId "$SPLIT_GIFT" \
+    --argjson amount "$2" --arg key "$K-$3" \
+    --arg reason "Fixture gift card refund")" 0)" "$4"
+}
+
+# Leaves nothing approved or open behind a case that stopped early, and
+# keeps none of it: each payment cancelled, then the pickup order.
+#   tidy ORDER [PAYMENT...]
+tidy() {
+  local order="$1" payment args version
+
+  shift
+  for payment in "$@"; do
+    [ -n "$payment" ] || continue
+    send tidy-payment square "$(sq POST "/v2/payments/$payment/cancel")" any
+  done
+  send tidy-order square "$(sq GET "/v2/orders/$order")" any
+  if took; then
+    args="$(margs --arg orderId "$order" \
+      --argjson current "$(jq -c .response.order "$OUT")")"
+    send tidy-order square "$(pick cancel-order "$args" 0)" any
+    version="$(maybe .response.order.version)"
+    send tidy-order square "$(pick cancel-order "$args" 1 \
+      | jq -c --argjson v "${version:-0}" '.body.order.version = $v')" any
+  fi
+  rm -f "$RAW/tidy-payment.json" "$RAW/tidy-order.json"
+}
+
+# 1. A pickup, $60 of products less $15 of store credit: Square's total
+# is $45, which 2 to 7 pay as a held card payment and a held gift card
+# payment, completed together.
+hand_order split pickup "$CHICKENS" "$CREDIT_15" '[]'
+SPLIT_ORDER="$ORDER_ID"
+SPLIT_CARD=""
+SPLIT_GIFT=""
+SPLIT_PAID=""
+if [ -n "$SPLIT_ORDER" ]; then
+  # 2. The card's part, approved and held for an hour.
+  hand_pay payment-card-delayed "$((ORDER_TOTAL - 800))" "$CARD_SOURCE" \
+    "$K-split-card" "$HELD_CARD"
+  SPLIT_CARD="$PAID"
+  # 3. $8 of gift card money, approved and held.
+  hand_pay payment-gift-card-delayed 800 "$GIFT_SOURCE" "$K-split-giftcard" \
+    "$HELD"
+  SPLIT_GIFT="$PAID"
+  # 4. The order before PayOrder.
+  send order-get-split-approved square "$(sq GET "/v2/orders/$SPLIT_ORDER")"
+  if [ -n "$SPLIT_CARD" ] && [ -n "$SPLIT_GIFT" ]; then
+    # 5. PayOrder with both, then the same request again.
+    PAY_SPLIT="$(pay_request "$SPLIT_ORDER" "$K-split" \
+      "$SPLIT_CARD" "$SPLIT_GIFT")"
+    send order-pay-split square "$PAY_SPLIT" any
+    if took; then
+      SPLIT_PAID=yes
+      send order-pay-split-replay square "$PAY_SPLIT" any
+    fi
+  fi
+  if [ -n "$SPLIT_PAID" ]; then
+    # 6. Its two tenders, and each payment once completed.
+    send order-get-split-paid square "$(sq GET "/v2/orders/$SPLIT_ORDER")"
+    send payment-get-gift-card square "$(sq GET "/v2/payments/$SPLIT_GIFT")"
+    send payment-get-card-split square \
+      "$(sq GET "/v2/payments/$SPLIT_CARD")"
+  else
+    skip "5 (or its replay), 6, 7 and 13" \
+      "a held payment (2 or 3) or PayOrder (5) was refused"
+    tidy "$SPLIT_ORDER" "$SPLIT_CARD" "$SPLIT_GIFT"
+  fi
+else
+  skip "2 to 7 and 13" "the split order (1) was refused"
+fi
+
+# 8. A held card payment, then the rest as gift card money with
+# autocomplete on: whether the held path is the only one. What it made
+# is cancelled afterward and not kept.
+hand_order split-probe pickup "$CHICKENS" "$CREDIT_15" '[]'
+if [ -n "$ORDER_ID" ]; then
+  PROBE_ORDER="$ORDER_ID"
+  hand_pay payment-card-delayed-probe "$((ORDER_TOTAL - 800))" \
+    "$CARD_SOURCE" "$K-probe-card" "$HELD_CARD"
+  PROBE_CARD="$PAID"
+  if [ -n "$PROBE_CARD" ]; then
+    hand_pay payment-gift-card-autocomplete-part 800 "$GIFT_SOURCE" \
+      "$K-probe-giftcard" "$AUTOCOMPLETE"
+  else
+    skip "payment-gift-card-autocomplete-part" "the held card was refused"
+  fi
+  tidy "$PROBE_ORDER" "$PROBE_CARD"
+else
+  skip "the rest of 8" "order-create-split-probe was refused"
+fi
+
+# 9. The undo after a failed second payment: a held card payment
+# cancelled by id, a held gift card payment by its key, then the order.
+hand_order split-cancel pickup "$CHICKENS" "$CREDIT_15" '[]'
+if [ -n "$ORDER_ID" ]; then
+  CANCEL_ORDER="$ORDER_ID"
+  hand_pay payment-card-delayed-cancel "$((ORDER_TOTAL - 800))" \
+    "$CARD_SOURCE" "$K-cancel-card" "$HELD_CARD"
+  CANCEL_CARD="$PAID"
+  CANCEL_GIFT=""
+  if [ -n "$SPLIT_GIFT" ] || [ -z "$SPLIT_ORDER" ]; then
+    hand_pay payment-gift-card-delayed-cancel 800 "$GIFT_SOURCE" \
+      "$K-cancel-giftcard" "$HELD"
+    CANCEL_GIFT="$PAID"
+  else
+    skip "the gift card half of 9" "a held gift card payment (3) was refused"
+  fi
+  if [ -n "$CANCEL_CARD" ]; then
+    send payment-cancel-card square \
+      "$(sq POST "/v2/payments/$CANCEL_CARD/cancel")" any
+  fi
+  if [ -n "$CANCEL_GIFT" ]; then
+    send payment-cancel-by-key-gift-card square "$(jq -nc \
+      --arg v "$VERSION" --arg k "$K-cancel-giftcard" \
+      '{method: "POST", path: "/v2/payments/cancel",
+        headers: {"Square-Version": $v, "Content-Type": "application/json"},
+        body: {idempotency_key: $k}}')" any
+  fi
+  send order-get-split-canceled square \
+    "$(sq GET "/v2/orders/$CANCEL_ORDER")"
+  cancel_order order-cancel-split "$(margs --arg orderId "$CANCEL_ORDER" \
+    --argjson current "$(jq -c .response.order "$OUT")")"
+else
+  skip "the rest of 9" "order-create-split-cancel was refused"
+fi
+
+# 10. Gift card money alone, fees included: a delivery, $30 of products
+# and a $5 fee, paid by one $35 gift card payment.
+hand_order gift-card-only delivery "[$(line "$CHICKEN" 1 3000)]" '[]' \
+  "[$(delivery_fee 500)]"
+if [ -n "$ORDER_ID" ]; then
+  hand_pay payment-gift-card-full "$ORDER_TOTAL" "$GIFT_SOURCE" \
+    "$K-only-giftcard" "$AUTOCOMPLETE"
+  send order-get-gift-card-paid square "$(sq GET "/v2/orders/$ORDER_ID")"
+else
+  skip "the rest of 10" "order-create-gift-card-only was refused"
+fi
+
+# 11. Store credit on $40 of products and $2 of the $5 fee (a $3
+# delivery charge), and the $3 left as gift card money.
+hand_order credit-gift-card delivery \
+  "[$(line "$CHICKEN" 1 3000), $(line "Eggs, Grade A · Large" 1 1000)]" \
+  "[$(store_credit 4000)]" "[$(delivery_fee 300)]" \
+  "store credit paid \$2 of the fees"
+if [ -n "$ORDER_ID" ]; then
+  hand_pay payment-gift-card-rest "$ORDER_TOTAL" "$GIFT_SOURCE" \
+    "$K-rest-giftcard" "$AUTOCOMPLETE"
+else
+  skip "payment-gift-card-rest" "order-create-credit-gift-card was refused"
+fi
+
+# 12. Venmo's mix: a held SOCIAL payment and a held gift card payment,
+# completed together.
+hand_order venmo-split pickup "$CHICKENS" "$CREDIT_15" '[]'
+if [ -n "$ORDER_ID" ]; then
+  VENMO_ORDER="$ORDER_ID"
+  hand_pay payment-venmo-delayed "$((ORDER_TOTAL - 800))" "$VENMO_SOURCE" \
+    "$K-venmo-venmo" "$HELD"
+  VENMO_HELD="$PAID"
+  VENMO_GIFT=""
+  if [ -n "$SPLIT_GIFT" ] || [ -z "$SPLIT_ORDER" ]; then
+    hand_pay payment-gift-card-venmo-delayed 800 "$GIFT_SOURCE" \
+      "$K-venmo-giftcard" "$HELD"
+    VENMO_GIFT="$PAID"
+  else
+    skip "payment-gift-card-venmo-delayed" \
+      "a held gift card payment (3) was refused"
+  fi
+  VENMO_PAID=""
+  if [ -n "$VENMO_HELD" ] && [ -n "$VENMO_GIFT" ]; then
+    send order-pay-venmo-split square "$(pay_request "$VENMO_ORDER" \
+      "$K-venmo" "$VENMO_HELD" "$VENMO_GIFT")" any
+    took && VENMO_PAID=yes
+  fi
+  if [ -n "$VENMO_PAID" ]; then
+    send order-get-venmo-split-paid square \
+      "$(sq GET "/v2/orders/$VENMO_ORDER")"
+  else
+    skip "the rest of 12" "a held payment or PayOrder of 12 was refused"
+    tidy "$VENMO_ORDER" "$VENMO_HELD" "$VENMO_GIFT"
+  fi
+else
+  skip "the rest of 12" "order-create-venmo-split was refused"
+fi
+
+# 13. $3, then $5, of the split order's $8 of gift card money refunded,
+# the last read back once finished, then a refund past what is left.
+if [ -n "$SPLIT_PAID" ]; then
+  gift_refund refund-gift-card-part 300 gc-part 2
+  gift_refund refund-gift-card-rest 500 gc-rest 2
+  GIFT_REFUND="$(maybe .response.refund.id)"
+  if [ -n "$GIFT_REFUND" ]; then
+    for _ in 1 2 3 4 5 6; do
+      send refund-get-gift-card square "$(sq GET "/v2/refunds/$GIFT_REFUND")"
+      [ "$(maybe .response.refund.status)" = COMPLETED ] && break
+      sleep 2
+    done
+  fi
+  send payment-get-gift-card-refunded square \
+    "$(sq GET "/v2/payments/$SPLIT_GIFT")"
+  gift_refund refund-gift-card-too-large 100 gc-big 4
+fi
+
+# 14. A card's line as Square's GIFT_CARD kind, with no Square gift card
+# behind it: no fulfillment, paid by card, and the seller's own gift
+# cards listed before and after (scrub numbers each card's id and GAN).
+send gift-cards-list-before square "$(sq GET "/v2/gift-cards?limit=200")" \
+  any
+hand_order gift-card-item-type none "[$CARD_LINE]" '[]' '[]'
+if [ -n "$ORDER_ID" ]; then
+  hand_pay payment-gift-card-item-type "$ORDER_TOTAL" "$CARD_SOURCE" \
+    "$K-item-type-card" '.'
+  send order-get-gift-card-item-type square \
+    "$(sq GET "/v2/orders/$ORDER_ID")"
+else
+  skip "the payment and read of 14" \
+    "order-create-gift-card-item-type was refused"
+fi
+send gift-cards-list-after square "$(sq GET "/v2/gift-cards?limit=200")" \
+  any
+
+# 15. The same line beside a product with a line-item discount.
+MEMBER_LINE="$(line "$CHICKEN" 2 3000 \
+  | jq -c '.applied_discounts = [{discount_uid: "member-price"}]')"
+hand_order gift-card-item-type-mixed pickup "[$MEMBER_LINE, $CARD_LINE]" \
+  '[{"uid": "member-price", "name": "Member price", "scope": "LINE_ITEM",
+  "amount_money": {"amount": 600, "currency": "USD"}}]' '[]'
+
 # ---- The catalog and stock ----------------------------------------------
 # No function of ours searches the sandbox catalog any more (staging's
 # stock reads production's /api/stock, 2026-10-28), so this lookup of a
@@ -712,6 +1050,19 @@ send orders-search-recent square "$(pick find-paid "$(margs)" 0)"
 send orders-search-open square "$(pick search-open "$(margs)" 0)"
 send orders-search-customer square "$(pick customer-orders \
   "$(margs --arg customerId "$CUSTOMER_ID")" 1)"
+# Step 5, case 7: the split order as findPaid reads it, kept once the
+# search lists it with both tenders.
+if [ -n "$SPLIT_PAID" ]; then
+  for _ in 1 2 3 4 5; do
+    send orders-search-split square "$(pick find-paid "$(margs)" 0)"
+    jq -e --arg id "$SPLIT_ORDER" '[.response.orders[]?
+      | select(.id == $id) | (.tenders // []) | length] == [2]' "$OUT" \
+      > /dev/null && break
+    sleep 2
+  done
+else
+  skip "orders-search-split (7)" "the split order was never paid"
+fi
 
 # ---- The member code on the profile (#131): reference_id alone ---------
 ARGS="$(margs --argjson found true)"

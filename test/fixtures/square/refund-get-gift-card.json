@@ -1,0 +1,35 @@
+{
+  "_source": {
+    "service": "square",
+    "environment": "sandbox",
+    "recorded": "2026-12-16",
+    "squareVersion": "2026-09-16",
+    "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
+  },
+  "status": 200,
+  "request": {
+    "method": "GET",
+    "path": "/v2/refunds/REFUND_ID_10",
+    "headers": {
+      "Square-Version": "2026-09-16"
+    },
+    "body": null
+  },
+  "response": {
+    "refund": {
+      "id": "REFUND_ID_10",
+      "status": "COMPLETED",
+      "amount_money": {
+        "amount": 500,
+        "currency": "USD"
+      },
+      "payment_id": "PAYMENT_ID_20",
+      "order_id": "ORDER_ID_36",
+      "created_at": "2026-12-16T03:56:19.317Z",
+      "updated_at": "2026-12-16T03:56:20.907Z",
+      "location_id": "LOCATION_ID_1",
+      "reason": "Fixture gift card refund",
+      "destination_type": "EXTERNAL"
+    }
+  }
+}

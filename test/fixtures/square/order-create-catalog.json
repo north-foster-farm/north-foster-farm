@@ -2,7 +2,7 @@
   "_source": {
     "service": "square",
     "environment": "sandbox",
-    "recorded": "2026-12-15",
+    "recorded": "2026-12-16",
     "squareVersion": "2026-09-16",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
@@ -15,7 +15,7 @@
       "Content-Type": "application/json"
     },
     "body": {
-      "idempotency_key": "IDEMPOTENCY_KEY_53",
+      "idempotency_key": "IDEMPOTENCY_KEY_77",
       "order": {
         "location_id": "LOCATION_ID_1",
         "reference_id": "NFF-2610-FIXT",
@@ -44,7 +44,7 @@
                 "phone_number": "+15555550100"
               },
               "schedule_type": "SCHEDULED",
-              "pickup_at": "2026-12-22T14:00:00.000Z",
+              "pickup_at": "2026-12-23T14:00:00.000Z",
               "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder"
             }
           }
@@ -64,11 +64,11 @@
   },
   "response": {
     "order": {
-      "id": "ORDER_ID_29",
+      "id": "ORDER_ID_39",
       "location_id": "LOCATION_ID_1",
       "line_items": [
         {
-          "uid": "LINE_ITEM_UID_23",
+          "uid": "LINE_ITEM_UID_33",
           "catalog_object_id": "CATALOG_OBJECT_ID_1",
           "catalog_version": 1793550941228,
           "quantity": "2",
@@ -100,8 +100,8 @@
           },
           "applied_discounts": [
             {
-              "uid": "APPLIED_DISCOUNT_UID_49",
-              "discount_uid": "APPLIED_DISCOUNT_UID_50",
+              "uid": "APPLIED_DISCOUNT_UID_62",
+              "discount_uid": "APPLIED_DISCOUNT_UID_63",
               "applied_money": {
                 "amount": 500,
                 "currency": "USD"
@@ -121,7 +121,7 @@
       ],
       "discounts": [
         {
-          "uid": "APPLIED_DISCOUNT_UID_50",
+          "uid": "APPLIED_DISCOUNT_UID_63",
           "name": "Discount",
           "amount_money": {
             "amount": 500,
@@ -137,11 +137,11 @@
       ],
       "fulfillments": [
         {
-          "uid": "FULFILLMENT_UID_19",
+          "uid": "FULFILLMENT_UID_26",
           "type": "PICKUP",
           "state": "PROPOSED",
           "pickup_details": {
-            "pickup_at": "2026-12-22T14:00:00.000Z",
+            "pickup_at": "2026-12-23T14:00:00.000Z",
             "note": "On-farm pickup · prefers text · pickup 9:00 AM – 12:00 PM · heard via Fixture recorder",
             "schedule_type": "SCHEDULED",
             "recipient": {
@@ -156,8 +156,8 @@
         "order_flow": "order-page",
         "site_version": "1.0.0"
       },
-      "created_at": "2026-12-15T21:55:19.329Z",
-      "updated_at": "2026-12-15T21:55:19.329Z",
+      "created_at": "2026-12-16T03:56:28.129Z",
+      "updated_at": "2026-12-16T03:56:28.129Z",
       "state": "OPEN",
       "version": 1,
       "reference_id": "NFF-2610-FIXT",
