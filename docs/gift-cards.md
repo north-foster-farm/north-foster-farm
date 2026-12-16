@@ -39,7 +39,11 @@ two balances, "Gift card balance" and "Store credit").
 | Covers | Products, then the delivery fee, then the outside-area fee | The same, and first (2026-12-15: products only) |
 | Voided for abuse | Never | `groups credit --void` |
 | On account deletion | Reissued as a new card | Given up |
-| In Square | Order discount "Gift card", and lower fee charges | Order discount "Store credit", and lower fee charges (2026-12-15: the discount alone) |
+| In Square | A payment of the "other gift card" kind (step 5, 2026-12-15: an order discount "Gift card", and lower fee charges) | Order discount "Store credit", and lower fee charges (2026-12-15: the discount alone) |
+
+The order page names the sum "balance" since James approved its
+mock-up (step 5). Which word the customer reads everywhere else is
+open choice A there.
 
 Both live in the ledger `lib/credit.mjs` already keeps, one record
 per account under `credit/<address hash>` in the customers store. An
@@ -281,10 +285,13 @@ Square gets one custom line for each card, "Gift card No. 2026-002",
 untaxed and outside every discount, with the note "Sold in Rhode
 Island. No expiration." Square applies an order-scope discount to
 every line, so an order with a card line sends each discount (the
-tier, a code, store credit, gift card money) as line-item discounts
-split across the product lines, which sum to the discount checkout
-works out (`lib/square-card-lines.mjs`, 2026-12-15). A product-only
-order keeps its order-scope discounts.
+tier, a code, store credit) as line-item discounts split across the
+product lines, which sum to the discount checkout works out
+(`lib/square-card-lines.mjs`, 2026-12-15). A product-only order
+keeps its order-scope discounts. (Step 5, 2026-12-15: gift card money
+was among those discounts.) The line is Square's plain `ITEM` kind,
+so Square counts the sale as a sale that day. Step 5 says what that
+does to the farm's reports.
 
 **What goes out.** The buyer's confirmation lists each card by
 number and attaches one numbered receipt PDF per card, in the
@@ -396,14 +403,17 @@ you've used enough of your credit to make room."
 
 ## Paying with credit
 
-Nothing applies by itself. The order page's Place your order pane
-shows a signed-in customer with credit one checkbox, "Use credit
-($95)", for both kinds together, unchecked at first, and none to a
-customer with no credit. Checked, the cart shows one row, "Credit",
-above the total, and the request carries `use: { credit: true,
-giftCard: true }`. Unchecked, both are false. (2026-12-15: a box and
-a row for each balance, "Use gift card balance ($50)" and "Use store
-credit ($12)".) The server reads each flag as it did.
+Nothing applies by itself. Inside the payment box, above the Square
+and PayPal buttons, a signed-in customer with a balance sees one
+switch, "Use my $23 balance", off at first, and a customer with none
+sees nothing. On, the cart shows a "Credit" row and a "Gift card"
+row above the total, each only when that kind pays something, and
+the request carries `use: { credit: true, giftCard: true }`. Off,
+both are false. Step 5 gives the switch. (Step 5, 2026-12-15: one
+checkbox in the Place your order pane, "Use credit ($95)", and one
+cart row "Credit" for both kinds. Before that, a box and a row for
+each balance.)
+The server reads each flag as it did.
 
 Store credit comes off first, oldest grant first, then gift card
 money. Both cover the same things: the products after discounts,
@@ -413,34 +423,47 @@ gift card in the cart. (2026-12-15: store credit covered the
 products alone.)
 
 On the order record, `totals.credit` and `totals.giftCard` hold what
-each kind paid, `totals.giftCardFee` the part of the gift card money
-that went to fees, and `totals.creditFee` the part of the store
-credit that did, each fee field only when above zero (`creditFee`
-added 2026-12-15). `payments` lists them after the money payment:
-money, then `{ via: "giftcard" }`, then `{ via: "credit" }`. An order
-that credit covers in full takes no card. The customer's
-confirmation and the account's order view show one row, "Credit",
+each kind paid, and `totals.creditFee` the part of the store credit
+that went to fees, only when above zero (`creditFee` added
+2026-12-15). `payments` lists them after the money payment: money,
+then `{ via: "giftcard", squarePaymentId }`, then `{ via: "credit" }`.
+(Step 5, 2026-12-15: `totals.giftCardFee` held the part of the gift
+card money that went to fees, and the gift card payment had no Square
+id.) An order the balance covers in full takes no card. The
+customer's confirmation and the account's order view show one row
 with the sum of both kinds. The farm's notice names each.
 
-Square gets each kind's share of the products as a named order
-discount, "Store credit" and "Gift card". Square applies no discount
-to a service charge, so credit of either kind spent on fees lowers
-the charges Square is sent: the "Delivery fee" charge first, then the
+Store credit is a discount and gift card money is a payment (James,
+2026-12-15, option B). Square gets the store credit's share of the
+products as an order discount, "Store credit". Square applies no
+discount to a service charge, so store credit spent on fees lowers the
+charges Square is sent: the "Delivery fee" charge first, then the
 "Outside-area fee" charge, and a charge brought to zero is left off
-the order. A note on the order says what each kind paid of the fees. Square's
-total then equals the money due. The sale of the card was already
-counted as a sale in Square, so taking the value off at redemption
-keeps the money from being counted twice, as James worked out for
-2026-001. The site's
-own records hold the full picture: `giftcards report` lists every
-sale, every dollar redeemed and what is still owed.
+the order. A note on the order says what store credit paid of the
+fees. Gift card money is one payment on the Square order, of Square's
+"other gift card" kind, for all it paid, products and fees alike, so
+it lowers no charge. Square's total is then the money due plus the
+gift card money, and its payments add up to it. Step 5 gives every
+mix. (Step 5, 2026-12-15: gift card money was a second discount,
+"Gift card", and lowered the fee charges as store credit does, so
+Square's total was the money due and the sale's value was taken off
+at redemption.) The site's own records hold the full picture:
+`giftcards report` lists every sale, every dollar redeemed and what
+is still owed.
 
 ## Refunds, changes and cancellations
 
 A refund walks an order's payments newest first, as it does today:
 store credit goes back first, then gift card money, then the card or
 Venmo payment. Each goes back to the ledger entries it came from,
-each kind to its own, the part that paid fees included. The
+each kind to its own, the part that paid fees included. Gift card
+money that went back to the ledger is also refunded on Square, out
+of the order's gift card payment, for the same amount, so Square's
+books agree. Square moves no money for it. An order recorded before
+step 5 has no Square gift card payment, and its gift card money goes
+back to the ledger alone. (Step 5, 2026-12-15: no refund of a balance
+asked anything of Square.) Step 5 says what the farm sees and what a
+refund made in Square's dashboard does. The
 customer's cancel email names all of it credit: "We put $35 back on
 your account as credit." and, for the money, "A refund of $25 is on
 its way." (2026-12-15: one refund line for both.) A change to a paid
@@ -572,10 +595,12 @@ card and carries a printed card's PDF.
 
 The order confirmation and the packing slip gain one line for the
 credit used, both kinds together: "Credit: $35" and "Paid by card
-and credit." The farm's order notice gains a line for each kind,
-"Store credit −$10" and "Gift card −$25", and says "from store
-credit" and "from a gift card". The account page's head shows one
-line, "Credit: $95", and none while both kinds are zero. An order
+and credit." The farm's order notice lists "Store credit −$10" among
+the discounts and the gift card money among the payments, "$25 from
+a gift card", and says "from store credit" and "from a gift card".
+(Step 5, 2026-12-15: the notice listed "Gift card −$25" as a
+discount. Step 5's "Words for James" gives the customer's rows.) The
+account page's head shows one line, "Credit: $95", and none while both kinds are zero. An order
 credit covers in full reads "Your credit covers this order: $55,
 nothing to pay." "Your payment of $0 came through" goes. (2026-12-15:
 the customer read a line for each balance, "Store credit: $45" and
@@ -592,7 +617,8 @@ bin/nff giftcards issue --amount N --buyer <email> [--buyer-name ..]
                         [--paid cash|venmo|check|card]
                         [--square-order <id>] [--number YYYY-NNN]
                         [--sold YYYY-MM-DD] [--no-send] [--dry-run]
-bin/nff giftcards redeem <number> --amount N [--note ..]
+bin/nff giftcards redeem <number> --amount N [--square-order <id>]
+                        [--note ..]
 bin/nff giftcards claim <number> --to <email>
 bin/nff giftcards resend <number> [--to <email>]
 bin/nff giftcards void <number> --reason ..
@@ -635,8 +661,12 @@ lets go after an hour. `--paid card` needs `--square-order`, and records
 file, no Square write, no email, no log line. `print` writes its
 sheet for its owner alone (mode 0600), never over a file, and makes
 no card when the sheet cannot be written. `redeem` takes value off a
-card presented in person: the farm rings the same amount in Square
-as a discount named for the card. `claim` moves a card to a customer's account for them.
+card presented in person: the farm rings the sale with its usual
+discounts and takes the card in Square as an "Other gift card"
+payment for the same amount. With `--square-order` it first checks
+that sale, as step 5's "The register" says. (Step 5, 2026-12-15: the
+farm rang the amount as a discount named for the card.) `claim`
+moves a card to a customer's account for them.
 
 Every command that changes a production record writes a log line:
 who, the action, the card's number, the amounts before and after,
@@ -671,8 +701,10 @@ There is no cap on what one buyer spends in a day (James,
 
 ## Build order
 
-Four pull requests into `next`. Each has criteria tests first, then
-the build, then review by qa and security.
+Steps 1 to 4 were four pull requests into `next`, all landed. Step 5
+is four more. Each has criteria tests first, then the build, then
+review by qa and security. (2026-12-15: this said four pull
+requests, before step 5.)
 
 ### 1. Two balances on the ledger
 
@@ -746,7 +778,8 @@ the build, then review by qa and security.
    money spent on products. Either kind spent on fees lowers the
    delivery charge, then the outside-area charge, by that amount, and
    Square's total equals the money due. (2026-12-15: gift card money
-   alone paid fees.)
+   alone paid fees. Step 5's 5.1 replaces this criterion for gift
+   card money, which becomes a payment.)
 8. A full refund returns the store credit, then the gift card money,
    then the money payment, each to where it came from. A partial
    refund takes them in that order.
@@ -756,7 +789,7 @@ the build, then review by qa and security.
    (2026-12-15: a checkbox for each balance.)
 10. Checking the box redraws the cart with one "Credit" row and a
     lower total. Unchecking it restores them. (2026-12-15: a row for
-    each balance.)
+    each balance. Step 5's 5.3 replaces 9 and 10 with the switch.)
 11. The account page shows one line, "Credit: $95", both kinds
     together, with no expiry date, and none while both are zero.
     (2026-12-15: the gift card balance and the store credit as two
@@ -1008,23 +1041,862 @@ that the refusal of a 21st card carries only its own error.
     groups with a phone's shape are refused, as "Plain words" gives
     them. (#1066)
 
+### 5. Gift card money is a payment
+
+James, 2026-12-15, option B: "Gift card money becomes a payment, and
+store credit stays a discount in Square." To the farm, list price is
+the expected value, so a discount reads as money given away. A gift
+card is a currency that only works at the farm: selling one converts
+dollars into it, and spending one is paying in it. And "using a gift
+card must never cost a customer another discount."
+
+What a customer pays does not change. The spend order stays: store
+credit first, then gift card money, each over the products after
+discounts, then the delivery fee, then the outside-area fee. Only
+what Square and the farm are told changes.
+
+#### The record
+
+- **Store credit** stays the "Store credit" order discount on the
+  products, and on the fees it lowers the charges, as built ("Store
+  credit on fees" below). A buying group host's or member's reward is
+  store credit, never a gift card, so in Square it stays a discount
+  (James, 2026-12-15, about 22:20 ET).
+- **Gift card money** is one payment on the Square order:
+  `source_id: "EXTERNAL"`, `external_details: { type:
+  "OTHER_GIFT_CARD", source: "North Foster Farm gift card" }`, for
+  `totals.giftCard`, products and fees alike. It makes no "Gift card"
+  discount and lowers no fee charge. `totals.giftCardFee` is no
+  longer written.
+- **Square's total** is `totals.total` plus `totals.giftCard`, and
+  the Square order's payments add up to it. `totals.total` stays the
+  money due, as every reader of it takes it now.
+- **The order's `payments`** keep their order: the money payment,
+  then `{ via: "giftcard", method: "giftcard", amount,
+  squarePaymentId }`, then `{ via: "credit", method: "credit",
+  amount }`. The money payment and its `via` (`square` or `venmo`)
+  are as today. An order the balance covers in full is recorded
+  `via: "giftcard"` when gift card money paid any of it, else
+  `via: "credit"`, as today.
+
+Readers that change: `buildOrder`, `feeCharges` and `feeNotes`
+(`lib/square-shapes.mjs`), `balancesUsed` and `balanceFields`
+(`giftCardFee` goes), `createPayment`, `payZeroOrder` (it becomes
+`payOrder` with a list of ids), `findPaid`, `recordFound`,
+`payWithSquare`, `payWithCredit`, `recordOnSquare` and `syncSquare`
+(`lib/checkout.mjs`), `refundPayments` (`lib/admin.mjs`),
+`applyRefundEvent` (`lib/payments.mjs`), the farm's totals block and
+payment phrase (`lib/templates.mjs`), and the fake
+(`lib/fake-square.mjs`). The packing slip, the account page,
+`paidWith`, `refundPlan`, `wentBack` and every edit read the payments
+list as they do now and change only in their words (open choice A).
+
+#### Checkout, every mix
+
+Square takes more than one payment on an order only when each is
+created with `autocomplete: false` and `PayOrder` completes them
+together. A payment with `autocomplete: true` must equal the order's
+total: the sandbox refused a part payment with `ORDER_TOTAL_MISMATCH`
+and voided it (`payment-under-total`, recorded 2026-12-15). The site
+has never put two payments on one Square order.
+
+Each attempt's keys come from `attemptKey` (32 characters), as now:
+`<k>-order` for CreateOrder, `<k>-payment` for the money payment,
+`<k>-giftcard` for the gift card payment (new, 41 characters), and
+`<k>-pay` for PayOrder, which `payZeroOrder` already uses. An order
+is paid either at zero or in parts, never both, so the two uses of
+`-pay` never meet.
+
+The ledger holds come off before any money moves, and the order
+record is written once the money is in, both as today. What runs in
+between, for each mix:
+
+1. **Store credit alone, covering the order.** As today: CreateOrder,
+   PayOrder with no payment ids, the record `via: "credit"`.
+2. **Gift card money covering what store credit leaves,** on a pickup
+   or a delivery with fees: CreateOrder, one gift card payment for
+   the Square order's whole total with `autocomplete: true`, the
+   record. A failure Square may retry keeps the holds and answers
+   503, as today. Any other cancels the Square order and gives the
+   holds back.
+3. **Gift card money and a card or a wallet** (Apple Pay, Google
+   Pay): CreateOrder, the card payment with `autocomplete: false` and
+   `delay_duration: "PT1H"`, the gift card payment with
+   `autocomplete: false`, PayOrder with both ids, the record. A
+   declined card is handled as today: the Square order is cancelled,
+   the holds go back, and no gift card payment was made. After
+   PayOrder the site reads the card payment again (GetPayment) for
+   its receipt link: an approval never has one, and PayOrder answers
+   with the order, not its payments (recording 6). (2026-12-15: this
+   read the link after PayOrder only when the approval had none.)
+4. **Gift card money and Venmo.** PayPal captures first, after the
+   holds, as today. Then `recordOnSquare` makes the Square order, the
+   Venmo payment (`SOCIAL`) and the gift card payment, each with
+   `autocomplete: false`, and PayOrder. The money is in at PayPal, so
+   a Square failure still records the order with `square: null`,
+   alerts the farm as today, and leaves the jobs' `syncSquare` to
+   make all of it again under the same keys. A held external payment
+   carries no `delay_action`, so Square never voids one, and a late
+   `syncSquare` finds its held payments still there (recordings 3 and
+   12).
+5. **Gift card money and Cash App Pay.** As a card, if Square takes a
+   Cash App Pay payment with `autocomplete: false`, which is
+   unverified. Until a staging check says so, the order page offers no
+   Cash App Pay while the switch is on and gift card money leaves
+   money due.
+
+Store credit adds its discount to any of these and lowers the fee
+charges by its share of the fees. Gift card money pays whatever store
+credit leaves, fees included, inside its one payment.
+
+**When the second payment fails after the first is in.** On the card
+path the first is an approval, not a charge. A gift card payment
+cannot be declined, so it, or PayOrder, fails only when Square can't
+be reached or answers wrong. The request retries until its deadline,
+as now. Then it cancels what it made: the gift card payment by its
+key (`CancelPaymentByIdempotencyKey`, since its answer may be lost),
+the card payment (`CancelPayment`), then the fulfillment and the
+Square order, as `cancelOrder` does now. Cancelling by key answers 200
+with an empty body, so the site confirms it by reading the order: a
+cancelled gift card payment leaves the order's tenders, and a
+cancelled card stays among them with `card_details.status:
+"VOIDED"` (recording 9). Only once the order shows both does it give
+the holds back and answer 503, so the page's retry starts afresh.
+(2026-12-15: this took Square's answers to the cancels as the
+confirmation.) When Square cannot confirm, the holds stay, the answer
+is 503, and the next attempt finishes the earlier one: `findPaid`
+finds its Square order, the approved card payment is never charged
+again, the attempt makes any missing gift card payment under its own
+keys, and PayOrder completes both. Square itself voids a card
+approval no PayOrder reached after an hour (`delay_action:
+"CANCEL"`, `delayed_until` an hour on, recording 2). It never voids a
+held gift card payment, which has no delay at all (recording 3), so
+the checkout's abandon, a day on, must cancel by key every approval
+still standing, the gift card's above all, before it gives the holds
+back. (2026-12-15: this said Square voided any approval after the
+hour.) On the Venmo path the money is in at PayPal and nothing is
+undone: Square's copy is the farm's books, finished by `syncSquare`.
+
+**`findPaid`** reads every tender on an order with the attempt's
+`reference_id`, then each tender's payment (GetPayment, as it does
+now for the first), and sorts them by the payment, never the tender.
+The tender cannot tell them apart: a gift card payment and Venmo's
+are both `type: "OTHER"`, Venmo's with `other_details.source:
+"Venmo"` and the gift card's with no `other_details` at all
+(recordings 6 and 12). The payment's `source_type` and
+`external_details.type` (`SOCIAL` or `OTHER_GIFT_CARD`) sort money
+from gift card money. An unfinished attempt shows its approvals as
+tenders already, the card's with `card_details.status:
+"AUTHORIZED"`, while `net_amount_due_money` still holds the whole
+total and the payments read `APPROVED` (recording 4). After PayOrder
+the same order has `net_amount_due_money` 0, the card `CAPTURED` and
+the payments `COMPLETED`, and its state stays `OPEN` for its
+fulfillment (recordings 5 and 6). So a found payment that is
+`APPROVED` on an order still owing is unfinished, never paid: today
+`findPaid` takes `APPROVED` as paid, which under step 5 would record
+an order whose gift card payment was never completed. (2026-12-15:
+this sorted by tender and took any completed or approved payment as
+found.) A later attempt records the order when the money matches
+`totals.total` and the gift card money `totals.giftCard`, running
+PayOrder first on payments still approved. SearchOrders lists a
+split order with both tenders (recording 7). A Venmo payment found
+by a card attempt is refused as
+unreconciled, as today. Today `findPaid` reads only an order's first
+payment, so it misses an order whose first payment was voided and a
+later one completed, and under step 5 it would read the gift card
+payment as Venmo.
+
+**On the resumable jobs base.** Checkout stays a job without steps
+(`docs/resumable-jobs.md`, "Checkout"): the claim lets one attempt at
+a time touch the submission, and the two payments are calls inside
+that attempt, not steps, since every attempt brings its own token and
+keys. Two things are added. The attempt saves its number
+(`state.split: { attempt }`) with `saveJob` before its card payment,
+so a later attempt and the abandon know whose keys to finish or
+cancel. The abandon cancels by key the approvals of the attempt it
+names before it gives the holds back. Phase 5 (checkout on the base)
+lands first, and 5.1 builds on it.
+
+#### The discount is untouched
+
+"Using a gift card or credit never changes which discount an order
+gets, or its amount." Every threshold is computed before either kind
+of balance, in `computeTotals`, and step 5 changes none of them:
+
+- the bulk tier, on the products' list price total
+- the group discount and a code, on the same total
+- the member price and Friends and family, per item
+- family, the whole of the products
+- free delivery, the products' list price total against
+  `feeWaivedAt`
+- a pass or a perk that waives the fee, which reads no balance
+- the delivery minimum, the products less the winning discount
+
+Both kinds come off after the winning discount, so a customer pays
+what they pay today in every case. On the site no case was found
+where today's math costs a customer a discount. At the register one
+may: a card rung as a discount sits among the sale's discounts, so
+whether it shrinks another or keeps one from applying depends on how
+the farm rings the sale, which nobody has checked. Taking the card as
+a payment ends the question.
+
+#### Store credit on fees
+
+It stays. Store credit is money the farm gives, so a discount is the
+true record of it, and Square applies no discount to a fee. Store
+credit spent on fees keeps lowering the fee charges, with the note
+saying how much, and the customer pays the same.
+
+#### Refunds, edits and cancellations
+
+A refund still walks the payments newest first: store credit, then
+gift card money, then money (James's standing rule). For each part,
+`refundPayments` in `lib/admin.mjs` does this:
+
+- **Store credit** goes back on the ledger, as now. Square is asked
+  nothing, since it was a discount.
+- **Gift card money** goes back on the ledger first, as now, with the
+  refund's key as its `refundId`. Then `RefundPayment` on the order's
+  gift card payment for the same amount, under the same key. Square
+  refunds an external payment through the API and moves no money:
+  the gift card payment's own refunds, $3 and then $5 of $8, each
+  answered `PENDING`, then `COMPLETED` with `destination_type:
+  "EXTERNAL"`, the payment then reads `refunded_money` $8, and a
+  refund past what is left is refused with `REFUND_AMOUNT_INVALID`
+  (recording 13, which confirms what `refund-create-full-external`
+  showed for a Venmo payment). The refund entry keeps
+  `via: "giftcard"` and gains Square's refund id. A gift card payment
+  with no Square id, from before step 5, is refunded on the ledger
+  alone.
+- **Money** goes back as now.
+
+When Square's copy fails, the ledger already holds the money and the
+refund is recorded with no Square id. The farm is alerted
+(`square.refund_copy_failed`) with the order and the command,
+`bin/nff orders refund <id>`, which run again under the same key
+finds the ledger's lines and makes only Square's refund. On the
+resumable jobs base (phase 7), a gift card item takes a third step
+after `return-<i>`: `copy-<i>`, an outside step under the same key.
+`docs/resumable-jobs.md`, "Refunds", needs that line before phase 7
+is built.
+
+A lowered order returns money by the same rule. A raised order is
+paid in money on a change order, as now. A cancel is a full refund.
+
+Until per-item refunds ship next release (#1069, Per-item refund
+requests, with a refund window), a new refund asked for while an
+earlier refund of the same order is unfinished is refused with an
+error, and nothing changes. The farm handles it by hand. Finishing
+the same refund, `bin/nff orders refund <id>` with no amount, is not
+a new one (James, 2026-12-15, about 22:20 ET). Nothing here designs
+per-item requests.
+
+**Refunds made in Square's dashboard.** The farm refunds through both
+the site's command and Square's dashboard, likely until there is a
+point-of-sale app (James, 2026-12-15, about 22:20 ET). Square refunds
+per payment: the dashboard returns money to the card, and for an
+"other gift card" payment it records the refund and moves no money,
+as it does for Venmo's external payment. Store credit is a discount,
+not a payment, so the dashboard has nothing to return it from.
+Unverified, and checked by hand in the sandbox's dashboard: on a sale
+with two payments, whether the dashboard lets the farm choose which
+one a refund comes out of, or splits it by a rule of its own.
+
+The webhook gets one `refund.*` event per payment refunded, with the
+payment's id and the amount, so the site always knows where a refund
+went:
+
+- **Out of the card:** recorded as money, as now.
+- **Out of the gift card payment:** the amount goes back on the
+  account's ledger once, keyed on Square's refund id, and is recorded
+  as credit back with `via: "giftcard"`, never as money. The farm's
+  notice says so. Such a refund never counts toward the value of
+  cards the order bought.
+- **The site's own refund,** made by the command, is known by its
+  Square id, or by the live refund claim while the command's write is
+  still to land, as a Venmo refund's Square copy is now, and changes
+  nothing.
+
+A dashboard refund made while the command's refund of the same order
+is unfinished cannot be stopped. The webhook records it and the farm
+is alerted. The command's rerun then meets a payment holding less
+than its plan, Square refuses the excess, the refund stops there, and
+the farm finishes it by hand, as the rule above says.
+
+**A dashboard refund of everything.** Square's dashboard can return
+the card money and the gift card money, never the store credit,
+which Square holds as a discount. When the dashboard has refunded
+every payment Square holds for an order in full, the site puts the
+order's store credit back on the customer's account too, keyed on
+the last Square refund's id so it goes back once, closes the order
+as its own cancel would, and tells the farm (James, 2026-12-15, about
+22:58 ET, open choice C, option a). A partial dashboard refund never
+returns store credit. (2026-12-15: this case was open, and the store
+credit stayed spent with the site's order left open.)
+
+Two cases the site cannot put right by itself, each named in the
+farm's notice:
+
+1. **The refund order breaks.** The farm may refund the card while
+   the store credit and gift card money stay spent, so the customer
+   gets money where James's rule would have returned balance first.
+   The site records what happened and cannot take a card refund back.
+   The cost is money out that the rule would have kept as balance.
+2. **An order store credit alone covered** has no payment in Square,
+   so the dashboard can refund nothing on it. The farm uses the
+   command.
+
+The dashboard adds one branch to the webhook and the full-refund
+rule. It does not complicate the design much.
+
+The CLI prints each part ("$15 back as store credit, $8 back as gift
+card money, $49 refunded to Visa ending 4242"). Square shows the
+card's refund and a refund of the same $8 to "Other gift card". The
+farm's notice names each.
+
+#### The card sale in the farm's reports
+
+With gift card money a payment, Square's total collected exceeds
+deposits by the gift card money spent, as it already does by Venmo
+and checks. That part is expected. The trouble is the sale. The
+card's line is Square's plain `ITEM` kind today
+(`order-get-paid-gift-card-line`), so Square counts it a sale the day
+it is sold, and counts the same dollars again when the card pays for
+an order. Under the discount the second count was taken off.
+
+Square's order line has a kind, `item_type`: `ITEM`, `CUSTOM_AMOUNT`
+or `GIFT_CARD`, the last naming a gift card sale. The sandbox settled
+the API's side (recordings 14 and 15). Square took `item_type:
+"GIFT_CARD"` on a plain line with no Square gift card behind it, and
+echoed it back. Paid by card, the order went to `state: "COMPLETED"`
+like any order with nothing to deliver, so Square neither held it
+open nor asked for an activation. Square's list of its own gift cards
+was empty before and after, so it made none. The line carried no tax
+and no discount, and beside a product with a line-item discount the
+discount stayed on the product alone. Two things the API cannot
+show. Square still reports the line's `gross_sales_money` as $25, so
+whether its Sales Summary keeps the sale out of net sales is a hand
+check in the sandbox's Seller Dashboard. And no recording sent an
+order-scope discount beside a `GIFT_CARD` line, which the site never
+does (it splits every discount over the products), so whether Square
+would spread one onto the line is unknown and does not matter here.
+Open choice B is James's. (2026-12-15: this listed all of it as
+unknown until the recordings answered.)
+
+A card sale rung at the register keeps whatever kind the register
+gives it, likely a custom amount, which nobody has checked. Only
+sales the site writes to Square, from the order page and from
+`giftcards issue` and `activate` with `--paid cash`, `venmo` or
+`check`, carry the gift card kind.
+
+#### Sandbox recordings
+
+The coordinator records these as recorder cases in
+`bin/fixtures/record` before 5.1 is built, first from request bodies
+written by hand to settle the design, then again from the code's own
+requests before 5.1 lands. Amounts are examples. Each proves what
+follows its colon.
+
+1. `order-create-split`: a pickup, $60 of products, a $15 "Store
+   credit" discount, Square total $45. The order 2 to 7 pay.
+2. `payment-card-delayed`: $37 by `cnon:card-nonce-ok`,
+   `autocomplete: false`, `delay_duration: "PT1H"`. Square approves a
+   part payment held for completion, and says when it voids it.
+3. `payment-gift-card-delayed`: $8, `EXTERNAL`, type
+   `OTHER_GIFT_CARD`, `autocomplete: false`. Square approves a held
+   external payment, or refuses it, which stops the build for a new
+   design.
+4. `order-get-split-approved`: the order before PayOrder. What
+   `findPaid` sees of an unfinished attempt: its state, whether
+   approvals show as tenders, and `net_amount_due_money`.
+5. `order-pay-split`, `order-pay-split-replay`: PayOrder with both
+   ids, then the same key again. Square completes both together, and
+   a repeat changes nothing.
+6. `order-get-split-paid`, `payment-get-gift-card`,
+   `payment-get-card-split`: the order's two tenders and their kinds,
+   the gift card payment's `external_details`, and whether the card's
+   `receipt_url` arrives only after PayOrder.
+7. `orders-search-split`: SearchOrders lists the order with both
+   tenders, as `findPaid` reads it.
+8. `order-create-split-probe`, `payment-gift-card-autocomplete-part`:
+   a held card payment, then an external one for the rest with
+   `autocomplete: true`. Whether the held path is the only one.
+9. `order-create-split-cancel`, its two held payments,
+   `payment-cancel-card`, `payment-cancel-by-key-gift-card`,
+   `order-get-split-canceled`, `order-cancel-split`: a held card
+   payment cancelled by id, a held gift card payment by its key, then
+   the order. The undo after a failed second payment works.
+10. `order-create-gift-card-only`, `payment-gift-card-full`,
+    `order-get-gift-card-paid`: a delivery, $30 of products and a $5
+    fee, paid by one $35 gift card payment with `autocomplete: true`.
+    Gift card money alone, fees included.
+11. `order-create-credit-gift-card`, `payment-gift-card-rest`: $40 of
+    products paid by store credit, $2 of the $5 fee too (a $3
+    delivery charge), and $3 of gift card money. The whole mix of a
+    discount, a lowered charge and an external payment.
+12. `order-create-venmo-split`, `payment-venmo-delayed`,
+    `payment-gift-card-venmo-delayed`, `order-pay-venmo-split`,
+    `order-get-venmo-split-paid`: a held `SOCIAL` payment and a held
+    gift card payment completed together. Venmo's mix.
+13. `refund-gift-card-part`, `refund-gift-card-rest`,
+    `refund-get-gift-card`, `payment-get-gift-card-refunded`,
+    `refund-gift-card-too-large`: $3, then $5, of the split order's
+    $8 gift card payment, Square's word on each, and a refund past
+    what is left (a 400). Square refunds gift card money in part and
+    in whole.
+14. `gift-cards-list-before`, `order-create-gift-card-item-type`,
+    `payment-gift-card-item-type`, `order-get-gift-card-item-type`,
+    `gift-cards-list-after`: a line "Gift card No. 2026-901", $25,
+    `item_type: "GIFT_CARD"`, no fulfillment, paid by card, with
+    Square's list of its own gift cards read before and after.
+    Whether Square takes the kind without a Square gift card, and
+    makes none.
+15. `order-create-gift-card-item-type-mixed`: the same line beside a
+    product with a line-item discount. Discounts stay off a
+    `GIFT_CARD` line.
+
+No request can show three things, so they are checked by hand:
+Square's Sales Summary in the sandbox's Seller Dashboard on the day
+of 14 and 15 (where the sale, the store credit discount and the
+"other gift card" payments land), a refund from the sandbox's
+dashboard of the split order in 5 (what it offers on two payments,
+and the `refund.*` deliveries it sends, kept for the webhook's
+tests), and a Cash App Pay payment with gift card money on the
+staging order page. `test/fixtures/README.md` gains a row for
+each case. The rows and files of `order-create-gift-card-fee`,
+`-gift-card-fee-zero` and `-both-balances`, which record gift card
+money as a discount, go.
+
+#### What the recordings say
+
+The coordinator recorded all 15 at about 22:55 ET on 2026-12-15
+(their `_source` dates them 2026-12-16, in UTC), from bodies written
+by hand. They are in the `lanes/pay-recordings` worktree's
+`test/fixtures/square/`. The design holds. Four answers differ from
+what it assumed (3, 6, 8 and 9), and the sections above now follow
+them.
+
+1. Square took the order, `state: "OPEN"`, `total_money` $45, the
+   $15 "Store credit" applied to the line. As designed.
+2. `status: "APPROVED"`, `card_details.status: "AUTHORIZED"`,
+   `delay_action: "CANCEL"`, `delayed_until` an hour on, and no
+   `receipt_url`. Square holds a part card payment and voids it
+   itself after the hour.
+3. `status: "APPROVED"`, `external_details.type: "OTHER_GIFT_CARD"`,
+   and no `delay_duration` or `delay_action`. The held external
+   payment works, but Square never voids one, so the abandon must.
+4. `state: "OPEN"`, both approvals already listed as tenders, and
+   `net_amount_due_money` still $45. An approval on an order is not
+   payment, and only the amount due says whether PayOrder ran.
+5. PayOrder answered with `net_amount_due_money` 0, the card
+   `CAPTURED` and the state still `OPEN` for its fulfillment, and the
+   replay under the same key answered the same. Completing together
+   works, and a repeat is safe.
+6. Both payments read `COMPLETED` and now carry a `receipt_url`. The
+   order's tenders are `CARD` and `OTHER`, and the gift card's has no
+   `other_details`, so only its payment names it a gift card.
+7. SearchOrders listed the split order with both tenders, as
+   `findPaid`'s search reads it now.
+8. Refused with `ORDER_TOTAL_MISMATCH`, and Square kept a `CANCELED`
+   payment for the refusal, while the probe's held card stayed
+   `APPROVED`. The held path is the only one, as assumed, and a
+   refusal still leaves a record in Square.
+9. The card cancel answered `status: "CANCELED"`, `card_details.status:
+   "VOIDED"`. The cancel by key answered 200 with an empty body, after
+   which the order listed only the voided card, and the fulfillment
+   and then the order cancelled (`state: "CANCELED"`). The undo works,
+   but is confirmed by reading the order.
+10. One $35 payment `COMPLETED` with `autocomplete: true`, one `OTHER`
+    tender, and the $5 "Delivery fee" charge kept. As designed.
+11. The $40 "Store credit" discount spread over both product lines,
+    the delivery charge stayed $3, and the $3 gift card payment
+    `COMPLETED` the order. As designed.
+12. Both held payments `APPROVED`, PayOrder completed them, and the
+    order shows two `OTHER` tenders, Venmo's with
+    `other_details.source: "Venmo"` and `status: "CAPTURED"`. The held
+    Venmo payment has no delay either.
+13. $3 and $5 refunds each answered `PENDING`, the read `COMPLETED`
+    with `destination_type: "EXTERNAL"`, the payment `refunded_money`
+    $8, and a further $1 `REFUND_AMOUNT_INVALID`. As designed.
+14. Square echoed `item_type: "GIFT_CARD"`, the card payment
+    `COMPLETED`, the order went to `state: "COMPLETED"`, and Square's
+    gift card list was empty before and after. Square takes the kind
+    with no Square gift card and makes none.
+15. The "Member price" line-item discount stayed on the product, and
+    the gift card line shows `total_discount_money` and
+    `total_tax_money` 0. No order-scope discount was tried beside it.
+
+#### The register
+
+The farm rings the sale with its usual discounts, taps Charge, and,
+when the card covers only part, Split. It chooses "Other gift card"
+for the card's amount and takes the rest as usual. Then it runs
+`bin/nff giftcards redeem <number> --amount N --square-order <id>`.
+
+Unverified: whether "Other gift card" shows among the register's
+payment types or must be switched on in Square's settings, whether a
+split sale takes it, and whether Square's API reads that payment as
+`EXTERNAL` with type `OTHER_GIFT_CARD`. `redeem` is tested against
+orders made through the API with that payment, and the first real
+register sale taken that way is recorded once it happens (James,
+2026-12-15, about 22:20 ET).
+
+`redeem` takes the amount off an unclaimed card, as now. With
+`--square-order` it first reads the order and refuses unless it is
+paid and its "other gift card" payments cover this amount and every
+earlier `redeem` against the same order. It then records the order's
+id as the spend's `ref` and logs it. Until a real register sale has
+been recorded the flag is optional, and `redeem` without it works as
+now.
+
+#### The switch at checkout
+
+James approved the mock-up on 2026-12-15 (the scratch worktree
+`lanes/mock-balance`), then changed its math at about 22:20 ET the
+same day: "the math beside the toggle should match the cart.
+Subtotal, then Credit (only if applied), then Gift card, then Total.
+No 'Order' row, no single 'Balance' row." (2026-12-15: the math read
+"Order", "Balance" and "Total", and the cart had one "Balance" row.)
+He will comment on the rest of the interface once the design under
+it is right, so this part stays short and open.
+
+One `role="switch"` checkbox sits inside the payment box, above the
+Square and PayPal buttons, and the old "Use credit" checkbox in the
+Place your order pane goes. It reads "Use my $23 balance", with the
+split in small print under it, and starts off. It is hidden for a
+customer signed out, for one with no balance, and while a paid order
+is being changed. A buying group member's store credit is part of the
+balance and never applies by itself.
+
+The math beside the switch is the cart's rows from Subtotal down, in
+the cart's order, so both add up the same way:
+
+- **Off:** the cart shows Subtotal, any "Gift cards" bought, any
+  discount, any "Delivery fee", and Total, as today. The math beside
+  the switch is hidden and keeps its room, so the buttons never move.
+- **On:** the cart and the math both add "Credit −$15" and "Gift card
+  −$8" between the fee and the Total, each only when that kind pays
+  something. A customer holding one kind sees only its row. An order
+  of $60 with a $5 bulk discount and a $5 fee reads "Subtotal $60",
+  "Bulk discount −$5", "Delivery fee +$5", "Credit −$15", "Gift card
+  −$8", "Total $37".
+- **On, covering the order:** the rows stop at "Total $0", the card,
+  wallet and Venmo buttons step aside, and Place your order places
+  the order with nothing to charge, as now.
+
+The two kinds' rows are the same in every place the sum is shown, and
+neither covers a "Gift cards" row. "Gift cards" (cards bought) and
+"Gift card" (money spent) sit near each other, which James may want
+to word apart when he comments. The switch's accessible name is its
+label, and the small print describes it. The note under Payment, "$15
+of your credit comes off. $49 to pay.", goes.
+
+#### What already exists
+
+- **Staging orders made the old way** carry a "Gift card" discount in
+  Square and `totals.giftCardFee`, and their gift card payment has no
+  Square id. They stay as they are. A refund of one returns its gift
+  card money to the ledger and asks Square nothing, as now.
+  Production has none.
+- **Fixtures:** the recordings of gift card money as a discount go
+  (above). The store credit ones stay.
+- **Tests that expect a "Gift card" discount,** among them
+  `test/square-balances.test.mjs`, `test/one-credit.test.mjs` and the
+  e2e specs that read a Square order's discounts, hold expectations
+  the ruling changes. An agent that does not build 5.1 changes them.
+- **Emails, slips and pages:** the customer's confirmation and the
+  account's order view show the cart's two rows, "Credit" and "Gift
+  card", among their totals, and one line for the sum in the word
+  open choice A settles. The farm's order notice keeps
+  "Store credit −$10" among the discounts, and gift card money leaves
+  them for its payment line, "$49 by Visa ending 4242 and $8 from a
+  gift card". The farm's refund notice names each kind.
+
+#### Words for James
+
+Every customer string step 5 adds or changes. The order page's came
+with the mock-up James approved. The rest wait for open choice A and
+are shown as its option (a) would have them. All are drafts.
+
+The order page:
+
+- The switch: "Use my $23 balance" (was "Use credit ($23)")
+- Its small print: "$15 credit and $8 gift card. Credit is used
+  first.", "$15 credit", "$8 gift card"
+- The cart's rows, and the same beside the switch: "Credit" for store
+  credit and "Gift card" for gift card money, each only when it pays
+  something (was one "Credit" row for both, and in the mock-up one
+  "Balance" row and the math "Order", "Balance", "Total")
+
+Everywhere else, under A(a):
+
+- "Sign in to use your credit." becomes "Sign in to use your
+  balance."
+- "Choose whether to use your credit." becomes "Choose whether to use
+  your balance."
+- "Your credit changed since this page loaded." becomes "Your balance
+  changed since this page loaded.", with the rest as is
+- "We're moving your credit to your new email address" becomes "We're
+  moving your balance to your new email address", with the rest as is
+- The account head "Credit: $95" becomes "Balance: $95"
+- "Your credit is now $95." becomes "Your balance is now $95."
+- "Add it once you've used enough of your credit to make room."
+  becomes "Add it once you've used enough of your balance to make
+  room."
+- The confirmation's totals show "Credit −$15" and "Gift card −$8"
+  as the cart does, in place of one "Credit −$23"
+- The confirmation's "Credit: $35" becomes "Balance: $35", and "Your
+  credit covers this order: $55, nothing to pay." becomes "Your
+  balance covers this order: $55, nothing to pay."
+- The packing slip's "Paid by card and credit." becomes "Paid by card
+  and your balance."
+- "We put $35 back on your account as credit." becomes "We put $35
+  back on your account."
+- "Credit pays for products and delivery fees, not a gift card."
+  becomes "Your balance pays for products and delivery fees, not a
+  gift card."
+- The deletion dialog's "of your credit" becomes "of your balance",
+  and "$45 of your credit will be deleted with your account." becomes
+  "$45 of credit will be deleted with your account."
+
+#### Open choices for James
+
+A. **What the customer calls the two together.** The checkout now
+   says "balance" for the sum, and its rows say "Credit" for the part
+   the farm gave and "Gift card" for the rest.
+   (a) "Balance" everywhere a customer sees the sum: the account
+   page, emails, packing slips and errors, with "credit" only for the
+   farm's part. (b) "Balance" on the order page only, and "credit"
+   for the sum everywhere else, as now. Recommended: (a). With (b),
+   one order uses "credit" for two different amounts.
+
+B. **Gift card sales in Square's reports.** Now that spending a gift
+   card is a payment, Square would count a card's dollars as a sale
+   twice: once when the card is sold, and again when it pays for an
+   order. Square has a way to mark a line "this is a gift card sale",
+   and the sandbox showed it works for the farm's own cards: Square
+   took the mark, made none of its own gift cards, finished the order
+   normally, and kept tax and discounts off the card. (a) Mark every
+   card the site sells this way. (b) Leave card sales as ordinary
+   sales, and subtract gift card spending by hand from the site's
+   gift card report at tax time. Recommended: (a). Two checks come
+   first. In the sandbox's Square Dashboard, the Sales Summary must
+   show a marked sale outside sales and a gift card payment as a
+   payment. Then the accountant must agree to book a card as owed to
+   its holder until spent. A card sold at the register keeps whatever
+   the register makes it, so (a) covers only sales the site writes to
+   Square. (2026-12-15: this offered a third option, a "Gift cards"
+   catalog category, which the recordings made unnecessary.)
+
+C, how the site handles a dashboard refund of everything on an
+order, was decided by James on 2026-12-15 ("Decided").
+
+#### Rolling back step 5
+
+The record changes only by adding: a gift card payment gains
+`squarePaymentId`, a card's spend may gain a Square order `ref`, and
+`totals.giftCardFee` is no longer written. Code from before step 5
+reads a new order safely for money. Its refund returns gift card
+money to the ledger but never refunds the gift card payment on
+Square, and its `findPaid` takes a split order for Venmo and refuses
+it as unreconciled, so nothing is charged twice. Each refund made
+under the old code leaves Square's gift card payment unrefunded, and
+the farm refunds it in Square's dashboard by the amount the record
+shows. No maintenance mode is needed.
+
+#### Build steps
+
+Four pull requests, in this order, after resumable jobs phase 5
+(checkout on the base). The coordinator's recordings come first. 5.1
+and 5.2 ship in the same release, since an order 5.1 makes needs
+5.2's refund. 5.3 touches only the page and may land beside 5.1. 5.4
+waits for open choice B and the sandbox's answer.
+
+**5.1. Checkout pays with gift card money**
+
+1. An order that uses gift card money carries no "Gift card"
+   discount in Square: the gift card money is one external payment
+   on the Square order, of the kind `OTHER_GIFT_CARD`, for exactly
+   what the order's totals say was spent of it.
+2. An order that uses store credit carries the "Store credit"
+   discount and the lowered fee charges exactly as before this step.
+3. A Square order's total is the money due plus the gift card money,
+   and its payments add up to that total.
+4. An order that gift card money covers, alone or after store credit,
+   is paid by one gift card payment for the Square order's whole
+   total, with no card.
+5. An order paid by a card or a wallet with gift card money is
+   completed in Square only once both payments exist, and both read
+   completed after.
+6. An order paid by Venmo with gift card money holds both payments on
+   one Square order, and when Square can't be reached the order is
+   still recorded and the jobs later make both payments, once each.
+7. A declined card leaves no gift card payment, cancels the Square
+   order, and gives both kinds back to the ledger.
+8. When the gift card payment or the completion fails after the card
+   was approved, the card is never charged without the gift card
+   payment: the approval is cancelled and the balances given back, or
+   a retry of the same submission finishes the same Square order
+   without a second card payment.
+9. A retry under the same submission never makes a second gift card
+   payment or a second card payment, in any mix.
+10. A paid order's record lists the money payment, then the gift card
+    payment with its Square payment id, then store credit, each with
+    its amount, and has no `totals.giftCardFee`.
+11. A customer pays the same as before this step for every mix of
+    store credit, gift card money, both and neither, on a pickup and
+    on a delivery with the delivery fee and the outside-area fee.
+12. Using a gift card or credit never changes which discount an order
+    gets, or its amount: the bulk tier.
+13. Using a gift card or credit never changes which discount an order
+    gets, or its amount: the group discount.
+14. Using a gift card or credit never changes which discount an order
+    gets, or its amount: a discount code.
+15. Using a gift card or credit never changes which discount an order
+    gets, or its amount: the member price.
+16. Using a gift card or credit never changes which discount an order
+    gets, or its amount: Friends and family.
+17. Using a gift card or credit never changes which discount an order
+    gets, or its amount: family.
+18. Using a gift card or credit never changes which discount an order
+    gets, or its amount: free delivery over the threshold.
+19. Using a gift card or credit never changes which discount an order
+    gets, or its amount: a pass or a perk that waives the fee.
+20. Using a gift card or credit never changes which discount an order
+    gets, or its amount: the delivery minimum is met or missed as it
+    is without them.
+21. A later attempt that finds an earlier attempt's Square order paid
+    or approved, in any mix, records the order from it without
+    charging again, and a Venmo payment found by a card attempt is
+    still refused as unreconciled.
+22. A checkout abandoned with an approval standing, a gift card
+    payment's included, cancels it before its balances go back.
+23. Each gift card payment, completion and cancel writes one log line
+    naming the order, the amount and the Square payment, with no
+    address.
+24. The fake answers every call 5.1 adds from the recordings, and
+    refuses what Square refused there.
+25. A found payment that is approved on a Square order still owing is
+    never taken as paid: the order is recorded only once PayOrder has
+    completed it, and gift card money is told from Venmo by the
+    payment, never by the order's tender.
+26. An undo after a failed second payment gives the balances back only
+    once reading the Square order shows the gift card payment gone and
+    the card voided.
+
+Added 2026-12-15 from the recordings: 25 and 26, and the gift card
+payment in 22.
+
+**5.2. Refunds and the register**
+
+1. A full refund or cancel of an order paid partly by gift card money
+   puts store credit back on the ledger, then gift card money back on
+   the ledger with a Square refund of the gift card payment for the
+   same amount, then refunds the rest to the card or Venmo.
+2. A partial refund takes the parts in that order, each up to what it
+   still holds, and Square's refund of the gift card payment equals
+   what went back of it.
+3. A lowered order returns gift card money the same way, and a raised
+   one is paid in money.
+4. A refund whose Square copy fails still puts the gift card money
+   back once, records the refund, and alerts the farm with the
+   command, and that command run again makes Square's refund without
+   putting the money back twice.
+5. A refund made in Square's dashboard out of an order's gift card
+   payment puts that amount back on the account once, is recorded as
+   credit back and never as money, counts toward no card the order
+   bought, and the farm's notice says so.
+6. Square's webhook for a refund the site made of a gift card payment
+   changes nothing, even when it arrives before the site's own write.
+7. A refund of an order recorded before this step puts its gift card
+   money back on the ledger and asks Square nothing.
+8. The farm's order notice lists store credit among the discounts and
+   gift card money among the payments, and its refund notice names
+   what went back of each.
+9. `giftcards redeem <number> --amount N --square-order <id>` takes
+   the amount off the card only when the Square order is paid and its
+   "other gift card" payments cover it and every earlier redeem
+   against that order, records the order on the spend, and logs it.
+   Without `--square-order` it works as before.
+10. `giftcards redeem` and the farm's guide say to take a card in
+    Square as an "Other gift card" payment, never as a discount.
+11. A new refund asked for while an earlier refund of the same order
+    is unfinished is refused with an error and changes nothing, and
+    finishing the same refund is still allowed.
+12. A refund made in Square's dashboard out of an order's card payment
+    is recorded as money, and the farm's notice says when it went back
+    ahead of the store credit or gift card money the order still
+    holds.
+13. A refund made in Square's dashboard while the site's refund of
+    the same order is unfinished is recorded, alerts the farm, and the
+    site's refund never returns more than what is left.
+14. When Square's dashboard has refunded every payment on an order in
+    full, the site puts the order's store credit back on the account
+    once, closes the order, and the farm's notice says so. A partial
+    dashboard refund returns no store credit.
+
+**5.3. The switch**
+
+1. A signed-in customer with a balance above zero sees one switch
+   inside the payment box, above the buttons, off at first, labeled
+   with the balance, and no other balance control on the page. A
+   customer signed out or with no balance sees none.
+2. The small print under the switch gives each kind above zero,
+   credit first, in the approved words.
+3. With the switch on, the cart and the math beside the switch show
+   the same rows in the same order, Subtotal, any gift cards bought,
+   any discount, any delivery fee, "Credit" and "Gift card" each only
+   when that kind pays something, and Total, and in both places the
+   rows add up to the Total.
+4. With the switch off, the cart shows no Credit or Gift card row,
+   and the math beside the switch is hidden and keeps its room.
+5. On sends both kinds as chosen and off sends neither, and the total
+   the page shows equals the server's.
+6. When the balance covers the order, the card, wallet and Venmo
+   buttons step aside, the total reads $0, and the order places with
+   nothing to charge.
+7. The switch's accessible name is its label, and the small print
+   describes it.
+8. While a paid order is being changed, the switch is hidden and
+   counts nothing.
+9. The "Use credit" checkbox in the Place your order pane is gone.
+10. Every customer string matches "Words for James" as James approved
+    it.
+
+5.3's criteria cover only what James has settled. He comments on the
+rest of the interface once 5.1 and 5.2 are right, and criteria follow
+his comments.
+
+**5.4. The card sale in Square** (after open choice B)
+
+1. Under B(a), each card sale the site writes to Square, from the
+   order page and from `giftcards issue` and `activate`, is a line
+   with `item_type: "GIFT_CARD"`, untaxed and outside every discount.
+   Under B(b) it stays an `ITEM` line, as now. (2026-12-15: this said
+   only "marked as choice B says".)
+2. No sale or spend makes one of Square's own gift cards.
+3. `giftcards report` totals, for a year, the cards sold, the gift
+   card money spent at checkout, the value spent at the register, and
+   what is outstanding.
+
 ## Names the code uses
 
 | Thing | Name |
 | --- | --- |
 | Ledger kinds | `"credit"` (the default) and `"giftcard"` |
 | Gift card grant | `grantGiftCard(stores, email, { amount, card, now, reissued })`, entry `giftcard/<card number>`. `from.card` is the number, never the code |
-| Totals | `computeTotals({ ..., credit, giftCard, use })`, result `credit`, `creditFee`, `giftCard`, `giftCardFee`, `total` |
-| Order request | `use: { credit, giftCard }`, both set by the page's one box |
+| Totals | `computeTotals({ ..., credit, giftCard, use })`, result `credit`, `creditFee`, `giftCard`, `total` (step 5, 2026-12-15: also `giftCardFee`) |
+| Order request | `use: { credit, giftCard }`, both set by the page's one switch (step 5, 2026-12-15: one box) |
+| Gift card money in Square (step 5) | `createPayment({ ..., autocomplete })` with source `{ external: { type: "OTHER_GIFT_CARD", source: GIFT_CARD_SOURCE } }`, `GIFT_CARD_SOURCE` "North Foster Farm gift card", key `<k>-giftcard`; `payOrder(squareOrderId, paymentIds, key)`, which `payZeroOrder` becomes; `cancelPayment(id)`, `cancelPaymentByKey(key)`; `findPaid` -> `{ money, giftCard }`; checkout job `state.split: { attempt }`; alert `square.refund_copy_failed`; log events `payment.split_approved`, `payment.split_paid`, `payment.split_cancelled` |
 | Refusal with no session | 422, `errors.payment`: "Sign in to use your credit." (2026-12-15: "your balance") |
 | A balance changed since the page loaded | 422, `errors.total`: "Your credit changed since this page loaded. Check the new total, then place your order again." (2026-12-15: it named the kind) |
 | The account's credit | `/api/me` `creditTotal`, beside each kind's `credit` and `giftCard` (added 2026-12-15) |
-| Payments on the record | `{ via: "giftcard" }`, `{ via: "credit" }` |
+| Payments on the record | `{ via: "giftcard", squarePaymentId }`, `{ via: "credit" }` (step 5, 2026-12-15: the gift card payment had no Square id) |
 | A covered order's `payment.via` | `"giftcard"` if gift card money paid any part, else `"credit"` |
 | The order answer's `payment` | The money payment when there is one |
 | Paid with | `paidWith` in `assets/scripts/order/lib/paid-with.mjs`: "Credit" for both kinds (2026-12-15: "Gift card", "Store credit") |
-| Customer words | `assets/scripts/order/lib/balance-words.mjs`: `useCreditLabel`, `creditHead`, `balanceNote`, `deletionCredit` |
-| Gift card money on fees | `totals.giftCardFee`, only when above zero |
+| Customer words | `assets/scripts/order/lib/balance-words.mjs`: `useCreditLabel` ("Use my $23 balance"), `splitWords`, `creditHead`, `deletionCredit` (step 5, 2026-12-15: `balanceNote` goes with the note under Payment) |
+| Gift card money on fees | None since step 5: gift card money pays fees inside its one payment (2026-12-15: `totals.giftCardFee`, only when above zero) |
 | Store credit on fees | `totals.creditFee`, only when above zero (added 2026-12-15) |
 | A card in the cart | a line `{ giftCard: { amount, by, to, email, message, on } }`, with `anonymous: true` beside them for a card sent anonymously, which changes only who it is from; amount in dollars as posted, cents as stored; `fulfilment.method: "email"` for an order of emailed cards only |
 | A card line as stored | `{ giftCard, card, name: "Gift card No. <number>", label, qty: 1, unitPrice, lineTotal }`; `line.card` is the number; the order's `totals.subtotal` is products only and `totals.giftCards` the cards, in cents (2026-12-15) |
@@ -1040,7 +1912,7 @@ that the refusal of a 21st card carries only its own error.
 | CLI | `bin/giftcards.mjs`, log events `giftcard.issue`, `.redeem`, `.claim`, `.resend`, `.void`, `.activate`, `.print`; a customer's own add logs `giftcard.add`; a claim let go logs `giftcard.released`, a deletion's cards `giftcard.reissue` |
 | Emails | `giftCard`, `giftCardAdded`, `giftCardReissued` (A3), `giftCardBalance` (A4), `giftCardKept` (A4 dropped). The sale rides on the order's own confirmation and farm notice |
 | Caps | `data/gift-cards.json`: `min`, `max`, `presets`, `accountMax`, in dollars |
-| Page hooks | `[data-use-credit]`, `[data-cart-credit]`, `[data-credit-balance]`, `[data-gift-card-balance]` (a card's own balance, on the redeem page), `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]`, `#delete-credit` (2026-12-15: `[data-use-gift-card]` and `[data-cart-gift-card]` went with the second box and row). The cart's cards (2026-12-15): `[data-buy-gift-card]`, `[data-gift-dialog]`, `[data-gift-amount]`, `[data-gift-preset]`, `[data-gift-by]`, `[data-gift-anonymous]`, `[data-gift-to]`, `[data-gift-email]`, `[data-gift-message]`, `[data-gift-on]`, `[data-gift-save]`, `[data-gift-error]`, `[data-cart-gift-line]`, `[data-gift-edit]`, `[data-gift-remove]` (each with an `aria-label` naming the card), `[data-gift-stale]`, `[data-no-pickup]`, `[data-total-row="gift-cards"]`, `[data-total-row="subtotal"]`, `#err-gift-card` (`data-error-for="giftCard"`), `#gift-error` |
+| Page hooks | `[data-use-credit]` (a switch since step 5), `[data-balance-split]`, `[data-balance-math]` (step 5), `[data-cart-credit]`, a gift card row beside it (step 5), `[data-credit-balance]`, `[data-gift-card-balance]` (a card's own balance, on the redeem page), `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]`, `#delete-credit` (2026-12-15: `[data-use-gift-card]` and `[data-cart-gift-card]` went with the second box and row). The cart's cards (2026-12-15): `[data-buy-gift-card]`, `[data-gift-dialog]`, `[data-gift-amount]`, `[data-gift-preset]`, `[data-gift-by]`, `[data-gift-anonymous]`, `[data-gift-to]`, `[data-gift-email]`, `[data-gift-message]`, `[data-gift-on]`, `[data-gift-save]`, `[data-gift-error]`, `[data-cart-gift-line]`, `[data-gift-edit]`, `[data-gift-remove]` (each with an `aria-label` naming the card), `[data-gift-stale]`, `[data-no-pickup]`, `[data-total-row="gift-cards"]`, `[data-total-row="subtotal"]`, `#err-gift-card` (`data-error-for="giftCard"`), `#gift-error` |
 | Plain words | `assets/scripts/order/lib/gift-plain.mjs`: `plainText`, `plainMessage`, `linked`, `multiline`, `farmNamed`, `mixedName`, `recipientError`, `giverError`, `MESSAGE_LINKED`, `MESSAGE_BROKEN`; `readGiftLine` answers `{ error, field }`; the card email's `typed` and `unmarked` in `lib/giftcard-mail.mjs`; the farm notice's `typedFlat` in `lib/templates.mjs` (2026-12-15) |
 | Cards to one inbox | `netlify/functions/lib/giftcard-limit.mjs`: `inboxOf`, `sentKey`, `takeSend(stores, email, { card, now })` -> `{ sent, first }`, `forgetSent` (the jobs' `giftcardCounts` step), `PER_ADDRESS` (5), record `giftcard-sent/<hash of the inbox>` `{ sends: [{ card, at }], heldOn }`; `lib/giftcard-held.mjs` `mayEmail`, `heldCards`, `alertHeld` (the jobs' `giftcardsHeld` step), records `giftcard-held/<number>` `{ at }` and `giftcard-alerted/held` `{ at }`; `countOrderCards` and `heldOf` in `lib/giftcard-cart.mjs`; a held card's `held: { at }`; `bin/nff giftcards list --held`; `sendHeld` in `lib/giftcard-cart.mjs` and `bin/nff giftcards send <number>`; log events `giftcard.sent_count`, `giftcard.count_full`, `giftcard.held`, `giftcard.send`, `giftcard.sent_forgotten`, `giftcard.held_alerted`, `giftcard.held_cleared`; alert `giftcard.held` (2026-12-15) |
 | Refund previews | `admin.refundPreview(stores, id, { amount })` -> `{ cents, left, kept, held }`; `refundOrder` and `cancelOrder` answer an order holding cards with `kept: [{ card, cents }]` beside it (2026-12-15) |
@@ -1062,6 +1934,17 @@ an account, a rollback past step 1 needs maintenance mode until the
 site rolls forward again. Older code also reads a store credit grant
 made from 2026-12-15 on (`expiresAt: null`) as expired.
 `docs/rollback.md` says so.
+
+A rollback past step 5 needs no maintenance mode. Step 5 only adds to
+the record: a gift card payment's `squarePaymentId` and a card
+spend's Square order `ref`, and it stops writing
+`totals.giftCardFee`. Older code refunds a new order's gift card
+money to the ledger without refunding its Square payment, which the
+farm then refunds in Square's dashboard, and takes a split order
+found on a retry for Venmo and refuses it, so nothing is charged
+twice ("Rolling back step 5"). `docs/rollback.md` gains that
+paragraph with step 5. (2026-12-15: this section covered step 1
+alone.)
 
 ## Decided
 
@@ -1091,10 +1974,33 @@ James, 2026-12-15, in chat and on this document's pull request:
   together, with one choice at checkout. The back end keeps the two
   kinds apart (later the same day).
 - Gift cards ship with the release now waiting.
+- Option B (later the same day): gift card money is a payment on the
+  Square order and store credit stays a discount. "Using a gift card
+  must never cost a customer another discount." Step 5 builds it.
+- The checkout's balance switch, as mocked up (later the same day),
+  with the math beside it matching the cart's rows (about 22:20 ET).
+- Buying group rewards are store credit, never gift cards, and stay a
+  discount in Square (about 22:20 ET).
+- The farm refunds through the site's command and Square's dashboard
+  both, likely until there is a point-of-sale app (about 22:20 ET).
+- Until per-item refunds ship (#1069, Per-item refund requests), a
+  new refund on an order with an unfinished one is refused, and the
+  farm handles it by hand (about 22:20 ET).
+- The register path is tested against orders made through the API,
+  and a real register sale is recorded after the first one (about
+  22:20 ET).
+- When Square's dashboard refunds every payment on an order in full,
+  the site also puts the order's store credit back on the customer's
+  account, closes the order, and tells the farm (about 22:58 ET, step
+  5's open choice C, option a: "I would go to your recommendation of
+  A").
 
 Open, for the accountant: whether a card's sale belongs on the books
-as a sale, with its value taken off at redemption as built, or as a
-liability. The site's records support either.
+as a sale or as a liability. With gift card money a payment, a sale
+left as an ordinary sale counts the card's dollars twice in Square,
+once sold and once spent, so step 5's open choice B asks how to
+carve it out. The site's records support either. (2026-12-15: this
+said the value was taken off at redemption, as built before step 5.)
 
 ## Not in this build
 
