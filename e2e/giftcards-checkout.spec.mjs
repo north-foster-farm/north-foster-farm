@@ -87,6 +87,12 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   test.skip(!backOffice().ready, BACK_OFFICE_MISSING);
 
   const holder = uniqueEmail("balances");
+  // A second holder of the same balances, for 11 and "No expiry 5".
+  // The back office's login op makes its link as the public form does,
+  // three an address in 15 minutes (lib/auth.mjs LINKS_PER_WINDOW), so
+  // one holder's fourth sign-in was refused as "rate" until a retry's
+  // new worker brought new addresses.
+  const holderToo = uniqueEmail("balances");
   const empty = uniqueEmail("nobalance");
   const rich = uniqueEmail("giftcard");
   const card = `E2E-${Date.now().toString(36).toUpperCase()}`;
@@ -94,10 +100,17 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   test.beforeAll(async () => {
     await op("groupCode", { key: GROUP });
     await op("customerJoin", { email: holder, key: GROUP });
+    await op("customerJoin", { email: holderToo, key: GROUP });
     await op("customerJoin", { email: empty, key: GROUP });
     await op("customerJoin", { email: rich, key: GROUP });
     await op("creditGrant", { email: holder, amount: CREDIT, round: holder });
     await op("giftCardGrant", { email: holder, amount: GIFT, card });
+    await op("creditGrant", {
+      email: holderToo, amount: CREDIT, round: holderToo,
+    });
+    await op("giftCardGrant", {
+      email: holderToo, amount: GIFT, card: `${card}-3`,
+    });
     await op("giftCardGrant", {
       email: rich, amount: PLENTY, card: `${card}-2`,
     });
@@ -106,6 +119,8 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   test.afterAll(() => teardown([
     () => op("creditClear", { email: holder }, { allowFail: true }),
     () => op("customerDelete", { email: holder }, { allowFail: true }),
+    () => op("creditClear", { email: holderToo }, { allowFail: true }),
+    () => op("customerDelete", { email: holderToo }, { allowFail: true }),
     () => op("customerDelete", { email: empty }, { allowFail: true }),
     () => op("creditClear", { email: rich }, { allowFail: true }),
     () => op("customerDelete", { email: rich }, { allowFail: true }),
@@ -217,7 +232,7 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     "store credit never expires). (Later on 2026-12-15: one line for " +
     "both, \"Credit: $N\".)",
   async ({ page, context }) => {
-    await signIn(page, context, holder);
+    await signIn(page, context, holderToo);
 
     const gift = page.locator("#account-under [data-gift-card-balance]");
     const store = page.locator("#account-app [data-credit-balance]");
@@ -234,7 +249,7 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
   // money. The emails and /api/me are unit tests there.
   test("No expiry 5. Nothing the customer sees names an expiry for " +
     "store credit.", async ({ page, context }) => {
-    await signIn(page, context, holder);
+    await signIn(page, context, holderToo);
 
     // The account head and the Membership tab (the holder is a member).
     const store = page.locator("#account-app [data-credit-balance]");

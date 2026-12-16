@@ -42,6 +42,8 @@
 //   `[data-dates='delivery']` select, as on next;
 // - a paid order opens for a change at /order/?edit=<id> (#160).
 
+import { readFileSync } from "node:fs";
+
 import { OrderPage, expect, test } from "./support/order.mjs";
 import {
   GROUP_ORDERS, GYM, MEMBER, NON_MEMBER, SERIES, choose, chosenWay,
@@ -49,6 +51,11 @@ import {
   roundOrder, rounds, signIn, way,
 } from "./support/vff.mjs";
 import { dates } from "./support/canned.mjs";
+import { deliveryDates } from "../assets/scripts/order/lib/dates.mjs";
+
+const TERMS = JSON.parse(readFileSync(
+  new URL("../data/delivery.json", import.meta.url), "utf8",
+));
 
 const isRound = (v) => v.startsWith(`${SERIES}-`);
 
@@ -335,10 +342,31 @@ test.describe("Group orders (#749)", () => {
     "November 21\") sits above the round cards, in the same style and " +
     "position as the Delivery card's orders-closing line, not inside a " +
     "round card", async ({ page, baseURL }) => {
-    const now = new Date();
+    // The clock, pinned to Thursday 3 December 2026, 12:00:30 PM, as
+    // e2e/group-close-notice.spec.mjs pins its own: the page's clock
+    // installed there, and /api/dates and /api/group answered for it.
+    // Delivery's countdown takes the warning's colors in the 6 hours
+    // before its cutoff, noon each Wednesday (date-lists.js
+    // noteDelivery), and the round's notice has no such state, so a
+    // real Wednesday morning held the two apart. Here Delivery's
+    // cutoff is six days off and the round's, for Sunday 6 December,
+    // two and a half.
+    const now = new Date("2026-12-03T17:00:30.000Z");
     const [first] = rounds(now);
+    const canned = dates();
 
-    await signIn(page, baseURL, MEMBER, { now });
+    await page.clock.install({ time: now });
+    await signIn(page, baseURL, MEMBER, {
+      now,
+      lists: {
+        ...canned, now: now.toISOString(),
+        // The canned Pick-up days are built for today: only those still
+        // open at `now`, as /api/dates sends them.
+        scheduled: canned.scheduled.filter((d) =>
+          now.getTime() <= Date.parse(d.cutoff)),
+        delivery: deliveryDates(now, TERMS),
+      },
+    });
 
     const order = await openOrder(page, MEMBER);
     const body = await choose(order, GROUP_ORDERS);
