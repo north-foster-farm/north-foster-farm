@@ -39,6 +39,7 @@ import { RUNBOOK_ALERTS } from "./alerts-guide.mjs";
 import { guideFor } from "./job-guide.mjs";
 import { company } from "./company.mjs";
 import { kit } from "./mail-kit.mjs";
+import { typed, unmarked } from "./typed-text.mjs";
 import {
   between, methodName, orderTypeName, packingGroup, packingKind,
   pickupWindow, placeOf, shortDay, streetAddress,
@@ -304,7 +305,9 @@ const render = (title, blocks, links = {}, {
       tagged.map((b) => b.html).join("")
     }</div>${footer.html}</div></body></html>`;
 
-  return { text, html };
+  // Text a buyer typed, marked with typed(), stays plain to read and
+  // never a link or a phone number (lib/typed-text.mjs).
+  return unmarked({ text, html });
 };
 
 const contactUrl = (links) =>
@@ -345,18 +348,21 @@ const lineLabel = (l) => {
 // it goes, from the day the order was paid. The customer reads the
 // value first, "Gift card No. 2026-002, $50, to Robin ...", and the
 // farm after, as it reads every line's price. A line marked `held`
-// (payments.mjs withHeld) is a card held by its inbox's count.
+// (payments.mjs withHeld) is a card held by its inbox's count. The
+// recipient's name is the buyer's typed text, kept from becoming a
+// link or a phone number for the customer and the farm alike (#1066).
 const giftCardLine = (l, order, prices) => {
   const day = today(new Date(order.paidAt || order.submittedAt || Date.now()),
     terms.timeZone);
   const value = dollars(l.giftCard.amount);
+  const giftCard = { ...l.giftCard, to: typed(l.giftCard.to) };
 
   if (prices && l.held) {
-    return `${l.name}, to ${l.giftCard.to} (${l.giftCard.email}) by ` +
+    return `${l.name}, to ${giftCard.to} (${giftCard.email}) by ` +
       `email once you send it (${value})`;
   }
 
-  const where = cardWhere(l.giftCard, day, !!l.held);
+  const where = cardWhere(giftCard, day, !!l.held);
 
   return prices ? `${l.name}, ${where} (${value})`
     : `${l.name}, ${value}, ${where}`;
@@ -1700,7 +1706,8 @@ const BREAKS = /[\p{Cc}\u2028\u2029]/gu;
 const MESSAGE_BREAKS = /[^\P{Cc}\n]|[\u2028\u2029]/gu;
 const oneLine = (v) => (typeof v === "string" ? v.replace(BREAKS, " ") : v);
 
-// The order with what its buyer typed for a card on one line.
+// The order with what its buyer typed for a card on one line, its
+// message kept from becoming a link or a phone number (#1066).
 const typedFlat = (order) => ({
   ...order,
   customer: order.customer && {
@@ -1712,14 +1719,14 @@ const typedFlat = (order) => ({
     ...l, giftCard: {
       ...l.giftCard, to: oneLine(l.giftCard.to),
       message: typeof l.giftCard.message === "string"
-        ? l.giftCard.message.replace(MESSAGE_BREAKS, " ")
+        ? typed(l.giftCard.message.replace(MESSAGE_BREAKS, " "))
         : l.giftCard.message,
     },
   } : l)),
 });
 
-export const farmOrderPlaced = (typed, { squareUrl, links } = {}) => {
-  const order = typedFlat(typed);
+export const farmOrderPlaced = (placed, { squareUrl, links } = {}) => {
+  const order = typedFlat(placed);
   const title = `New order ${order.id}: ${dollars(beforeBalances(order))}, ` +
     `${isScheduled(order.fulfilment)
       ? `pickup at ${pickupSite(order)}`

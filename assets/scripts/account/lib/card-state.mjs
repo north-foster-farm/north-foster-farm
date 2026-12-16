@@ -1,0 +1,19 @@
+// What a gift card line says of its card (criterion 35): whom it is to
+// and its send day, or the day its email went. A held card goes after
+// the farm's check, in the confirmation's words (#1066). Never its
+// code. Kept apart from main.js so it can be read outside the page.
+
+import { cardWhere } from "../../order/lib/gift-lines.mjs";
+import { label, today } from "../../order/lib/zoned.mjs";
+
+export const cardState = (line, timeZone) => {
+  const g = line.giftCard;
+
+  if (line.held && !g.sentAt) return cardWhere(g, "", true);
+  if (g.by !== "email") return `printed for ${g.to}`;
+  if (g.sentAt) {
+    return `to ${g.to}, sent ${label(today(new Date(g.sentAt), timeZone))}`;
+  }
+
+  return `to ${g.to}, by email on ${label(g.on)}`;
+};

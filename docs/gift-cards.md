@@ -210,11 +210,21 @@ only line feeds. The order is refused, 422
 sets the message apart as the giver's words, on the line that names
 them or, over several lines, each marked "> ", and carries the farm's
 own line "North Foster Farm gift cards never need activating and
-never expire." In it, each ".", "@", ":" and "/" of typed text is
-wrapped in an element of its own in the HTML and followed by a
-zero-width space in the text, so no mail app makes a link of it. The
-farm's notice quotes each card's message the same way, and keeps each
-card's typed words on its own lines. A card line is a card and
+never expire." In it, typed text is broken where a mail app would
+make a link or a phone number of it: each dot (".", and the
+ideographic and full- and half-width dots), "@", ":" and "/", the
+last separator between two digits (a space, "-", "(", ")" or ","),
+and every fourth digit of a longer unbroken run is wrapped in an
+element of its own in the HTML and followed by a zero-width space in
+the text. The buyer's confirmation, the email that resends a card,
+and the farm's notice (each card's recipient and message) break it
+the same way, and the notice keeps each card's typed words on its own
+lines. The breaker's mark is a run of private-use characters drawn
+when the server starts, and every private-use character a customer
+types is dropped from the email, so nothing typed can pass for the
+mark or split a tag (`lib/typed-text.mjs`; 2026-12-16, #1066: digit
+runs, the other dots, the resend and the notice added, and the mark
+made one nobody can type). A card line is a card and
 nothing else: one with a `sku` is refused, and `amount` is a whole
 number from 1 to 500, as a number or a string of digits.
 
@@ -547,7 +557,11 @@ card" says. `giftcards void <number>` stops any card.
   deleted customer, as its recipient or as a buyer with no recipient's
   address, still goes out on its day, and is scrubbed once it has
   (`scrubOnSend`). Once a card has gone, its order's line keeps no
-  message and no recipient's name or address. A card with no address
+  recipient's name or address, and no message unless only the
+  recipient was deleted, since the message is the buyer's. A deleted
+  buyer is known by their own orders too, so a card they sent
+  anonymously, which names no buyer, is treated the same (2026-12-16,
+  #1066). A card with no address
   to send to is never marked sent: the jobs log `giftcard.send_failed`,
   keep it owed and alert the farm (`job.giftcard-send.no-address`;
   2026-12-15, round 2 of pull request #1072).
@@ -1046,7 +1060,7 @@ that the refusal of a 21st card carries only its own error.
 | Emails | `giftCard`, `giftCardAdded`, `giftCardReissued` (A3), `giftCardBalance` (A4), `giftCardKept` (A4 dropped). The sale rides on the order's own confirmation and farm notice |
 | Caps | `data/gift-cards.json`: `min`, `max`, `presets`, `accountMax`, in dollars |
 | Page hooks | `[data-use-credit]`, `[data-cart-credit]`, `[data-credit-balance]`, `[data-gift-card-balance]` (a card's own balance, on the redeem page), `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]`, `#delete-credit` (2026-12-15: `[data-use-gift-card]` and `[data-cart-gift-card]` went with the second box and row). The cart's cards (2026-12-15): `[data-buy-gift-card]`, `[data-gift-dialog]`, `[data-gift-amount]`, `[data-gift-preset]`, `[data-gift-by]`, `[data-gift-anonymous]`, `[data-gift-to]`, `[data-gift-email]`, `[data-gift-message]`, `[data-gift-on]`, `[data-gift-save]`, `[data-gift-error]`, `[data-cart-gift-line]`, `[data-gift-edit]`, `[data-gift-remove]` (each with an `aria-label` naming the card), `[data-gift-stale]`, `[data-no-pickup]`, `[data-total-row="gift-cards"]`, `[data-total-row="subtotal"]`, `#err-gift-card` (`data-error-for="giftCard"`), `#gift-error` |
-| Plain words | `assets/scripts/order/lib/gift-plain.mjs`: `plainText`, `plainMessage`, `linked`, `multiline`, `farmNamed`, `mixedName`, `recipientError`, `giverError`, `MESSAGE_LINKED`, `MESSAGE_BROKEN`; `readGiftLine` answers `{ error, field }`; the card email's `typed` and `unmarked` in `lib/giftcard-mail.mjs`; the farm notice's `typedFlat` in `lib/templates.mjs` (2026-12-15) |
+| Plain words | `assets/scripts/order/lib/gift-plain.mjs`: `plainText`, `plainMessage`, `linked`, `multiline`, `farmNamed`, `mixedName`, `recipientError`, `giverError`, `MESSAGE_LINKED`, `MESSAGE_BROKEN`; `readGiftLine` answers `{ error, field }`; `typed`, `unmarked` and `subjectOf` in `lib/typed-text.mjs`, for every email carrying a buyer's typed text (2026-12-16); the farm notice's `typedFlat` in `lib/templates.mjs` (2026-12-15) |
 | Cards to one inbox | `netlify/functions/lib/giftcard-limit.mjs`: `inboxOf`, `sentKey`, `takeSend(stores, email, { card, now })` -> `{ sent, first }`, `forgetSent` (the jobs' `giftcardCounts` step), `PER_ADDRESS` (5), record `giftcard-sent/<hash of the inbox>` `{ sends: [{ card, at }], heldOn }`; `lib/giftcard-held.mjs` `markHeld`, `listHeld`, `tellHeld` (steps of `giftcard-send`, lib/giftcard-send.mjs), `heldCards`, `alertHeld` (the jobs' `giftcardsHeld` step), records `giftcard-held/<number>` `{ at }` and `giftcard-alerted/held` `{ at }`; `countOrderCards` and `heldOf` in `lib/giftcard-cart.mjs`; a held card's `held: { at }`; `bin/nff giftcards list --held`; `sendHeld` in `lib/giftcard-cart.mjs` and `bin/nff giftcards send <number>`; log events `giftcard.sent_count`, `giftcard.count_full`, `giftcard.held`, `giftcard.send`, `giftcard.sent_forgotten`, `giftcard.held_alerted`, `giftcard.held_cleared`; alert `giftcard.held` (2026-12-15) |
 | Refund previews | `admin.refundPreview(stores, id, { amount })` -> `{ cents, left, kept, held }`; `refundOrder` and `cancelOrder` answer an order holding cards with `kept: [{ card, cents }]` beside it (2026-12-15) |
 | Refunds made in Square or PayPal | `netlify/functions/lib/giftcard-refunded.mjs`: `cardsRefunded` -> `{ voided: [{ card, cents, short, to }], owed }`, `noteVoided`, from both webhooks; email `farmCardsVoided`; alerts `giftcard.refund_used`, `giftcard.notice_failed`; `missedDelivery` and `movedDelivery` take `cents`, the preview's (2026-12-15) |

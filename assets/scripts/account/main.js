@@ -14,11 +14,10 @@ import "../gift-cards/panel.js";
 import { dollars } from "../order/lib/totals.mjs";
 import { forgetCustomer } from "../order/draft.js";
 import { drawPickupDays, drawRounds } from "../order/pickup-days.js";
-import { label, today } from "../order/lib/zoned.mjs";
+import { label } from "../order/lib/zoned.mjs";
 import { forgetJoined, remember } from "../news/hide.js";
 import { drawBalancesHead } from "./balances-head.js";
 import { deletionCredit } from "../order/lib/balance-words.mjs";
-import { cardWhere } from "../order/lib/gift-lines.mjs";
 import { forget, showChick, signOut } from "../session/session.js";
 import { api } from "../utils/api.js";
 import {
@@ -38,6 +37,7 @@ import { Autoplay } from "../video/video.js";
 import {
   METHOD, fileName, ordersCsv, receiptsCsv, statusOf,
 } from "./lib/history.mjs";
+import { cardState } from "./lib/card-state.mjs";
 import { paidWith, paidWithLine } from "../order/lib/paid-with.mjs";
 import {
   COPIED_MS, LINK_COPIED, LINK_NOT_COPIED, addressLine, joinedLine,
@@ -50,21 +50,6 @@ import { watchTabs } from "./tabs-more.js";
 const qs = (root, selector) => root.querySelector(selector);
 const all = (root, selector) => Array.from(root.querySelectorAll(selector));
 
-// What a gift card line says of its card (criterion 35): whom it is to
-// and its send day, or the day its email went. A held card goes after
-// the farm's check, in the confirmation's words (#1066). Never its
-// code.
-const cardState = (line, timeZone) => {
-  const g = line.giftCard;
-
-  if (line.held && !g.sentAt) return cardWhere(g, "", true);
-  if (g.by !== "email") return `printed for ${g.to}`;
-  if (g.sentAt) {
-    return `to ${g.to}, sent ${label(today(new Date(g.sentAt), timeZone))}`;
-  }
-
-  return `to ${g.to}, by email on ${label(g.on)}`;
-};
 // A form's busy button (partials/busy-button.html).
 const busyButton = (form) => qs(form, ".busy-button");
 

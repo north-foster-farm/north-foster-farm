@@ -33,6 +33,7 @@ const scrubbed = (card, now) => {
   };
 
   delete next.scrubOnSend;
+  delete next.messageOnSend;
 
   return next;
 };
@@ -70,16 +71,25 @@ const destination = (card) => (card.recipient && card.recipient.email
   ? card.recipient : card.buyer);
 
 // A card naming a deleted address, as the deletion leaves it, or null
-// for no change: `has(who)` says whether `who` is that address. A card
-// still to go to that address keeps it until it has gone.
-const forDeleted = (card, has, now) => {
-  if (![card.buyer, card.recipient, card.claimed].some(has)) return null;
+// for no change: `has(who)` says whether `who` is that address, and
+// `own` holds the ids of the deleted account's own orders. A card
+// still to go to that address keeps it until it has gone, and loses
+// its message then too when its buyer was the one deleted: named on
+// it, or, for a card sent anonymously, which names no buyer, the
+// buyer of its order (#1066).
+const forDeleted = (card, { has, own, now }) => {
+  const buyer = has(card.buyer) || own.has(card.order);
+  const at = now.toISOString();
+
+  if (!buyer && ![card.recipient, card.claimed].some(has)) return null;
   if (deliveryOwed(card) && has(destination(card))) {
-    return card.scrubOnSend ? null
-      : { ...card, scrubOnSend: now.toISOString() };
+    return card.scrubOnSend ? null : {
+      ...card, scrubOnSend: at, ...(buyer ? { messageOnSend: at } : {}),
+    };
   }
-  if (deliveryOwed(card) && has(card.buyer)) {
-    return { ...card, buyer: null, messageOnSend: now.toISOString() };
+  if (deliveryOwed(card) && buyer) {
+    return card.messageOnSend ? null
+      : { ...card, buyer: null, messageOnSend: at };
   }
 
   return names(card) ? scrubbed(card, now) : null;
@@ -149,10 +159,12 @@ const clearLine = async (stores, id, number, { keepMessage, now }) => {
 };
 
 // Whether the deletion that marked a card was its buyer's: one bought
-// by a deleted account (`messageOnSend`), or one going to its buyer,
-// with no recipient's address, when that buyer was deleted.
+// by a deleted account (`messageOnSend`), or one going to its buyer's
+// own address, with no recipient's address or with the buyer named as
+// the recipient (#1066), when that buyer was deleted.
 const buyerGone = (card) => !!card.messageOnSend
-  || !(card.recipient && card.recipient.email);
+  || !(card.recipient && card.recipient.email)
+  || !!(card.buyer && card.buyer.email === card.recipient.email);
 
 // The order's line for a sent card its deletion marked, naming nobody
 // once the card has gone: the order kept what the send needed until
@@ -177,9 +189,11 @@ const forgetRecipient = (stores, stored, has, now) => (stored.order
     { keepMessage: true, now }) : false);
 
 // The cards naming `email`, for an account deleted, each gone card's
-// line in its buyer's order first, so a rerun finds it. -> the numbers
-// changed.
-export const scrubFor = async (stores, email, { now = new Date() } = {}) => {
+// line in its buyer's order first, so a rerun finds it. `orders` holds
+// the ids of the account's own orders. -> the numbers changed.
+export const scrubFor = async (stores, email, {
+  now = new Date(), orders = new Set(),
+} = {}) => {
   const address = String(email || "").trim().toLowerCase();
   const has = (who) => !!who && who.email === address;
   const done = [];
@@ -187,7 +201,9 @@ export const scrubFor = async (stores, email, { now = new Date() } = {}) => {
   for (const card of await allCards(stores)) {
     await forgetRecipient(stores, card, has, now);
     if (await swapCard(stores, card.number,
-      (stored) => forDeleted(stored, has, now))) done.push(card.number);
+      (stored) => forDeleted(stored, { has, own: orders, now }))) {
+      done.push(card.number);
+    }
   }
   if (done.length) {
     log.info({

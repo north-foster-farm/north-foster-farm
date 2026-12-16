@@ -10,6 +10,7 @@ import { ANONYMOUS } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import { company } from "./company.mjs";
 import { CAPS, cardBalance, shownCode } from "./giftcard-records.mjs";
 import { kit } from "./mail-kit.mjs";
+import { subjectOf, typed } from "./typed-text.mjs";
 import "./templates.mjs";
 
 const {
@@ -77,21 +78,6 @@ const said = (giver, message) => {
     : [p(`${whose}: _**${message}**_`)];
 };
 
-// Typed text kept from becoming a link (criterion 27): each ".",
-// "@", ":" and "/" marked, then wrapped in an element of its own in
-// the HTML and followed by a zero-width space in the text, where no
-// mail app links across them. The farm's own words are left alone.
-const MARK = String.fromCharCode(0xe000);
-const ZW = String.fromCharCode(0x200b);
-const typed = (s) => String(s || "").replace(/[.@:/]/g, `$&${MARK}`);
-const MARKED = new RegExp(`([.@:/])${MARK}`, "g");
-const TITLED = new RegExp(`(<title>[^<]*</title>)`);
-const unmarked = ({ text, html }) => ({
-  text: text.replace(MARKED, `$1${ZW}`),
-  html: html.replace(TITLED, (t) => t.replace(MARKED, `$1${ZW}`))
-    .replace(MARKED, "<span>$1</span>"),
-});
-
 const hi = (name) => p(name ? `Hi ${name},` : "Hi,");
 
 // "Gift card code: XXXX-XXXX-XXXX-XXXX", the code bold and copyable.
@@ -136,8 +122,8 @@ export const giftCard = (card, code, { links = {} } = {}) => {
   );
 
   return {
-    subject: title.replace(MARKED, "$1"),
-    ...unmarked(render(title, blocks, links)),
+    subject: subjectOf(title),
+    ...render(title, blocks, links),
   };
 };
 
@@ -169,7 +155,8 @@ export const giftCardReissued = (card, code, {
   const value = dollars(cardBalance(card));
   const title = "Your gift card has a new code";
   const blocks = [
-    hi(firstName(name || (card.recipient && card.recipient.name))),
+    hi(typed(firstName(name
+      || (card.recipient && card.recipient.name)))),
     p(`Here's a new code for gift card No. ${card.number}.`),
     p("**The old code no longer works.**"),
     button("Add this gift card to your account", redeemUrl(links.site, code)),

@@ -262,6 +262,11 @@ export const sendOptions = ({ env = process.env, mail, now = new Date(),
 export const sendCardJob = (stores, number, via, options) => runJob(stores,
   SEND, { number, via }, sendOptions(options));
 
+// Whether the card's send has stopped and waits for the farm. ->
+// whether its job is parked
+export const sendStopped = async (stores, number) =>
+  !!(await readJob(stores, SEND.name, number))?.parked;
+
 // Whether a result is a card sent.
 export const wasSent = (result) => result.status === "done"
   && !result.state.held && result.state.via !== "count";

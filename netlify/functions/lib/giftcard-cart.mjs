@@ -23,7 +23,9 @@ import {
   deliveryOwed, getCard, holdNumber, issueCard, swapCard,
 } from "./giftcard-records.mjs";
 import { addressOf } from "./giftcard-emails.mjs";
-import { deliverDue, sendCardJob, wasSent } from "./giftcard-send.mjs";
+import {
+  deliverDue, sendCardJob, sendStopped, wasSent,
+} from "./giftcard-send.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { paymentsOf } from "./records.mjs";
@@ -173,52 +175,76 @@ export const heldOf = async (stores, order) => {
 };
 
 // What the farm is told when its send did not go, by the job's answer.
+// A card whose send stopped for want of an address, given one by --to
+// just now, is told the command that sends it as it stands (#1066).
+// Drafts.
 const WORDS = {
   "not-due": () => "isn't waiting to be emailed. Nothing was sent.",
   void: () => "is void, so it was not sent.",
   busy: () => "is being sent by another run. Try again in a minute.",
-  "no-address": (number) => "has no address, so it was not sent. Give it " +
-    `one with bin/nff giftcards send ${number} --to <email> --resume.`,
+  "no-address": (number, reason, to) => (to
+    ? "has an address now, but its send stopped while it had none, so " +
+      `it was not sent. Send it with bin/nff giftcards send ${number} ` +
+      "--resume."
+    : "has no address, so it was not sent. Give it one with " +
+      `bin/nff giftcards send ${number} --to <email> --resume.`),
   parked: (number, reason) => `is waiting for you (${reason}), so it was ` +
     "not sent. The alert says what to do, and bin/nff jobs stuck shows it.",
   failed: () => "did not send. Run the same command again to retry.",
 };
 
-const notSent = (number, { status, reason }) => {
+const notSent = (number, { status, reason }, to) => {
   const word = [Object.hasOwn(WORDS, reason) ? reason : null, status]
     .find((w) => w && Object.hasOwn(WORDS, w));
-  const said = word ? WORDS[word](number, reason) : "was not sent.";
+  const said = word ? WORDS[word](number, reason, to) : "was not sent.";
 
   return new Error(`Gift card ${number} ${said}`);
 };
 
 // Why `--to` may not give a card an address, or null: only a card owed
 // its email with no address left takes one, so the farm never
-// redirects a card that has somewhere to go.
-const toRefused = (card, number) => {
+// redirects a card that has somewhere to go. A card with an address
+// is told its day, and only one whose send has stopped (`stopped`) the
+// command that sends it, to the address it has (#1066). Drafts.
+const toRefused = (card, { number, stopped, day }) => {
   const no = "so --to changed nothing and it was not sent.";
 
   if (card.status === "void") return `Gift card ${number} is void, ${no}`;
   if (!deliveryOwed(card)) {
     return `Gift card ${number} isn't waiting to be emailed, ${no}`;
   }
+  if (!addressOf(card)) return null;
 
-  return addressOf(card) ? `Gift card ${number} already has an address, ` +
-    `${no} --to is only for a card with none.` : null;
+  const has = `Gift card ${number} already has an address (${
+    maskEmail(addressOf(card))})`;
+  const only = "--to is only for a card with none.";
+
+  if (stopped) {
+    return `${has}, ${no} ${only} bin/nff giftcards send ${number} ` +
+      "--resume sends it to the address it already has, not to the one " +
+      "given.";
+  }
+
+  const when = card.deliverOn && card.deliverOn > day
+    ? `on ${card.deliverOn}` : "today";
+
+  return `${has} and is due to go ${when}, ${no} ${only}`;
 };
 
 // The card's own email to go to `to`, for the farm's send of a card
 // with no address left, logged masked.
-const readdress = async (stores, number, to, by) => {
+const readdress = async (stores, number, { to, by, now }) => {
   const email = receivedEmail(to);
 
   if (!email) {
     throw new Error(`--to ${to} isn't an email address. Nothing was sent.`);
   }
 
+  const facts = { number, stopped: await sendStopped(stores, number),
+    day: today(now, terms.timeZone) };
   let refused = null;
   const card = await swapCard(stores, number, (stored) => {
-    refused = toRefused(stored, number);
+    refused = toRefused(stored, facts);
 
     return refused ? null : {
       ...stored, recipient: { name: "", ...stored.recipient, email },
@@ -245,7 +271,7 @@ export const sendHeld = async (stores, number, {
   if (!await getCard(stores, number)) {
     throw new Error(`No gift card ${number}.`);
   }
-  if (to) await readdress(stores, number, to, by);
+  if (to) await readdress(stores, number, { to, by, now });
 
   const result = await sendCardJob(stores, number, "farm",
     { env, mail, now, by, runner: "cli", resume });
@@ -254,7 +280,7 @@ export const sendHeld = async (stores, number, {
     throw new Error(`Gift card ${number} is held: its inbox has had 5 ` +
       `cards today. Send it with bin/nff giftcards send ${number}.`);
   }
-  if (result.status !== "done") throw notSent(number, result);
+  if (result.status !== "done") throw notSent(number, result, to);
 
   return getCard(stores, number);
 };

@@ -72,7 +72,8 @@ const SHAPES = [/(?:^|,)1?\d{10}(?=,|$)/,
   /(?:^|,)(?:1,)?\d{3},\d{3},\d{4}(?=,|$)/];
 
 // A phone number: a run with a phone's groups, "+" and 8 to 15 digits,
-// or the local three and four standing alone.
+// or the local three and four standing alone, joined by anything but
+// a comma ("Room 101, 2025" is a room and a year, #1066).
 const phone = (run) => {
   const groups = run.match(/\d+/g);
   const digits = groups.join("").length;
@@ -81,7 +82,8 @@ const phone = (run) => {
 
   const shape = groups.join(",");
 
-  return SHAPES.some((s) => s.test(shape)) || /^\d{3},\d{4}$/.test(shape);
+  return SHAPES.some((s) => s.test(shape))
+    || (/^\d{3},\d{4}$/.test(shape) && !run.includes(","));
 };
 
 const phoned = (text) => (text.match(RUN) || []).some(phone);

@@ -411,7 +411,8 @@ export const forgetCustomer = async (stores, rawEmail, {
   // credit and all (#1029), the address marked closed first so a grant
   // still in flight cannot make it a new one: until then the closed
   // ledger brings the jobs back to whatever step failed.
-  await scrubFor(stores, email, { now });
+  await scrubFor(stores, email,
+    { now, orders: new Set(orders.map((o) => o.id)) });
   await resend();
   if (customer) await deleteCustomer(stores, email);
   await markClosed(stores, email, now);
