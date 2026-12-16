@@ -117,6 +117,7 @@ import {
   CHECKOUT, attemptsSwept, freedByDrop, heldForPayment, keptJob,
   passUnrecorded, untagDropped,
 } from "./checkout-job.mjs";
+import { DELETION } from "./deletion-job.mjs";
 import { MERGE } from "./merge-job.mjs";
 import { RENAME, adoptRenames } from "./rename-job.mjs";
 import { tellUntoldGrants } from "./credit-notice.mjs";
@@ -164,7 +165,7 @@ export const TOMORROW_REPORT_HOUR = 18;
 // The jobs on lib/job-base.mjs, which the run resumes and bin/nff jobs
 // acts on, in the order docs/resumable-jobs.md, "Build order", moves
 // them onto the base.
-export const JOBS = [SEND, CHECKOUT, RENAME, MERGE];
+export const JOBS = [SEND, CHECKOUT, RENAME, MERGE, DELETION];
 
 const tz = terms.timeZone;
 
@@ -528,7 +529,7 @@ export const runJobs = async (stores, {
 
     for (const e of r.errors) fail(`${e.group}/${e.round}`, "rounds", e.error);
 
-    return { closed: r.closed, settled: r.settled };
+    return { closed: r.closed, settled: r.settled, waiting: r.waiting };
   });
 
   // Credit a submission spent a day ago and never settled goes back
@@ -596,8 +597,9 @@ export const runJobs = async (stores, {
   // their inbox's count (lib/giftcard-held.mjs).
   report.giftcardsHeld = (await step("giftcardsHeld",
     () => alertHeld(stores, { env, mail, now }))) || 0;
-  // A deletion that stopped after its new cards were made, finished
-  // whole, or undone when something now refuses it (lib/forget.mjs).
+  // A ledger closed for a deletion before the base, with no record,
+  // taken on by the deletion job and finished (lib/forget.mjs); one
+  // with a record is resumed above.
   report.giftcardDeletions = (await step("giftcardDeletions",
     () => finishDeletions(stores, {
       env, mail, now, by, fetchImpl, square,

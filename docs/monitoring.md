@@ -1004,6 +1004,75 @@ sent the farm to `jobs drop`, now refused once `freeze` has begun. Its
 steps asked the farm to find both customers from masked addresses, and
 now list the Square customer's id instead, after QA's fourth look.)
 
+**`job.deletion.merged-away`.** The farm merged this account into the
+target this alert names before its deletion could run. Nothing was
+deleted, the customer has had no email, and the address stays closed to
+sign-in until the deletion ends. Ask the customer whether to delete the
+merged account:
+
+1. Ask the customer whether to delete the merged account.
+2. If so, run `bin/nff customers forget <target> --apply`, which sends
+   the final email.
+3. Either way, run `bin/nff jobs drop deletion <key>`, and if the merged
+   account stays, tell the customer by hand.
+
+**`job.deletion.no-secret`.** An account's deletion needs new gift cards
+for the account's gift card money, and neither GIFT_CARD_CODE_SECRET nor
+MAINTENANCE_SECRET is set, so the site cannot make them. Nothing was
+deleted, and the address stays closed to sign-in until the deletion
+ends. Set the secret, then run the deletion again:
+
+1. Set `GIFT_CARD_CODE_SECRET` as `docs/secrets.md` says, and wait for
+   the site to redeploy.
+2. Run `bin/nff jobs resume deletion <key>`, with the key this alert
+   names.
+
+**`job.deletion.secret-changed`.** The code secret changed after this
+deletion may have emailed its codes, so the site stopped rather than
+replace them. The cards are good, and the address stays closed to
+sign-in until the deletion ends. Put the secret back if it changed by
+mistake, then run the deletion again:
+
+1. Run `bin/nff jobs stuck`. It lists this deletion under deletion, by
+   key.
+2. If `GIFT_CARD_CODE_SECRET` changed by mistake, set it back in Netlify
+   and wait for the redeploy.
+3. Run `bin/nff jobs resume deletion <key>`. With the secret set back,
+   the email goes again with the same codes. Otherwise the deletion
+   stops each card's old code, makes a new one and emails the new codes
+   once.
+
+**`job.deletion.stuck`.** This deletion stopped before it closed the
+account's ledger, and no record holds its address, so the jobs cannot
+finish it. See where it stopped, then run it again with the address:
+
+1. Run `bin/nff jobs stuck` for its step and last error.
+2. Run `bin/nff customers forget <email> --apply --resume` with the
+   address you asked to delete.
+3. If it should not finish, run `bin/nff jobs drop deletion <key>`.
+
+**`job.deletion.host-cleared`.** A buying group's host deleted their
+account, so the group this alert names has no host. Its round rewards
+wait until it has one. Set a new host for the group:
+
+1. Run `bin/nff groups set <group> host=<email>` with the new host's
+   email address.
+2. The next jobs run settles any reward that waited.
+
+**`job.deletion.tries`.** An account's deletion failed on every try the
+site allows it, so the site stopped trying. What its earlier steps did
+stays done, and the address stays closed to sign-in until the deletion
+ends. Fix the cause, then run it again:
+
+1. Run `bin/nff jobs stuck` to see the step and its last error.
+2. Fix the cause the error names: a service down, or a record in a state
+   the step did not expect.
+3. Run `bin/nff jobs resume deletion <key>`, with the key this alert
+   names. It goes on from that step.
+4. If the deletion should not finish, run
+   `bin/nff jobs drop deletion <key>`, which lists what its steps did
+   and undoes none of it.
+
 **`job.rename.stale-mark`.** A rename cut short before the base left its
 new account marked, and the old address now holds another account or
 none. Or a stopped run of a rename the farm dropped wrote the new
@@ -1025,6 +1094,14 @@ same person:
    alert names, run `bin/nff jobs drop rename <key>`. A rename the farm
    dropped already needs nothing more (2026-12-16: this dropped it
    again).
+
+**`rounds.no_host`.** A round's reward for the group this alert names
+is due, and the group has no host on record, so the reward waits.
+Nothing was granted or lost. Set the group's host:
+
+1. Run `bin/nff groups set <group> host=<email>` with the host's email
+   address.
+2. The next jobs run settles the reward.
 
 **`rename.mark_cleared`.** A rename cut short before the base left its
 new account marked, and the old account is gone. The mark is cleared

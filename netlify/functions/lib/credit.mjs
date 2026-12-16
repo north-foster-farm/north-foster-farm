@@ -184,6 +184,10 @@ const movedKey = (email) => `credit-moved/${addressHash(email)}`;
 
 export const MOVED_MS = 7 * 24 * 60 * 60_000;
 
+// Whether a closed mark stands at `at` (a time, or `true` for any).
+const markedAt = (mark, at) => Boolean(mark) && (!(at instanceof Date)
+  || at.getTime() - Date.parse(mark.at) < CLOSED_MS);
+
 const closingError = (email) => new LedgerClosing(`The credit of ${
   emailOf(email)} is closing with its account. Nothing changed.`);
 
@@ -207,7 +211,8 @@ const mergingInto = async (stores, ledger) => Boolean(ledger.movingFrom)
 // changed, unless `moving` says this is the move. One closed
 // (`closing`) throws LedgerClosing unless `closing` says this is the
 // deletion. With `guard`, a ledger the change would make new at an
-// address marked closed throws LedgerClosing: its account is gone.
+// address marked closed throws LedgerClosing: its account is gone;
+// given as a time, a mark older than CLOSED_MS at it is gone.
 // With `heal`, a ledger read with a move's mark is healed first (the
 // merge's criterion 36), off the read the swap makes anyway, so an
 // unmarked ledger costs no read more. A tombstone a job left (base
@@ -236,9 +241,10 @@ const swapLedger = async (stores, email, change, {
     }
     if (ledger.closing && !closing) throw closingError(email);
     // Read after the ledger: the deletion marks the address before it
-    // deletes the ledger, so a ledger gone means the mark is there.
-    if (guard && !stood && !old
-      && await stores.customers.get(closedKey(email))) {
+    // ends the ledger, so a ledger gone means the mark is there. A
+    // mark past its hour is gone, swept or not (#1044 criterion 30).
+    if (guard && !stood && !old && markedAt(
+      await stores.customers.get(closedKey(email)), guard)) {
       throw closingError(email);
     }
     // A ledger a merge is landing on (`movingFrom`, the source's hash)
@@ -363,7 +369,7 @@ export const grantGiftCard = async (stores, email, {
         expiresAt: null, spent: [],
       }],
     };
-  }, { guard: true });
+  }, { guard: now });
 };
 
 // Takes a ledger out of use for its account's deletion (#1029), by
@@ -442,6 +448,13 @@ export const dropClosing = async (stores, email, { now = new Date() } = {}) => {
 // the ledger.
 export const markClosed = (stores, email, now = new Date()) =>
   stores.customers.set(closedKey(email), { at: now.toISOString() });
+
+// The deletion job's mark (#1044 criterion 30): made by `create`,
+// holding the ledger's `closing`, so a repeat writes nothing and a mark
+// that stands is never moved on. -> whether this call made it
+export const createClosedMark = (stores, email, { now, closing }) =>
+  stores.customers.create(closedKey(email), { at: now.toISOString(),
+    closing });
 
 // Every closed mark older than CLOSED_MS deleted, for the jobs, so an
 // address can open a new account, and every move mark older than
@@ -722,7 +735,7 @@ const copyFrozen = async (stores, source, target, {
 
     if (error) throw error;
 
-    return copyInto(ledger, source.entries,
+    return copyInto(ledger, source,
       { ref, at: now.toISOString() }, seen);
   }, { moving: true });
 
@@ -775,6 +788,27 @@ const endLedger = async (stores, from, found, { by, now = new Date() }) => {
   if (ended) await dropOldForms(stores.customers, "credit", from, { by });
 
   return ended;
+};
+
+// A deletion's end of the closed ledger at `email` (Account deletion,
+// criterion 30, "Ends, never deletes"): only the ledger closed with
+// `closing`, read before the job's fence and swapped on that read's
+// etag to a tombstone of the job `by`. -> true once it is ended, by
+// this call or an earlier one, false on a miss, with nothing changed
+export const endClosedLedger = async (stores, email, closing, {
+  by, now = new Date(),
+}) => {
+  const found = await stores.customers.getTagged(creditKey(email));
+
+  if (isTombstone(found?.value)) return true;
+
+  const ledger = found ? found.value
+    : (await findAddressed(stores.customers, "credit", email))?.value;
+
+  if (!ledger) return true;
+  if (ledger.closing !== closing) return false;
+
+  return endLedger(stores, email, found, { by, now });
 };
 
 // A job's last ledger step: the source ended, every form of its key,
@@ -833,12 +867,33 @@ const healed = (key, job, mark, by) => log.info({
   event: "credit.mark_healed", key, job, mark, by,
 });
 
-// Whether the target holds a copy of the source's entries.
+// The stamp a move puts on each entry it copies, `mergedRun` (the
+// merge's criterion 35): its `movingRun`, or for a freeze from before
+// the base, which has none, its `movingSince`.
+const stampOf = (source) => source.movingRun ?? source.movingSince ?? null;
+
+// Whether `entry`, on the target, is a copy the frozen `source`'s own
+// move made: from the source's address with that move's stamp. A
+// freeze from before the base also takes as its own an unstamped copy
+// made at or after its `movingSince`, as the code before the base
+// left one. A copy from an earlier move off the same address is not
+// this move's.
+export const copiedBy = (entry, source) => {
+  if (entry.mergedFrom !== refOf(source.email)) return false;
+  if (entry.mergedRun !== undefined) {
+    return entry.mergedRun === stampOf(source);
+  }
+
+  return !source.movingRun && Boolean(source.movingSince
+    && entry.mergedAt && entry.mergedAt >= source.movingSince);
+};
+
+// Whether the target holds a copy of the source's entries made by the
+// source's own move (`copiedBy`).
 const copiedOnto = async (stores, source) => {
   const target = await getLedger(stores, source.movingTo);
-  const ref = refOf(source.email);
 
-  return target.entries.some((e) => e.mergedFrom === ref);
+  return target.entries.some((e) => copiedBy(e, source));
 };
 
 // Whether a target's mark from the source at `key` stands over a copy:
@@ -1047,16 +1102,19 @@ export const healMove = async (stores, job, key) => {
     `${maskEmail(source.movingTo)} now, and both balances show again.`;
 };
 
-// The target's change: the source's grants it does not hold yet,
-// marked `mergedFrom`, and `mergedAt` when (#1029: a claim made before
-// the move follows it, lib/giftcard-claims.mjs). Notes on `seen` what
-// the target held before and how many it took. -> the next ledger, or
-// null.
-const copyInto = (ledger, entries, { ref, at }, seen) => {
+// The target's change: the frozen source's grants this move has not
+// copied yet (`copiedBy`, by `mergedId`), marked `mergedFrom`, the
+// move's stamp `mergedRun`, and `mergedAt` when (#1029: a claim made
+// before the move follows it, lib/giftcard-claims.mjs). A copy an
+// earlier move off the same address left is not skipped. Notes on
+// `seen` what the target held before and how many it took. -> the next
+// ledger, or null.
+const copyInto = (ledger, source, { ref, at }, seen) => {
   const ids = new Set(ledger.entries.map((e) => e.id));
-  const done = new Set(ledger.entries.filter((e) => e.mergedFrom === ref)
+  const done = new Set(ledger.entries.filter((e) => copiedBy(e, source))
     .map((e) => e.mergedId));
-  const adding = entries.filter((e) => !done.has(e.id));
+  const adding = source.entries.filter((e) => !done.has(e.id));
+  const stamp = stampOf(source);
   const free = (id) => {
     let next = `${id}~merged`;
 
@@ -1069,7 +1127,8 @@ const copyInto = (ledger, entries, { ref, at }, seen) => {
 
     ids.add(id);
 
-    return { ...e, id, mergedFrom: ref, mergedId: e.id, mergedAt: at };
+    return { ...e, id, mergedFrom: ref, mergedId: e.id, mergedRun: stamp,
+      mergedAt: at };
   });
 
   seen.before = ledger;

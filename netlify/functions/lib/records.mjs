@@ -426,17 +426,56 @@ export const amendOrder = async (
   return changes === null ? order : stamp({ ...order, ...changes }, event, now);
 });
 
-// A customer's orders, newest first.
-export const ordersFor = async (stores, email) => {
-  const keys = await listAddressed(stores.orders, "by-email", email);
-  const ids = [...new Set(keys.map(({ key }) => key.split("/").pop()))];
-  const orders = await Promise.all(
-    ids.map((id) => stores.orders.get(`order/${id}`))
-  );
+// The address's index entries, every form of its key. -> [[key, id]]
+const entriesFor = async (stores, email) =>
+  (await listAddressed(stores.orders, "by-email", email))
+    .map(({ key }) => [key, key.split("/").pop()]);
 
-  return orders
-    .filter(Boolean)
-    .sort((a, b) => (a.submittedAt < b.submittedAt ? 1 : -1));
+// Each order id the address's index lists, whatever the order now
+// names: for a move, which checks each order itself. -> [id]
+export const indexedIds = async (stores, email) =>
+  [...new Set((await entriesFor(stores, email)).map(([, id]) => id))];
+
+// The orders the address's index lists, kept only where the order
+// still stands for the address: the index proves nothing alone, since
+// a stale move's entry can land after a deletion scrubbed its order
+// (docs/resumable-jobs.md, Account deletion, criterion 30). A scrubbed
+// order, or one naming another address, is left out. One naming none
+// is kept, as an order written before orders carried the address.
+// Each order is read to list it, so the check costs no read.
+// -> { orders, newest first, and dangling, the keys of the entries
+// left }
+const indexedFor = async (stores, email) => {
+  const address = emailKey(email);
+  const entries = await entriesFor(stores, email);
+  const ids = [...new Set(entries.map(([, id]) => id))];
+  const found = new Map((await Promise.all(
+    ids.map((id) => stores.orders.get(`order/${id}`))
+  )).map((order, i) => [ids[i], order]));
+  const names = (order) => Boolean(order) && !order.customer?.deleted
+    && (!order.customer?.email
+      || emailKey(order.customer.email) === address);
+
+  return {
+    orders: ids.map((id) => found.get(id)).filter(names)
+      .sort((a, b) => (a.submittedAt < b.submittedAt ? 1 : -1)),
+    dangling: entries.filter(([, id]) => !names(found.get(id)))
+      .map(([key]) => key),
+  };
+};
+
+// A customer's orders, newest first.
+export const ordersFor = async (stores, email) =>
+  (await indexedFor(stores, email)).orders;
+
+// Each entry of the address's index whose order no longer names it,
+// deleted: for a job that lists the index, past its fence. -> how many
+export const dropDangling = async (stores, email) => {
+  const { dangling } = await indexedFor(stores, email);
+
+  for (const key of dangling) await stores.orders.delete(key);
+
+  return dangling.length;
 };
 
 export const openOrders = async (stores) => {

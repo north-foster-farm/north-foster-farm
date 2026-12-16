@@ -7,8 +7,8 @@
 import { faultyStore, interleaved } from "./job-kit.mjs";
 
 // Each store of `stores` that holds records, wrapped by `wrap(store)`.
-const eachStore = (stores, wrap) => Object.fromEntries(Object.entries(stores)
-  .map(([name, store]) => [name,
+export const eachStore = (stores, wrap) => Object.fromEntries(
+  Object.entries(stores).map(([name, store]) => [name,
     store && store.data instanceof Map ? wrap(store) : store]));
 
 // `stores` counting their writes, all together, in `count.n`.
@@ -25,6 +25,30 @@ export const counted = (stores) => {
     })),
   };
 };
+
+const READS = ["get", "getTagged", "list"];
+const WRITES = ["set", "create", "swap", "delete"];
+
+// `stores` with every read and every write outside the jobs store
+// counted in `count.reads` and `count.writes`, and every swap that
+// answers false in `count.lost`.
+export const tallied = (stores, count) => eachStore(stores, (store) => ({
+  ...store,
+  ...Object.fromEntries(READS.map((method) => [method, (...args) => {
+    count.reads += 1;
+
+    return store[method](...args);
+  }])),
+  ...Object.fromEntries(WRITES.map((method) => [method, async (...args) => {
+    if (store !== stores.jobs) count.writes += 1;
+
+    const answer = await store[method](...args);
+
+    if (method === "swap" && answer === false) count.lost += 1;
+
+    return answer;
+  }])),
+}));
 
 // `stores` with the `n`th write across all of them cut by `mode`
 // ("throw" or "lose"), once.
@@ -57,7 +81,7 @@ const marks = (path, step) => (method, key, value) => key === path
 
 // `store` made by `wrap(store, when)` with `when(method, key)` seeing
 // the value written too, as `pick(method, key, value)`.
-const byValue = (store, wrap, pick) => {
+export const byValue = (store, wrap, pick) => {
   let value;
   const inner = wrap(store, (method, key) => pick(method, key, value));
 

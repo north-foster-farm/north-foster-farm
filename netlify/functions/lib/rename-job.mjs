@@ -645,8 +645,11 @@ const recalled = async (stores, record, { resume } = {}) => {
   return record.steps.record?.doneAt ? null : { end: "unstarted" };
 };
 
-// Any end `recall` gives lets go of the party lock first, as the
-// merge's does (criterion 27), so a lock never outlives its job.
+// Every end `recall` answers lets go of the record's locks first, only
+// those that hold its own path and `createdAt`, so a move ended by its
+// recall, by the jobs run or a deletion's `land`, holds no address
+// (the merge's criterion 31). A cut here leaves one a later `start`
+// takes over.
 const recall = async (stores, record, opts = {}) => {
   const input = await recalled(stores, record, opts);
 

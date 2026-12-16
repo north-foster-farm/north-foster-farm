@@ -123,7 +123,7 @@ export const world = async (t, { empty = false } = {}) => {
   return { t, stores, box: mailbox(), session, time, empty };
 };
 
-const post = (path, body, cookie) => new Request(`https://x${path}`, {
+export const post = (path, body, cookie) => new Request(`https://x${path}`, {
   method: "POST",
   headers: {
     "Content-Type": "application/json", "sec-fetch-site": "same-origin",
@@ -132,7 +132,7 @@ const post = (path, body, cookie) => new Request(`https://x${path}`, {
   body: JSON.stringify(body),
 });
 
-const answerOf = async (res) => ({
+export const answerOf = async (res) => ({
   status: res.status, body: await res.json().catch(() => null),
   cookie: res.headers.get("set-cookie"),
 });

@@ -127,7 +127,7 @@ export const defineJob = ({
 };
 
 export { live, noticeOf, readJob, standsAt } from "./job-record.mjs";
-export { recallFor, resumeJob } from "./job-recall.mjs";
+export { recallFor, recallJob, resumeJob } from "./job-recall.mjs";
 export { claimJob, endJob, runJob, saveJob } from "./job-run.mjs";
 export { dropJob, resumeStalled } from "./job-sweep.mjs";
 export { ClaimLost, End, Park, Refuse, Yield } from "./job-words.mjs";

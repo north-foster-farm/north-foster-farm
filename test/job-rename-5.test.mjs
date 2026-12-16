@@ -78,6 +78,7 @@ import {
   tombstoneAt, world,
 } from "./job-rename-kit.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
+import { followedTo } from "./job-deletion-moves.mjs";
 
 const NONE = { credit: 0, giftCard: 0 };
 // Today's words for an address taken: asked in Settings, and the
@@ -536,15 +537,10 @@ async (t) => {
   await t.test("any other farm `customers` command naming it: " +
     `"${RENAME_BUSY}"`, (s) => inEachWindow(s, () => null,
     async (w, where) => {
-      const when = later(MINUTE);
       const before = stored(w);
       const commands = {
         show: () => showCustomer(w.stores, OLD),
         set: () => setCustomer(w.stores, OLD, { phone: "401-555-0199" }),
-        forget: () => forgetCustomer(w.stores, OLD, {
-          apply: true, by: "farmhand", env: ENV, now: when, mail: w.box.mail,
-          square: offline, news: offline,
-        }),
         delete: () => removeCustomer(w.stores, OLD, { by: "farmhand" }),
       };
 
@@ -553,6 +549,35 @@ async (t) => {
           `${where}: customers ${name}`);
       }
       assert.equal(stored(w), before, `${where}: nothing changed`);
+    }));
+
+  await t.test("the farm's `customers forget` naming it: the rename " +
+    "landed first, then the deletion", (s) => inEachWindow(s, () => null,
+    async (w, where) => {
+      const deletion = `job/deletion/${addressHash(NEW)}`;
+      const said = await wordsOf(forgetCustomer(w.stores, OLD, {
+        apply: true, by: "farmhand", env: ENV, now: later(MINUTE),
+        mail: w.box.mail, square: fakeSquare,
+      }));
+
+      // The deletion's criterion 23: never refused, its `land` step
+      // finishing the rename through the rename's own job.
+      assert.notEqual(said, RENAME_BUSY, `${where}: not refused`);
+      for (const minutes of [15, 40, 90]) {
+        if (w.stores.jobs.data.get(deletion)?.end) break;
+        await jobsAt(w, later(minutes * MINUTE));
+      }
+      assert.ok(recordOf(w.stores)?.end, `${where}: the rename ended`);
+      // The account taken away: the deletion followed it to NEW and deleted
+      // it there (the deletion's criterion 29).
+      await followedTo(w, where, { from: OLD, to: NEW, by: "farm",
+        amount: HELD.giftCard });
+      assert.deepEqual(await balances(w.stores, NEW), NONE,
+        `${where}: nothing at NEW`);
+      assert.equal(await getCustomer(w.stores, OLD), null,
+        `${where}: none at OLD`);
+      assert.deepEqual(await balances(w.stores, OLD), NONE,
+        `${where}: nothing at OLD`);
     }));
 
   await t.test("a Farm News signup with it: today's answer, nothing " +

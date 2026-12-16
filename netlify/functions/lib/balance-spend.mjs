@@ -8,7 +8,7 @@
 // signed-in account's address, never the email typed on the form.
 
 import { liveAt } from "./address-key.mjs";
-import { movingInto } from "./closed-address.mjs";
+import { deletingAt, movingInto } from "./closed-address.mjs";
 import { alert } from "./health.mjs";
 import {
   CREDIT, GIFT_CARD, LedgerMoving, balanceOf, getLedger, heldBy,
@@ -63,7 +63,8 @@ export const wantsBalance = (use) => !!use && (use.credit || use.giftCard);
 // `moving` says the ledger is frozen for a move to another address, or
 // marked for one into it (`movingFrom`, or a rename's frozen source,
 // lib/closed-address.mjs movingInto),
-// `closing` that it is closed with its account's deletion.
+// `closing` that it is closed with its account's deletion, or that
+// the deletion's job closes its address (lib/closed-address.mjs).
 export const available = async (stores, email, { reservedId, now }) => {
   const ledger = await getLedger(stores, email);
   const of = (kind) => balanceOf(ledger, now, kind)
@@ -73,7 +74,7 @@ export const available = async (stores, email, { reservedId, now }) => {
     credit: of(CREDIT), giftCard: of(GIFT_CARD),
     moving: Boolean(ledger.movingTo || ledger.movingFrom)
       || await movingInto(stores, email),
-    closing: !!ledger.closing,
+    closing: !!ledger.closing || await deletingAt(stores, email),
   };
 };
 

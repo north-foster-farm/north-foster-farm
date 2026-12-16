@@ -231,7 +231,12 @@ and share one rule for each:
   or non-Latin letters). Text around the address is not part of it.
   `recordSafe` throws on any of the three marks in any string.
   `maskText` masks the address alone, each part as `maskEmail` masks
-  it, and leaves the text around it as it was. An address written with
+  it, and leaves the text around it as it was. Since `recordSafe`
+  throws on the mark even in a masked address, a record that keeps a
+  masked address keeps its two masked parts apart, `{ local, domain
+  }`, and the reader joins them for display: the merge's `shown`
+  holds both parties so, and its `facts` joins each for the alert
+  (2026-12-16). An address written with
   `%40` or a fullwidth `＠` is masked so that neither of its parts
   survives, and its exact masked form is not fixed (2026-12-15).
 - **A code** is 16 characters of the code alphabet (lib/passes.mjs
@@ -1048,7 +1053,8 @@ old link resumed the job.)
      job's records, not ledgers.
      (2026-12-16: was unstated.)
   3. `copy`: the grants added to the new ledger, each marked
-     `mergedFrom`, by compare-and-swap. A failure resumes, and the
+     `mergedFrom` and `mergedRun` (the merge's criterion 35,
+     2026-12-16), by compare-and-swap. A failure resumes, and the
      freeze is never thawed.
   4. `drop-ledger`: the old ledger ended by a swap to a tombstone,
      its old forms deleted (base property 38). (2026-12-16: this
@@ -1742,9 +1748,9 @@ group from the target and lost its `member.add` line.)
   (the house rule: the first three and last three characters of each
   part), fixed here and never the whole address, so every alert of
   the merge names both parties from `start` to its end, whatever
-  records still stand (criterion 30). (2026-12-16: `facts` read the
-  source from its ledger, and from `drop-ledger` on an alert showed
-  `from: null`.)
+  records still stand (criterion 30). Each is kept as its two masked
+  parts (Masking). (2026-12-16: `facts` read the source from its
+  ledger, and from `drop-ledger` on an alert showed `from: null`.)
 - **Steps:**
   1. `freeze`: as in the rename, with `movingBy: "merge"`, first, so
      a refused freeze leaves both accounts as they were. Refused here
@@ -2159,7 +2165,13 @@ in-process entry for the command.)
       customer
     - same job: the record's own key. The same input carries on, and
       another answers the job's busy or `change-failed` words
-    - lands: the deletion's `land` step (Account deletion, step 2)
+    - lands: the deletion's `land` step (Account deletion, step 1),
+      which finishes the move and then, by the address's role:
+      deleting a rename's old address follows the account to the new
+      one, a rename's new address is deleted with what the rename
+      brought, a merge's source parks `merged-away` with nothing
+      deleted, and a merge's target is deleted with what the merge
+      brought (Account deletion, criterion 29, 2026-12-16)
     - same: "Your account is already being deleted." (criterion 8 of
       Account deletion), the farm's rerun being the same job
 
@@ -2446,6 +2458,21 @@ in-process entry for the command.)
       writes nothing. (Security's `m12`: a stalled
       `markTarget` landed after the rerun's `drop-ledger` and left the
       target `movingFrom` a source that no longer existed.)
+    - Copies. Each entry a move copies carries `mergedRun`, the `movingRun` of
+      the freeze that copied it, beside `mergedFrom` and `mergedId`: a new field
+      on a ledger entry. A copy is this move's only when all three match the
+      frozen source, so `copiedOnto` counts, and `copyInto` skips, only this
+      move's copies. A copy from an earlier move off the same address is neither
+      counted nor skipped. A freeze from before the base has no `movingRun`: its
+      copies are stamped with its `movingSince`, and it takes as its own a copy
+      with that stamp, or one with no `mergedRun` whose `mergedAt` is not before
+      its `movingSince`, which is what the code before the base left. Production
+      holds no ledger yet, so only staging can hold such a copy. (2026-12-16,
+      security's seventh look at pull request #1081 and the implementer's
+      sibling: an earlier finished merge's copy made an over job with nothing
+      copied read as copied, and finished where it should heal, and a new
+      account's entry with the id of an earlier copy was skipped, then lost when
+      the source ended.)
     - Customer records. `perks`, `clear-perks` and `group` change only
       entries named by the plan, by id, and `hosts` only a host that
       still names the source. `drop-record` never deletes the source: it swaps
@@ -2498,7 +2525,8 @@ in-process entry for the command.)
     guarded swap whose precondition is that same mark:
     - a target's `movingFrom` is cleared
     - a source's `movingTo` whose entries the target holds no copy of
-      (no entry `mergedFrom` the source) is thawed
+      (no entry this move copied, by `mergedFrom` and `mergedRun`,
+      criterion 35) is thawed
     - a source's `movingTo` whose entries the target does hold is the
       one case not healed alone, since thawing would leave the money
       at both addresses. The jobs run tells the farm at once with
@@ -2545,7 +2573,8 @@ in-process entry for the command.)
     - a job that is over with any entry at the target: finished from the ledgers
       by `finishMove` (lib/credit.mjs), which `healMove` also calls. It reads
       the source and its etag, copies the entries not yet at the target by the
-      target's swap (`copyInto` skips any already there by `mergedId`), then
+      target's swap (`copyInto` skips only this move's copies, by
+      `mergedFrom`, `mergedId` and `mergedRun`, criterion 35), then
       ends the source as a tombstone on the etag first read, only while it is
       still frozen toward that target with that `movingRun`, and clears the
       target's mark. `healMarks` never thaws a source with any entry copied
@@ -3109,6 +3138,12 @@ wait or an answer above.
 
 `deletion`, keyed on `addressHash(email)`, from the account page
 (runner `request`), `customers forget --apply` (`cli`) and the jobs.
+It is `JOBS`' entry named `deletion`, beside `giftcard-send`, and its
+input is `{ email, by }`. `forgetCustomer` stays the one way in: it
+takes `runner` (`request` by default, `cli` from the command) and
+`resume` (the command's `--resume`), and passes on the `mail` it is
+given, so the account endpoint's `mail` reaches the job's `ctx.mail`.
+(2026-12-16: these four seams were left to the build.)
 `recall` reads the address off the customer record, then off the
 closed ledger, which is the last record removed, as now. `rerun` is
 `bin/nff customers forget <email> --apply`. The run hands back the
@@ -3127,15 +3162,87 @@ the ledger closed until the jobs dropped it.)
   `MAINTENANCE_SECRET` set, it parks (`no-secret`) before anything
   is written.
 - **Steps:**
-  1. `square-profiles` (outside): the Square customers the account's
-     orders name deleted, one already gone counting as done.
-  2. `land`: each move into or out of the address finished through
+  1. `land`: each move into or out of the address finished through
      its own `rename` or `merge` job (phases 3 and 4), recalled from
      the frozen ledger's `movingBy` and run with `ctx.opts`. A move
-     that is `busy` fails this step, which resumes. Every frozen
-     ledger goes through `landMove` as the merge's criterion 38 has
-     it, never `mergeLedger`. (2026-12-16: a freeze from before the
-     base landed through `mergeLedger`.)
+     that is `busy` fails this step, which resumes. A freeze with no
+     `movingBy`, from before the base, is followed through
+     `finishMove`. Every ledger `land` meets, in `landSaved` and
+     `landAway` alike, goes through `landMove` as the merge's
+     criterion 38 has it, and never through `mergeLedger`, which is
+     removed. (2026-12-16: the freeze from before the base landed
+     through `mergeLedger`, which security's `m16` showed could copy
+     money a spend had taken.) A live move is found by
+     lib/move-party.mjs
+     (`liveMoves`), not by a frozen ledger alone, so one past its
+     `start` but not yet at `freeze` is found too. A move holds its
+     place once its `start` has passed, frozen yet or not, and `land`
+     runs it to its end through its own job with `ctx.opts.landing`
+     naming this deletion. No step of a move so run, and no rerun of
+     it while this deletion is live, refuses it `closing` for this
+     deletion: its party checks and `closedBy` pass over the deletion
+     that lands it. A move whose `start` has not passed holds no
+     place: `land` leaves it, and its own `start` refuses it `closing`
+     (criterion 23). With the merge's party lock (its criterion 27),
+     holding a place is holding `move-party/<hash>`: a deletion whose
+     `start` meets a move's lock lands that move, then takes the lock,
+     and a move whose `start` meets the deletion's lock is refused.
+     (2026-12-16: `land` found moves by `movingBy` alone, and a merge
+     past `start` but short of `freeze` was refused `closing` and
+     never landed.) It is first, before anything outward or
+     destructive, because a landed move changes what the address
+     holds: a rename's old address or a merge's source gives its
+     orders, ledger, groups and contact to the account the customer
+     goes on using, and a merge's target or a rename's new address
+     takes them in. It then checks the secret again: gift card money
+     at the address now, with neither secret set, parks `no-secret`
+     before anything of the deletion's own is written.
+     A live move whose `recall` answers `{ end }` (a merge whose
+     source delete landed with its answer lost) is ended by `land`
+     through the base, as the jobs run would end it, and that end
+     frees the move's lock (the merge's criterion 31). `land` is done
+     only when no move at the address is live, by step or by recall,
+     and the deletion holds `move-party/<hash>`. Until then it fails
+     and resumes, and no later step runs. (2026-12-16: a move ended
+     only by its recall was skipped and kept its lock, and `land` went
+     on without the deletion's.)
+     A move record whose `start` never saved, its run dead (no live
+     claim by the deletion's clock, no park), holds no place and is
+     not landed: nothing of it exists but its record and its locks.
+     `land` ends it `unstarted` by a swap on its etag, as criterion 27
+     of the merge's takes over such a holder, logged `job.ended` with
+     the key alone, and takes its locks. One whose `start` is still
+     live is left to refuse itself: its own `partyOf` meets this
+     deletion and answers `closing`. A move whose `start` saved is
+     landed, frozen yet or not (criterion 5's merge not yet frozen is
+     one). (2026-12-16: as built, `land` landed a dead move that had
+     never saved its `start`, against "holds no place" above.)
+     When the move `land` finishes took the account away (criterion
+     29), `land` answers that case before any later step runs.
+  2. `square-profiles` (outside): the Square customers named by the
+     orders at the address after `land` are deleted, one already gone
+     counting as done. It stays before every write of the deletion's
+     own, so with Square unreachable nothing of the account is
+     deleted yet (criterion 6), as `forgetCustomer` has it today. The
+     only write before it is the landed move, which is the other
+     job's and was going to finish anyway.
+  (2026-12-16: `square-profiles` came first and read the orders
+  before `land`, so a deletion naming a rename's old address or a
+  merge's source deleted the Square profiles of orders that `land`
+  then moved to the account the customer keeps.)
+
+  `start` fixes only what no move can change: the address, `by`, and
+  its waits and secret check as a first answer with nothing written.
+  Every list a step acts on is read after `land`, by that step: the
+  orders and their Square profiles, the grants owed, the ledger and
+  its cards, the open orders, returns and Venmo payments (`recheck`
+  reads them again, so an open order a merge brought in drops the
+  deletion), the hosted groups and round records (`groups` fixes
+  `state.hosted` then), the member id, the messages, sign-ins and
+  passes, the group and merge logs, the cards to scrub and the
+  Resend contact. The final email goes to the address the input
+  names. No step reads a list `start` read. (2026-12-16: this was
+  unsaid.)
   3. `owed`: grants owed to the account made (`finishOwedFor`).
   4. `close`: the ledger closed by compare-and-swap with `closing`
      set to the record's `createdAt`, which is the tag `release`
@@ -3159,14 +3266,30 @@ the ledger closed until the jobs dropped it.)
       one email (`sendBalance`). A code that no longer matches its
       card parks the job (`secret-changed`) when the email may have
       gone (`again`), and is set again when it cannot have. Run past
-      that park (`ctx.passed`), it sends when every code matches
-      again, and otherwise marks itself done with nothing sent, the
-      farm having sent the new codes by hand. With no cards, it sends
-      the one deletion email James's final message promises
-      (choice H, Open choices) when `terms.by` is `customer` and the run is
-      `resumed`, and nothing otherwise, as today.
+      that park (`ctx.passed`), it sends the same codes when every
+      code matches again (the secret set back). Otherwise it stops
+      each card's old code and makes a new one (`reissueCode`, as
+      `giftcards resend` does for one card), then sends the new codes
+      in the one email. With no cards, it sends the confirming email
+      below, or nothing. (2026-12-16: a passed park with codes still
+      mismatched marked itself done with nothing sent, leaving the
+      farm to send new codes by hand.)
   11. `orders`, `messages`, `auth`, `passes`, `group-logs`: the scrubs
-      of `forgetCustomer`, in its order.
+      of `forgetCustomer`, in its order. `group-logs` scrubs the
+      merge's audit records (`merge-log/<key>/<createdAt>`) as it does
+      the group logs: `namingKeys` lists the `merge-log/` prefix too
+      and finds a record by its `refs`, not its key, so it finds one
+      whether the deleted account was the merge's target or a source
+      made again since. `scrubbed` blanks the masked address and drops
+      its ref, and the record keeps the act, its date, its counts and
+      the other party, marked `forgotten`. Its key keeps the source's
+      hash, as a job record's key does. (2026-12-16: added with the
+      merge's keyed audit line.) Then `groups` (criterion 28):
+      the address taken off every group record and round, and off the
+      jobs' Square reference queue and the empty-ledger move marks.
+      It runs before `drop-ledger`, so a rerun still recalls the
+      address from the closed ledger and finds what is left by it.
+      (2026-12-16: added.)
   12. `card-scrub`: `scrubFor`. A card the account bought that is not
       yet sent is made anonymous at once (`anonymous: true`, the buyer
       gone), so its email names "an anonymous gifter" where today's
@@ -3179,25 +3302,38 @@ the ledger closed until the jobs dropped it.)
   (outside, `sendKept`) and `reopen` (`dropClosing`). The steps are a
   function of `state`, so the branch is part of the record.
 - **The money steps:** `numbers` and `cards`. A record past them is
-  never abandoned (property 29) and never given back by `release`.
+  never given back by `release`. The job has no `abandon`, so the
+  sweep never gives a deletion up, before its money or after: it
+  resumes it or the record parks. (2026-12-16: this cited property
+  29, which binds only a job with `abandon`, and an abandon would
+  drop a deletion James's final message promises to finish.)
 - **`release`:** on a `Refuse` or `End` before `numbers`, the ledger
   reopened when its `closing` is this record's `createdAt`.
 - **Parks,** each with its own guide entry that says what happened,
   why, and the numbered steps to fix it:
+  - `merged-away`: criterion 29 gives its guide (2026-12-16).
   - `no-secret`: "Neither GIFT_CARD_CODE_SECRET nor MAINTENANCE_SECRET
     is set, so the site cannot make the new gift cards this deletion
     needs. 1. Set GIFT_CARD_CODE_SECRET as docs/secrets.md says. 2.
-    Run `bin/nff customers forget <email> --apply --resume`."
+    Run `bin/nff jobs resume deletion <key>`, with the key this alert
+    names." (2026-12-16: step 2 was `customers forget <email>`, whose
+    address the alert masks.)
   - `secret-changed`: "The code secret changed after this deletion
-    may have emailed its codes, so the site will not replace them. If
-    it changed by mistake: 1. Set it back. 2. Run `bin/nff jobs
-    resume deletion <key>`, and the email goes again with the same
-    codes. If not: 1. Find each card with `bin/nff giftcards list`.
-    2. Void its old code (`giftcards void`). 3. Send it a new one
-    (`giftcards resend`). 4. Run `bin/nff jobs resume deletion
-    <key>`, which finishes the deletion without another email." The
-    build checks each command against `bin/nff` as it stands, as the
-    send job's guide does.
+    may have emailed its codes, so the site stopped rather than
+    replace them. The cards are good. 1. Run `bin/nff jobs stuck`: it
+    lists this deletion under `deletion` by key. 2. If
+    GIFT_CARD_CODE_SECRET changed by mistake, set it back in Netlify
+    and wait for the redeploy. 3. Run `bin/nff jobs resume deletion
+    <key>`. With the secret set back, the email goes again with the
+    same codes. Otherwise the deletion stops each card's old code,
+    makes a new one and emails the new codes once." No command on
+    `next` does this card by card: `giftcards void` stops the whole
+    card, and `giftcards resend` needs `--to`, since a card made for a
+    deletion holds no address and the alert names none. So the phase
+    builds it into the passed `email` step, and the build checks each
+    command against `bin/nff` as it stands, as the send job's guide
+    does. (2026-12-16: this told the farm to void each card with
+    `giftcards void`, which stops the card, and to resend it.)
 - **What the customer sees** (James, 2026-12-15):
   - a wait: today's 409 and words
   - done: today's 200
@@ -3226,6 +3362,24 @@ One email goes in every ordering because the customer's retry and the
 jobs share one key: whichever claims first finishes or drops the
 deletion, and the other steps back.
 
+**Who gets a confirming email.** James's final message promises one
+only to the customer who reads it, the customer whose deletion did
+not finish on the first try. So:
+
+- every deletion with gift card money sends its codes in one email,
+  which says the account was deleted, whoever began it and whichever
+  run finishes it
+- a customer's deletion with no gift card money, finished by any run
+  after the first (the customer's own retry, the jobs, or the farm's
+  `--resume`), sends one confirming email, worded by choice H (Open
+  choices)
+- a customer's deletion finished by its first run sends none: the
+  page says it is done, as today
+- a deletion the farm began, with no gift card money, sends none, as
+  today
+
+(2026-12-16: this rule was only in the `email` step.)
+
 **Phase 6's criteria.**
 
 1. The existing deletion tests (test/forget.test.mjs, the deletion
@@ -3238,8 +3392,22 @@ deletion, and the other steps back.
 4. A deletion with gift card money sends one email with each code,
    the codes working, and the ledger, record and marks gone.
 5. With neither secret set, a deletion that must make cards parks
-   `no-secret` with nothing written, raises one alert with the guide,
-   and answers with the final message, with no "try again".
+   `no-secret` with nothing of its own written, raises one alert with
+   the guide, and answers with the final message, with no "try
+   again". The money `land` brings in counts: a move it finished
+   stands, and the park comes before `square-profiles`. (2026-12-16:
+   this said "nothing written", from before `land` came first.) The
+   park comes where the need first shows. `start` counts the gift
+   card money it can see: the address's own ledger, unless a live
+   move is taking it away (a rename's old address, a merge's source),
+   and every ledger a live move is bringing in, frozen with
+   `movingTo` the address, which the party check finds. Money it
+   sees parks at `start`, with nothing written. `land` checks again
+   against the ledger as it stands after the move and parks there
+   for money only the move showed. Both parks are `no-secret` with
+   the same alert, and the test derives from its world which one
+   comes, rather than accepting both. (2026-12-16, asked by the
+   tests' author: this did not say what `start` counts.)
 6. Square unreachable at `square-profiles` answers with the final
    message, and the jobs finish the deletion once Square answers.
 7. A deletion cut at every write and run again, by the customer, the
@@ -3254,17 +3422,22 @@ deletion, and the other steps back.
     `secret-changed` with one alert carrying the guide, the emailed
     code left working, and no second email.
 11. A `secret-changed` park passed with the secret set back sends the
-    same codes once more, and passed after the farm sent new codes
-    finishes the deletion with no email.
-12. A code secret changed before `email` started sets the codes from
+    same codes once more, and passed with the secret still changed
+    stops each old code and sends one email with the new codes.
+    (2026-12-16: the second half said a park passed after the farm
+    sent new codes finishes with no email.)
+12a. A code secret changed before `email` started sets the codes from
     the new secret, and the one email carries those.
-12. A refusal after `close` and before `numbers` (an unrecorded
+12b. A refusal after `close` and before `numbers` (an unrecorded
     order's hold) reopens the ledger this record closed and leaves
     the account as it was.
 13. A ledger closed before the base is never reopened by `release`,
     and its cards keep the keys its own `closing` made.
-14. A deletion past `cards` and a day old is not abandoned: it parks
-    `refused-late` and the farm is told once.
+14. A deletion past `cards` is never given up: one failing at every
+    try parks `tries`, the farm is told once, and its cards keep the
+    money with the ledger closed, however old the record grows.
+    (2026-12-16: this said a day-old one parks `refused-late`, which
+    takes an `abandon` the job does not have.)
 15. An open order found by `recheck` takes the drop branch: one kept
     email, the ledger reopened, the cards left working.
 16. A card the account bought, not yet sent, has no buyer at once,
@@ -3278,8 +3451,468 @@ deletion, and the other steps back.
 20. No record, log line or alert of the job holds an address or a
     code.
 21. A customer's deletion with no gift card money, finished by a run
-    after the first, sends one deletion email, and one finished by
-    the first run or by the farm sends none.
+    after the first, sends one confirming email, and one finished by
+    its first run, or begun by the farm, sends none.
+
+22. The address is closed from the moment `start`'s waits pass until the
+    job ends: a live deletion record keyed on it whose `start` has
+    passed, `land` running included, or parked `no-secret` by `start`
+    after its waits. Before that it is open and the account whole. A run
+    carrying `landing` for this deletion passes over it: `land` runs
+    each move inside an async context naming the deletion's path (Node's
+    `AsyncLocalStorage`, built in), and `closedBy` reads it, so every
+    writer deep in the move's code passes over this deletion and no call
+    threads `skip` by hand. Every other way in meets the closed address
+    while `land` runs: a checkout or a claim gets criterion 23's words,
+    a farm grant `LedgerClosing`, and a new move is refused `closing` at
+    its `start`. (2026-12-16: the address closed only once a step wrote
+    its start mark, and `land` writes none, so while it ran a checkout,
+    a claim or a grant was held off only by a ledger the move had
+    frozen, and a new move only by the landed move's lock, with a gap
+    between that lock's release and the deletion's.) The drop branch's
+    end opens it with the account kept, a parked record keeps it closed,
+    and once the job ends otherwise the address is free. A `no-secret`
+    park closes it although nothing is deleted yet, since the customer
+    has asked and been told the account is going. Until the farm resumes
+    it, the account takes no order, sign-in or change, the customer can
+    still write to the farm (a help message, below), and a second
+    request gets "Your account is already being deleted." Resumed,
+    `start` reads its waits again, and one found then ends the job with
+    the account kept. (2026-12-16: this closed the address only once a
+    step had started, leaving a `no-secret` park open.)
+23. While the address is closed, nothing new is made there, and each
+    way in is answered in today's words:
+    - a second deletion request, the one request a session at the
+      address is still read for (a second tab, a repeat press): "Your
+      account is already being deleted." (James's line), and only
+      there
+    - a session at the address: answered as signed out, as the
+      `auth` scrub leaves it at the end
+    - a sign-in link asked for it: today's answer to any link
+      request, and nothing sent
+    - an earlier link to it, a buying group join link included: "That
+      sign-in link expired. Ask for a new one below." while it
+      exists, and "That sign-in link was already used or isn't
+      valid. Ask for a new one below." once the `auth` scrub has
+      deleted it, as the rename's 24
+    - a checkout from a session signed in as the address, which only
+      a request already in flight can be: "Your account is being
+      deleted, so we couldn't take this order. Nothing was charged."
+      (`CLOSING` in lib/balance-spend.mjs, a draft)
+    - a checkout naming the address with no session for it, a guest
+      order or another account's session typing it: an answer that
+      says nothing of an account, today's 503 for an order it cannot
+      take just now (orders.mjs, when no order id can be reserved),
+      `{ retryable: true, message: "We couldn't reach our payment
+      system. Nothing was charged. Please try again in a moment." }`,
+      with nothing charged, nothing recorded and no customer record
+      made. Once the job ends the same checkout is taken as any is.
+      (2026-12-16: this gave every checkout `CLOSING`, which told
+      whoever typed the address that its account was being deleted.)
+    - the farm's `giftcards claim` to it, or any farm `customers`
+      command naming it but `show` and the deletion's own rerun: "The
+      credit of <address> is closing with its account. Nothing
+      changed." (`LedgerClosing`)
+    - a Farm News signup with it: today's answer to the form, with
+      nothing written and nothing sent
+    - a rename or a merge naming it, from or into: refused at that
+      job's `start` with `LedgerClosing` (the merge's criterion 27).
+      A deletion of an address already in a live move is never
+      refused: `land` finishes that move first (2026-12-16)
+    - an unsubscribe, by the list email's link, its one-click header
+      or Resend's webhook: written to the customer record as today.
+      The deletion deletes that record and the Resend contact, and
+      the drop branch keeps the record the withdrawal landed on, so
+      none is lost and no carry-over is needed. Resend's
+      `contact.deleted` from the deletion's own `resend` step finds
+      the record gone or about to go, and changes nothing that stays
+    - `groups set <key> host=` naming it: "The credit of <address>
+      is closing with its account. Nothing changed." (`LedgerClosing`),
+      with nothing written, so no host is set to an address the
+      deletion is about to clear (2026-12-16, from security's fourth
+      look at the rename)
+    - `removeMember`, from the host's page or `groups remove`: today's
+      answer, run on the record while it stands, which the deletion
+      then deletes
+    - the jobs' audience sync, the quiet-account notice and `members
+      mint`: they skip the address until the job ends, so none makes
+      its Resend contact again or emails it (2026-12-16, from
+      security's third look at the rename)
+    - an invite link the farm made (lib/invites.mjs) or a buying
+      group's join link, followed with the address typed in: today's
+      200 `{ ok: true }` to POST /api/invite/request or
+      /api/join/request, with nothing sent and the invite left unused
+      (2026-12-16: this said "a host's invite", which no request
+      makes: a host shares the join link, and the person who follows
+      it types the address)
+
+    A request that proves nothing about owning the address learns
+    nothing about the account: every other answer in this list is one
+    today's site gives the same request.
+    A help message from the address, and a gift card someone else
+    buys for it, are not an account: each is kept as any new one is,
+    the card sent to that inbox on its day, its address the buyer's
+    to keep with the order, as today.
+    Each check of criteria 22 and 23 is one `closedBy` call
+    (lib/closed-address.mjs), which reads `job/deletion/<hash>`,
+    `job/rename/<hash>` and `job/merge/<hash>` together (`Promise.all`), so a
+    check costs one round trip, where it cost three in turn. No check is dropped
+    or cached: a deletion can start between two steps of one request, and a
+    cached answer would let the later write land at a closed address. The count
+    is accepted. The test holds a flow's reads at its count with the rename
+    and the merge alone (`c46ce370c`), plus one read per `closedBy` call made
+    there, plus three per call the deletion adds: a card checkout 58 + 6 + 3
+    = 67, a gift card checkout 66 + 6 + 6 = 78, a card send 130 + 2 = 132.
+    For an issue: one record per hash naming the job
+    that closes it, written at each job's `start` and ended with the job, would
+    make a check one read. (2026-12-16: the three reads ran one after another,
+    and the cost was unsaid.)
+24. Money in the window, as today's `forgetCustomer` handles it:
+    - a card payment Square took for a checkout already in flight as
+      the window opened is recorded as an order, since the money is
+      in. Before `email` has started, `recheck` takes the drop branch
+      (criterion 15). After, the order stands for the farm to fulfil,
+      like any order kept for its seven years, and the deletion goes
+      on
+    - a Venmo payment begun before the window wrote its `checkout/`
+      record then, so `start` waits on it (`WAIT.checkout`) and only
+      one whose record landed after `start` read can meet the window.
+      Its capture is the site's to make, at the browser's return or
+      the PayPal webhook's rescue, and none is made while the address
+      is closed: the return gets the checkout's answer in criterion
+      23, with nothing charged and nothing recorded. Before `email`
+      has started, `recheck` finds the record and takes the drop
+      branch, and the next return or rescue captures and records the
+      order as today. After, the `orders` scrub deletes the address's
+      `checkout/` records, so the approval is never captured and no
+      money moves
+    - a refund of the account's order sends its card or Venmo part
+      back to the card or Venmo account, as today. Made by the farm's
+      `orders refund`, its balance part meets the closing ledger,
+      which Refunds' criterion 20 counts as a transient failure:
+      nothing goes back for that part and the jobs try again. The
+      drop branch reopens the ledger and the part goes back there.
+      Once the deletion ends, the ledger is gone and that part is
+      refused before it moves, as Refunds' criterion 20 words it
+      (where the money should go is a question for James). A refund
+      made in Square's or PayPal's dashboard moves no balance: its
+      webhook records it on the order, scrubbed or not, as today, and
+      closes nothing, since `start`'s wait left the account no open
+      order (2026-12-16: this recorded every Venmo capture as an order
+      and left a refund's balance part to the Refunds section alone)
+    - a gift card the customer bought and scheduled is sent on its
+      day from "an anonymous gifter" (criterion 16)
+    - the balance at the address: its gift card money is put on new
+      cards emailed with their codes, and its store credit ends with
+      the account (#1029), unchanged
+25. A deletion whose last removal, `drop-ledger`, landed with its
+    answer lost is ended by the next jobs run with nothing more done:
+    `recall` answers `{ end: "finished" }` when `drop-ledger` has
+    started and neither the record nor the ledger stands (each reads
+    as absent, a tombstone, criterion 30), so the job never touches
+    anything made at the address after it ends. (2026-12-16: this
+    said "never deletes".)
+26. Every alert of the job, its parks and the base's `stuck` and
+    `tries`, names the key and the address masked exactly once in the
+    standard form, gives money in dollars, is raised once per park
+    per cause, and gives only commands that exist, each taking the
+    key alone: `bin/nff jobs stuck`, `bin/nff jobs resume deletion
+    <key>` and `bin/nff jobs drop deletion <key>`. `tries` gives those
+    three in that order, with fixing the cause its error names
+    between the first two. `stuck` is the one exception. It fires
+    only where `recall` finds no address: `close` makes a closed
+    ledger for an address with none, and the account page asks from
+    a session whose customer record stands, so only a deletion the
+    farm began for an address with no customer record and no ledger,
+    stopped before `close` and untouched for `stuckAfter`, is told
+    stuck. Its alert names the key and the step, and no address,
+    since none is on record. Its guide: "This deletion stopped before
+    it closed the account's ledger, and no record holds its address,
+    so the jobs cannot finish it. 1. Run `bin/nff jobs stuck` for its
+    step and last error. 2. Run `bin/nff customers forget <email>
+    --apply --resume` with the address you asked to delete. 3. If it
+    should not finish, run `bin/nff jobs drop deletion <key>`."
+    (2026-12-16: this listed `refused-late`, which takes the
+    `abandon` criterion 14 no longer has, and said nothing of when
+    `stuck` fires.)
+27. Once the job ends, a sign-up at the address makes a new, empty
+    account. No link or session from before opens it, since the
+    `auth` scrub deleted every link and session and nothing could
+    be made while the address was closed.
+28. A deletion leaves the address in no group record: each group whose
+    `host` it is has no host, and the farm gets one
+    `job.deletion.host-cleared` alert per group, a notice outside
+    criterion 26, since its command takes the group. The `groups` step
+    first fixes `state.hosted`, the keys of the groups the address
+    hosts, then for each sets `host` to null with a `host.set` audit
+    line (the address hashed, as the group log holds it) and sends the
+    alert, marking it told in `state`, so a rerun after any cut clears
+    and tells each group once. The alert names the job's key, the group
+    and the address masked once in the standard form, and its guide
+    reads: "A buying group's host deleted their account, so <group> has
+    no host. Its round rewards wait until it has one. 1. Run `bin/nff
+    groups set <group> host=<email>` with the new host's email
+    address. 2. The next jobs run settles any reward that waited."
+    The same step empties the address's entries in every round record
+    of every group
+    (`members` and `settled.shares`: the email address and name gone,
+    the amounts kept for the books), deletes the account's
+    `member-square/<memberId>` entry, and deletes each `credit-moved/`
+    mark whose `to` is the address. A reward settled for a group with no
+    host is neither granted nor lost, as today: `settleReward` lets its
+    claim go wholly, and every later run tries again, so the reward
+    waits, the host's choice still open, until a host is set. The farm
+    is told once per cause, as a park is: the cause is the group
+    record's `hostSetAt` when its host became null, and the group record
+    keeps `noHostTold`, the `hostSetAt` it was told for. The deletion's
+    alert is that telling for the host it cleared, and the `groups` step
+    writes `noHostTold` with the null host. A waiting settlement whose
+    cause is already told goes in the rounds report as `waiting`, an
+    entry `{ group, round }` beside `settled` and `errors`, and not in
+    `errors`, so `jobs.errors` does not repeat it. One with a cause not
+    yet told (a host set to `none` by the farm, or set and cleared
+    again) raises one `rounds.no_host` alert naming the group and the
+    reward in dollars, with today's words and command, "The host of
+    <group> has no email address on record: bin/nff groups set <group>
+    host=<email>", then writes `noHostTold`. This is the rounds' own
+    mark, since a settlement is no job, so it needs nothing from the
+    base. (2026-12-16: a deletion left the address as the host, keeping
+    data the customer asked us to remove and paying a later reward to
+    whoever signed up there, and a waiting reward's error then repeated
+    on every jobs report.)
+29. A deletion naming an address in a live rename or merge acts only
+    on what stands at the address once `land` has finished that move.
+    Naming a merge's target or a rename's new address, it deletes
+    what the move brought in with the rest. (2026-12-16:
+    `square-profiles` ran before `land` and deleted the kept
+    account's Square profiles.) When the move took the account away,
+    the request follows the person who made it:
+    - A rename out of the address: the account is the same person's
+      at the new one, so the deletion goes there. `land` knows the
+      new address from the rename it ran, starts the deletion of it
+      with the same `by` (a new record keyed on the new address, its
+      `start` read afresh), and ends this one `moved`, sending
+      nothing. The new deletion sends the one final email, or the
+      kept-account email, never both. The person who pressed delete
+      gets the followed deletion's answer: done when it finishes in
+      the same request, otherwise James's final message, word for
+      word, since it promises the one final email the followed
+      deletion sends. The farm's `customers forget` prints "Followed the account
+      to <new address masked>, where it was renamed." and then that deletion's
+      own result, by where it stands when the request ends:
+      - done: the report an unfollowed `customers forget` prints
+      - refused, or dropped by `recheck`: `{ ok: false, wait, message }`, as an
+        unfollowed one prints it
+      - parked: "That deletion is parked (<park>). Its alert says what to do,
+        and bin/nff jobs stuck lists it."
+      - already being deleted, its claim held by another run: "That deletion is
+        running elsewhere until <until>. Try again after that."
+      - live with no run on it: "That deletion stopped partway. The next jobs
+        run finishes it."
+      (2026-12-16: the answer was the moved record's, which read as unfinished,
+      and then the second line had no form.)
+    - A merge from the address: the account now lives inside another,
+      and deleting that one would delete more than was asked. The
+      deletion parks `merged-away` with nothing of its own written,
+      the address closed, and sends nothing. Its alert names the key
+      and both addresses masked. Guide (a draft for James): "The farm
+      merged this account into <target> before its deletion could
+      run. Nothing was deleted, and the customer has had no email. 1.
+      Ask the customer whether to delete the merged account. 2. If
+      so, run `bin/nff customers forget <target> --apply`, which sends
+      the final email. 3. Either way, run `bin/nff jobs drop deletion
+      <key>`, and if the merged account stays, tell the customer by
+      hand." The one email James's message promises then comes from
+      the farm's own choice.
+    (2026-12-16, replacing the build's own call: `recall` answered
+    `{ end: "finished" }` before `land` was done, so the customer got
+    no final email and nothing was deleted.)
+    Both cases are reached on a rerun too. `start` saves, with its
+    `out`, `moves`: each live move it found, as `{ job, key,
+    createdAt, role }`, the key a hash, and `shown`, the address
+    masked as two parts (Masking). With the lock no move can join
+    after `start`, so the list is whole. A deletion cut inside `land`
+    after the move took the account finds no customer record and no
+    ledger at its address, and its `recall` then answers its input
+    with `email` null, so `land` runs again and decides from `moves`:
+    a rename that finished gives the new address from the customer
+    record at its target's hash, and the deletion follows, and a merge
+    that finished parks `merged-away`. `facts` reads the address from
+    `shown` and the target's masked form from its customer record. No
+    later step runs with `email` null. (2026-12-16: a cut there left
+    nothing to recall, and the jobs run told it `stuck`.)
+    `facts` reads `shown` only when a saved move went out of the address, the
+    two cases above. Criterion 26's `stuck`, for an address nothing ever held,
+    names none. (2026-12-16, the build's reading, confirmed: this was unsaid.)
+30. A deletion run whose lease lapsed, waking after another run or
+    the farm moved on, writes nothing stale and destroys nothing (base
+    property 38, the merge's 35). Its next write to its own record
+    fails, so only the rest of the one step it was in can land, and
+    each write of each step is guarded. `C` below is the record's
+    `createdAt`, which `close` writes on the ledger as `closing`, and
+    `start` also saves the customer record's own `createdAt` and its
+    member id. A writer that finds a guard false stops and writes
+    nothing.
+    - `land`: the moves it runs are fenced by their own jobs (the
+      merge's 35).
+    - `owed`: each grant is the card's own, by the card's swap that
+      sets `claimed.grantedAt` once, so a repeat grants nothing.
+    - `close`: the ledger swapped only when it carries no `closing`,
+      and holds no entry granted after `C`, so a new account's ledger
+      made since is never closed.
+    - `settle`, `seed`, `numbers`, `reopen`: a swap of the ledger whose
+      precondition is `closing` equal to `C`.
+    - `cards` (money): each card made by `create` under keys derived
+      from `C` (`keyOf`), so a repeat finds its own card and makes no
+      second, and only from the `reissued` numbers on a ledger still
+      closed with `C`.
+    - `orders`, `messages`, `auth`, `passes`, `group-logs`,
+      `card-scrub`: each record scrubbed by a swap whose precondition
+      is that it still names the address and was made before `C`, so
+      nothing of an account made there since is touched.
+    - `groups`: a host cleared only while `host` is the address and
+      `hostSetAt` is before `C`, a round entry only in a round begun
+      before `C`, the `member-square/` entry only under the member id
+      `start` saved, a `credit-moved/` mark only one written before `C` whose
+      `to` is the address. A host whose `hostSetAt` is after `C` is left alone,
+      and its `host.set` line is written by `create` under a key from `C`, so a
+      repeat writes none. (2026-12-16, the build's reading, confirmed: the
+      line's write was unsaid.)
+    - `closed-mark`: `credit-closed/<hash>` by `create`, holding `C`,
+      only while the ledger still carries `closing` equal to `C`, read
+      just before. That read and the create are two keys, so the bound
+      is the claim read and the mark's own hour, after which it is gone:
+      `swapLedger`'s `guard` takes `now` and reads a mark older than `CLOSED_MS`
+      as none, so a new account made after the hour takes its grant whether or
+      not a jobs run has cleared the mark. (2026-12-16, the build's reading,
+      confirmed: who reads the hour was unsaid.)
+    - Ends, never deletes. `drop-record` and `drop-ledger` never delete the
+      customer record or the ledger. Each reads it, checks that it is the one
+      `start` saw (the record's `createdAt` as `start` saved it, the ledger's
+      `closing` equal to `C`), reads its own record (the fence), and swaps it on
+      the first read's etag to a tombstone, `{ tombstone: true, at, by }`, which
+      every reader takes for no account and nothing ever deletes (base property
+      38 as revised in the merge's lane, 2026-12-16). A miss at the check or the
+      swap stops the step with nothing changed, so an account made at the
+      address since is never touched. A new account there writes over the
+      tombstone by its ordinary write, `saveCustomer`'s `set` unchanged.
+      `swapLedger` reads a tombstoned ledger as none, so its `guard` still
+      refuses a grant at an address marked closed. The member-id index and the
+      cart end the same way. The old forms of each key and the rate keys
+      under the address, named by the address in full, are deleted after
+      the fence, as base property 38 lists them (2026-12-16: the cart was
+      a delete, and for a while the rate keys a swap). (2026-12-16:
+      this said a stale destroy in the store was impossible,
+      and then that a swap to a tombstone followed by its delete left one
+      window, accepted for this release. A run that sleeps after its read could
+      sit in that window, so none is accepted now.)
+    - Order index entries (`by-email/<hash>/<order id>`). A move's `orders`
+      step, stalled after its fence, can create the entry under the new address
+      after this deletion scrubbed the order and deleted the entry
+      (`job-deletion-7`, an account renamed away while `land` runs). The entry
+      and the order are two keys with no transaction, so the move's create
+      cannot be made conditional on the order. A tombstone at the entry was
+      weighed and left: its key holds the same hash and order id, and it would
+      stand after every deletion, where a dangling entry stands only after a
+      stale create lands late, so it keeps more of that link, not less. Instead
+      the index proves nothing alone: `ordersFor` and every other reader of the
+      index keep only orders that still name the address, which costs no read,
+      since each order is read to list it, and a job that lists the index (this
+      deletion's `orders` scrub, a move's `orders` step) deletes, after its
+      fence, each entry whose order no longer names the address. The
+      write-then-recheck in `readdressOrders` may stay as a narrowing. What is
+      left is a dangling entry under a deleted address's hash, shown to no one,
+      and removed by the next job that lists the index there. For an issue: the
+      index becomes a column of the order when orders move to Postgres, and the
+      entry goes with it. (2026-12-16: unsaid, and the build's `ordersFor`
+      listed an order by its entry alone.)
+    - `follow`: before it runs the new address's deletion, it creates
+      `deletion-followed/<key>/<C>` (hashes only) with `create`, holding
+      `{ run, at }`. Only the run whose create made it, or whose lost answer
+      reads back its own `run`, goes on. The followed deletion's terms carry the
+      marker's key and that `run`. Its `start` goes on only while the marker
+      holds that `run`, else it ends `unstarted`, and once its checks pass it
+      swaps `started: true` onto the marker, keeping the `run`, so its own rerun
+      passes too. A run that finds another run's marker:
+      - with the followed deletion's record standing, carries it on through
+        `runJob` on its key
+      - with `started` and no record, ends `moved`: that deletion ran and its
+        record has gone
+      - with neither, takes the marker over: its maker was a run of this record
+        that lost its claim, since only one claim is live, so this run swaps its
+        own `{ run, at }` onto the marker on the etag it read, then starts the
+        followed deletion. A lost swap reads the marker again and chooses again.
+      So a maker waking late starts nothing that runs: a followed deletion it
+      makes after the takeover finds another `run` on the marker and ends
+      `unstarted`, and one it made before is the one the takeover carries on.
+      The mark is kept as `forgotten/` marks are. (2026-12-16, correcting the
+      build's reading, which threw on a marker with no followed deletion. A
+      maker that crashed between the two left the account undeleted until the
+      farm acted, and a maker waking late could still start a second deletion
+      after the first had ended and its record had gone.)
+    - Outward calls: Square's profile deletes, the codes email, the
+      kept-account email and the Resend contact. Each is preceded by a
+      read of the deletion's own record, and no call goes when it has
+      an end mark or a claim not its own. Square's list is the one
+      `square-profiles` fixed in state after `land`, and a deleted id
+      answers as done. The emails carry an `Idempotency-Key`, the
+      key, `C` and the step, which Resend holds for a day. Resend's
+      contact removal is the one outward destroy no precondition can
+      guard: it is bounded by that read, since a new subscription at
+      the address needs the rerun to claim the record, finish the
+      deletion and the person to sign up, all between the read and
+      the call.
+    (2026-12-16, from the deletion tests' author: on the build, a
+    stalled run landed stale writes at 40 of 171 stall points, called
+    Resend again, and its `drop-record` deleted an account made at
+    the address since.)
+
+**Where the address is held, and what the deletion does with it**
+(2026-12-16, by grep of every `stores.<name>.set`, `create` and
+`swap` and of `putAuth`, beside the records named above):
+
+| Record (store)                     | Holds           | Deletion        |
+|------------------------------------|-----------------|-----------------|
+| `customer/`, cart, `member-id/`    | the address     | today           |
+| `credit/`, the ledger              | the address     | today           |
+| `support/`, `messages/`            | the address     | today           |
+| sessions, `token/`, `unsub/`,      | the address     | today, by the   |
+| `news/`, `by-email/`, `rate/`      |                 | auth index      |
+| orders and their `by-email/` index | the address     | today: scrubbed |
+|                                    |                 | and kept for    |
+|                                    |                 | the books       |
+| passes                             | the address     | today           |
+| gift cards                         | buyer, recipient| today, `scrubFor`|
+| group and join logs                | hashed refs     | today           |
+| `merge-log/` (orders), the merge's | masked, hashed  | this phase:     |
+| audit line                         | refs            | `group-logs`    |
+| Square customers, Resend contact   | outside         | today           |
+| a group's `host`                   | the address     | this phase (28) |
+| `round/`: `members`,               | address, name   | this phase (28) |
+| `settled.shares`                   |                 |                 |
+| `member-square/<id>` (jobs)        | the address     | this phase (28) |
+| `credit-moved/<hash>` `to`         | the address     | this phase (28) |
+| `checkout/<key>`                   | the address     | this phase (24) |
+| `made-customer/<id>`               | the address     | kept: the jobs  |
+|                                    |                 | delete it with  |
+|                                    |                 | its Square      |
+|                                    |                 | profile         |
+| `breaker/unsent/` (jobs)           | a whole email   | kept: it may be |
+|                                    |                 | the deletion's  |
+|                                    |                 | own, sent once  |
+|                                    |                 | Resend is back  |
+| an invite's `usedBy`               | masked          | kept: masked    |
+| an invite's `note`                 | the farm's words| kept: the farm's|
+|                                    |                 | own reminder    |
+| `credit-closed/`, `forgotten/`     | hashed          | kept: each ends |
+|                                    |                 | a part of it    |
+| job records, alerts sent, logs     | hashed, masked  | kept            |
+
+For the build: criterion 18's case of a rename or merge freeze is a
+todo until phases 3 and 4 exist, and criteria 9, 12a and 15 fail
+today on their setup alone, since nothing can stop a deletion between
+`cards` and `email` until the steps exist. (2026-12-16, from the
+criteria tests' author.)
 
 ### A card's send, its count and its hold
 
@@ -3957,7 +4590,10 @@ or no record once the sweep has cleared it. One test per property:
         order's or a checkout's index entry, a session or sign-in link and its
         index entry, keyed by token): the job lists before it fences, so a stale
         delete takes only keys that stood before the takeover, and a new
-        account's are new ids
+        account's are new ids. A stale `create` can make an order's index entry
+        again after its delete, over an order since re-addressed or scrubbed, so
+        an index entry proves nothing alone: see the deletion's criterion 30,
+        order index entries (2026-12-16)
       - a rate key under the address (`change-rate/<address>`,
         `rate/giftcard/<address>`): a new account there writes under the same
         key, but the worst a stale delete does is lift that account's limit
@@ -4617,8 +5253,9 @@ For the coordinator:
   - Criterion 14: a rename whose old address holds a ledger or an
     order and no record answers "No such customer." in place of
     `already`.
-  - `forgetCustomer` (lib/forget.mjs) asks no party check yet. It is
-    the deletion's criterion 23, built with phase 6.
+  - `forgetCustomer` (lib/forget.mjs) asks no party check: its job's
+    `land` step finishes the live move first (criterion 23. 2026-12-16:
+    this said phase 6 would add one).
 - 2026-12-16, pull request #1081 (Move the merge onto the job base),
   for the build:
   - `merge-log/<key>/<createdAt>` is a new stored record. List it
@@ -4847,3 +5484,118 @@ For the coordinator:
     `Idempotency-Key` `job-merge-<key>-<createdAt>-<step>` (`freeze`
     for a source gone before it, `log` after), which lib/health.mjs
     `raise` takes as `idempotencyKey`.
+- 2026-12-16, phase 6 (Account deletion), as built on the merge:
+  - `land` finishes each live rename or merge the address is a party
+    to, as lib/move-party.mjs `liveMoves` finds them, through that
+    move's own job, before anything is deleted. `forgetCustomer` asks
+    no party check of its own.
+  - lib/closed-address.mjs `closedBy` finds a live deletion first, its
+    `to` null. `refuseClosed` answers it with the `LedgerClosing`
+    words (but for `show`), and the rename's and merge's `start` take
+    the matrix's closing cells from lib/move-party.mjs.
+  - The deletion scrubs `merge-log/` records by their `refs`, and
+    criterion 29's `refuseMergedAway` reads past a record marked
+    `forgotten`, so a deleted source is never refused as merged away.
+  - `land` is step 1, an outside step since the 12:13 rulings (its
+    start written first, so a park there shows it begun), and
+    `square-profiles` step 2.
+    `start` keeps no list: `land` reads the orders, the account and
+    the hosted groups once the moves have landed. `land` runs each
+    live move at the address with the deletion's drivers through
+    lib/job-base.mjs `recallJob`, a claim of the record and the jobs
+    run's own path (`recall`, then its steps, or the end its `recall`
+    answers), so a move ended by its recall is ended by the base and
+    its `recall` lets go of its locks first (the rename's and the
+    merge's, for every end). One whose `recall` gives no input runs
+    on the deletion's address as before. `land` throws, a try, while
+    a run holds a move, when one stops short, and while any move at
+    the address is still live, and it is done only once the deletion
+    holds `move-party/<hash>`.
+  - Passing over the deletion (criterion 22): `land` runs the moves
+    inside lib/closed-address.mjs `whileLanding`, Node's
+    `AsyncLocalStorage` holding the deletion's record path, as the
+    designer named. `closedBy`, `liveMove` and the lock's `takeOne`
+    read it (`landingNow`), so no call threads it. Built in place of
+    the `landing` option and `skip` argument of the first build, which
+    reached only the moves' `start`.
+  - Criterion 22's window: `closedBy` counts a live deletion whose
+    `start` is saved (its `state` written), so the address is closed
+    while `land` runs. `liveMove` reads a live deletion before a
+    rename or a merge keyed on the address, so a new move meets the
+    closing words, and `bin/nff credit grant` answers an address a
+    deletion closes with `LedgerClosing`.
+  - `no-secret`: `start` counts the address's own ledger unless a live
+    move is keyed on it, and every ledger frozen toward it. `land`
+    checks again once the moves have landed.
+  - The party lock: `start` takes `move-party/<hash>` for the address
+    under its record, and leaves one a live move holds to that move.
+    A holder holds while its lease lasts, while it is parked, and once
+    its `start` is saved, whatever its lease says. A holder still
+    inside its `start` with its lease lapsed by the taker's clock is
+    ended `unstarted` by a swap on its record's etag (logged
+    `job.ended`), then its lock is swapped over and its other locks
+    deleted. A move's `start` checks after its read ahead that its
+    record is still its own, and lets go of its locks when it is not.
+    `drop-ledger`, `reopen`, `release`, a `recall` that ends and
+    `bin/nff jobs drop` let the deletion's lock go.
+  - Criterion 29, as ruled at 12:13: once its moves have landed and
+    it holds the lock, `land` reads whether a rename or merge keyed on
+    the address finished with no account left here and the account
+    standing at its target. A merge's parks the deletion
+    `merged-away` at `land`, its lock held, nothing written or sent.
+    Its alert names the key and, through the deletion's `facts`, the
+    two addresses as the merge's `start` masked them (a park's detail
+    is held to the record's rules, which allow no `@`). A rename's
+    makes `land` done with `follows`, the new address's key, and the
+    steps become `land` and `follow`, an outside step that runs the
+    deletion of the new address through `runJob` with the same
+    `terms.by` (one already there carries on) and ends this one
+    `moved`. `follow` comes after `land`'s done mark, so criterion
+    22's window, from `start` to that mark, holds for a rename from
+    the address.
+  - `start` saves `held`, whether a record or a live move held the
+    address. `recall` for a record whose address no record holds
+    finishes `follow` when `follows` is set. One cut inside `land`
+    after a rename took the account away follows and ends `moved`,
+    one a merge took away has no address to run on and is told
+    `stuck`, and one whose account went by other means ends
+    `finished`. Criterion 26's `stuck` stays for an address nothing
+    ever held.
+  - A dead move whose `start` never saved, with no run on it and not
+    parked, is ended `unstarted` by `land` through lib/move-party.mjs
+    `endUnstarted`, the taker's swap on its etag, its locks let go,
+    and never landed. One a run holds inside its `start` is left to
+    that run, and `land` tries again.
+- 2026-12-16, rulings on three calls in round 5 of pull request #1081
+  (Move the merge onto the job base), as built at d450cfb47:
+  - Base property 38's fence compares the claim's `run` alone, and
+    that is enough. Every claim gets its own `run`, a `randomUUID()`
+    (lib/job-record.mjs `claimOf`), and a run that loses its claim
+    never gets it back: a later claim, by the same caller or another,
+    gets a new `run`. So two claims never share one, and `run` names
+    the claim. `n` only orders one run's own writes and moves with
+    each renew, so a fence that compared it stopped checkout's own
+    payment after its renew.
+  - A rename cut between deleting the old record and clearing the new
+    record's tag: the next run's `recall` answers `{ end: "finished" }`
+    and, first, clears the tag by a guarded swap whose precondition is
+    the tag still naming this job (`renamedJob` its key, `renamedBy`
+    its `createdAt`), as the merge's `recall` frees its locks before
+    it ends. A tag left would not stay harmless: once the job's end
+    mark goes, an hour on, the orphan check could no longer tell it
+    from a dropped rename's, and a sign-up at the old address would
+    then raise a false stale-mark alert and clear it. The stalled run's
+    own clear then finds no tag and writes nothing. The rename's
+    criterion 28 changes with it: the jobs run ends the job and clears
+    its own tag, and nothing more. That is a change to what 28's test
+    expects, so it goes to the tests' author.
+  - A `freeze` that finds the source frozen toward the same target by
+    an earlier record of the job may adopt it, writing its own
+    `movingRun` on both ledgers by a guarded swap whose precondition
+    is the earlier `movingRun` and that run's job over (an end mark,
+    no record, or another `createdAt`). The result is the one a heal
+    (criterion 36 of the merge) and a fresh freeze would leave,
+    without a window where the source is open. It never adopts a
+    freeze whose job is live, and never one whose target holds copies
+    (`mergedFrom` the source), which only a job past its line can make
+    and the drop refuses.

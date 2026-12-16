@@ -30,7 +30,7 @@ import { validateOrder } from "../../assets/scripts/order/lib/validate.mjs";
 import { today } from "../../assets/scripts/order/lib/zoned.mjs";
 import { saveCart } from "./lib/account.mjs";
 import { sameSite, sessionFrom } from "./lib/auth.mjs";
-import { currentAddress } from "./lib/closed-address.mjs";
+import { currentAddress, deletingAt } from "./lib/closed-address.mjs";
 import { METHODS, announceNew, ownRecord } from "./lib/checkout.mjs";
 import {
   collided, keptJob, placeByJob, settlesFirst, stageOf,
@@ -149,6 +149,13 @@ const clearCart = async (stores, session, now) => {
     });
   }
 };
+
+// Today's answer for an order the site cannot take just now.
+const NEUTRAL = () => json(503, {
+  retryable: true,
+  message: "We couldn't reach our payment system. Nothing was " +
+    "charged. Please try again in a moment.",
+});
 
 // An order naming a closed address is recorded for the new one as its
 // customer (lib/closed-address.mjs). Its card lines keep what the buyer
@@ -312,6 +319,9 @@ const place = async (req, {
   const session = await sessionFrom(stores, req, { now });
 
   typed = await readdress(stores, payload);
+  // An address its deletion closes takes no order, at any stage, and
+  // the answer says nothing of an account (#1044 phase 6, criterion 23).
+  if (await deletingAt(stores, payload.customer?.email)) return NEUTRAL();
   // Nothing applies by itself (#1029): a balance comes off only when
   // the request's `use` chose it, and only for a signed-in account.
   const use = readUse(payload.use);
@@ -516,11 +526,7 @@ const place = async (req, {
       payment: method, error: String(error),
     }, { env, mail, now });
 
-    return json(503, {
-      retryable: true,
-      message: "We couldn't reach our payment system. Nothing was " +
-        "charged. Please try again in a moment.",
-    });
+    return NEUTRAL();
   }
 
   // Every way is booked by paying: a window the schedule offers needs

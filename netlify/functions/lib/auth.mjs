@@ -334,10 +334,15 @@ export const cookieFrom = (req) => {
 // out, but for the one that followed the rename's link, which its
 // record's state names: that one is at the new address, moved here if the job
 // has not moved it yet. -> the session as it stands, or null.
-const openSession = async (stores, key, session, id) => {
+// A deletion's closed address is read only for its own second request
+// (`deleting`, criterion 23), and makes no customer record there.
+const openSession = async (stores, key, session, id, deleting) => {
   const closed = await closedBy(stores, session.email);
 
   if (!closed) return session;
+  if (closed.job === "deletion") {
+    return deleting ? { ...session, closed: true } : null;
+  }
   if (closed.record.state?.session !== sessionRef(id)) return null;
 
   const moved = { ...session, email: closed.to };
@@ -350,7 +355,9 @@ const openSession = async (stores, key, session, id) => {
 // -> { id, email, customer, via, expires } for a live session on the
 // request, else null. `expires` is when it ends (ms since the epoch),
 // so a stamp put back can end with it (#985).
-export const sessionFrom = async (stores, req, { now = clock() } = {}) => {
+export const sessionFrom = async (stores, req, {
+  now = clock(), deleting = false,
+} = {}) => {
   const id = cookieFrom(req);
 
   if (!id || !/^[A-Za-z0-9_-]{20,64}$/.test(id)) return null;
@@ -365,11 +372,13 @@ export const sessionFrom = async (stores, req, { now = clock() } = {}) => {
     return null;
   }
 
-  const session = await openSession(stores, key, found, id);
+  const session = await openSession(stores, key, found, id, deleting);
 
   if (!session) return null;
 
-  const customer = await ensureCustomer(stores, session.email, now);
+  const customer = session.closed
+    ? await getCustomer(stores, session.email) || { email: session.email }
+    : await ensureCustomer(stores, session.email, now);
 
   return {
     id, email: session.email, customer, via: session.via,

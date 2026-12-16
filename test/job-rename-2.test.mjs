@@ -23,11 +23,13 @@ import {
 import { logsOf, quiet } from "./giftcard-sales.mjs";
 import { faultyStore, snapshot, watched } from "./job-kit.mjs";
 import {
-  ENV, HOUR, MINUTE, NEW, NOW, OLD, ORDER, OTHER, alertsOf, asFarm, askChange,
-  change, follow, holdsNone, jobsAt, later, lettersTo, moved, pathOf,
-  recordOf, textOf, tombstoneAt, unreachable, world,
+  ENV, HELD, HOUR, MINUTE, NEW, NOW, OLD, ORDER, OTHER, alertsOf, asFarm,
+  askChange, change, follow, holdsNone, jobsAt, later, lettersTo, moved,
+  pathOf, recordOf, textOf, tombstoneAt, unreachable, world,
 } from "./job-rename-kit.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
+import { FINAL } from "./job-deletion-kit.mjs";
+import { followedTo } from "./job-deletion-moves.mjs";
 import { landedMove, movedBeforeBase } from "./ledger-move.mjs";
 
 // `store` with its first write that `pick(key)` picks refused, once.
@@ -252,11 +254,6 @@ const frozenInto = async (t) => {
   return w;
 };
 
-// The farm's `customers forget` naming OLD, closed since `record`:
-// criterion 27 (2026-12-16) answers it with the rename's busy words.
-const BUSY = "This rename is busy in another run. Nothing changed. Run it " +
-  "again in a minute.";
-
 test("17. `landMoves` finishes a move frozen into or out of an address " +
   "through the move's own job.", async (t) => {
   await t.test("a deletion of the address it is frozen into", async (s) => {
@@ -275,24 +272,38 @@ test("17. `landMoves` finishes a move frozen into or out of an address " +
   });
 
   await t.test("the farm's deletion of the address it is frozen out of: " +
-    "busy, and the jobs finish the move through its own job", async (s) => {
+    "the move landed through its own job first, then the deletion",
+  async (s) => {
     quiet(s);
 
     const w = await frozenInto(s);
-    const { jobs, ...domain } = w.stores;
-    const before = snapshot(domain);
     const said = await forgetCustomer(w.stores, OLD, {
       apply: true, by: "farmhand", env: ENV, now: later(MINUTE),
       mail: w.box.mail,
-    }).then((value) => value?.message ?? null, (error) => error.message);
+    }).catch((error) => ({ error }));
 
-    assert.equal(said, BUSY, "the rename's busy words");
-    assert.equal(snapshot(domain), before, "nothing changed");
-    assert.ok(jobs, "the jobs store holds the base's own record");
-    await jobsAt(w, later(15 * MINUTE));
+    const followed = () => w.stores.jobs.data
+      .get(`job/deletion/${addressHash(NEW)}`)?.end;
+
+    // The deletion's criterion 23: never refused, its `land` step
+    // finishing the rename first. Its answer is the followed
+    // deletion's (its criterion 29): done when that finished in the
+    // same request, otherwise James's final message.
+    if (followed()?.status === "done") {
+      assert.equal(said?.ok, true, "the deletion goes");
+    } else {
+      assert.equal(said?.message, FINAL, "the final message");
+    }
     assert.equal(recordOf(w.stores)?.end?.status, "done",
       "the rename finished through its own job");
-    await moved(w, "the jobs");
+    for (const minutes of [60, 120, 240]) {
+      if (followed()) break;
+      await jobsAt(w, later(minutes * MINUTE));
+    }
+    // The account taken away: the deletion followed it to NEW and deleted
+    // it there (the deletion's criterion 29).
+    await followedTo(w, "after the deletion of OLD", { from: OLD, to: NEW,
+      by: "farm", amount: HELD.giftCard });
   });
 });
 

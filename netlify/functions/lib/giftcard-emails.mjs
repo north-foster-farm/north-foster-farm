@@ -9,7 +9,8 @@
 
 import { GIFT_CARD, creditBalance } from "./credit.mjs";
 import {
-  giftCard, giftCardAdded, giftCardBalance, giftCardKept, giftCardReissued,
+  accountDeleted, giftCard, giftCardAdded, giftCardBalance, giftCardKept,
+  giftCardReissued,
 } from "./giftcard-mail.mjs";
 import { unhold } from "./giftcard-held.mjs";
 import { cardPdf } from "./giftcard-pdf.mjs";
@@ -104,20 +105,25 @@ export const sendNewCode = (stores, card, code, {
   letter: (links) => giftCardReissued(card, code, { links, name }),
 });
 
+// The email's key: its first card, its kind and the cards' codes
+// counted, so a new code is a new email, then the job step's own
+// `key`, if any.
+const keyFor = (made, kind, key) => `giftcard-${made[0].card.number}-${
+  kind}-${made.map(({ card }) => card.codes).join("-")}${
+  key ? `-${key}` : ""}`;
+
 // A4: a deleted account's gift card balance on its new cards, `made`
 // [{ card, code }], all in one email to `to` with a PDF for each, then
-// each card noted `reissued`.
+// each card noted `reissued`. A job's step adds its own `key`.
 export const sendBalance = async (stores, made, {
   to, name = "", credit = 0, env = process.env, mail = sendMail,
-  now = new Date(),
+  now = new Date(), key = null,
 }) => {
   const links = mailLinks(env);
-  const [first] = made;
 
   await mail({
     to, credential: true,
-    idempotencyKey: `giftcard-${first.card.number}-reissued-${
-      made.map(({ card }) => card.codes).join("-")}`,
+    idempotencyKey: keyFor(made, "reissued", key),
     ...giftCardBalance(made, { links, name, credit }),
     attachments: made.map(({ card, code }) =>
       cardAttachment(card, code, links)),
@@ -131,21 +137,29 @@ export const sendBalance = async (stores, made, {
 
 // A4's dropped form: the cards a deletion made, `made` [{ card, code
 // }], sent with the account kept (lib/giftcard-reissue.mjs
-// dropDeletion). The cards stay as they are.
+// dropDeletion). The cards stay as they are. A job's step adds its
+// own `key`.
 export const sendKept = async (made, {
   to, name = "", env = process.env, mail = sendMail, wait = "open",
+  key = null,
 }) => {
   const links = mailLinks(env);
 
   await mail({
     to, credential: true,
-    idempotencyKey: `giftcard-${made[0].card.number}-kept-${
-      made.map(({ card }) => card.codes).join("-")}`,
+    idempotencyKey: keyFor(made, "kept", key),
     ...giftCardKept(made, { links, name, wait }),
     attachments: made.map(({ card, code }) =>
       cardAttachment(card, code, links)),
   }, { env });
 };
+
+// The deletion's confirming email, for an account with no gift card
+// money (lib/deletion-job.mjs `email`), once under its key.
+export const sendDeleted = ({ to, name = "", key, env = process.env,
+  mail = sendMail }) => mail({
+  to, idempotencyKey: key, ...accountDeleted({ links: mailLinks(env), name }),
+}, { env });
 
 // A2: an account's note that a card was added, with its new credit,
 // both kinds together (2026-12-15: the gift card money alone): the

@@ -19,11 +19,12 @@ import {
   getLedger,
 } from "./credit.mjs";
 import { refOf } from "./group-log.mjs";
-import { Park, readJob, runJob } from "./job-base.mjs";
+import { Park, readJob, recallJob, runJob } from "./job-base.mjs";
 import { maskEmail } from "./mask.mjs";
+import { endUnstarted, liveMoves } from "./move-party.mjs";
 import {
-  amendOrder, byEmailKey, cartKey, deleteByEmail, getCartOf, getOrder,
-  listCheckouts, ordersFor, supportKey,
+  amendOrder, byEmailKey, cartKey, deleteByEmail, dropDangling, getCartOf,
+  getOrder, indexedIds, listCheckouts, ordersFor, supportKey,
 } from "./records.mjs";
 
 // Neither a rename nor a merge goes ahead while a Venmo payment from
@@ -84,8 +85,11 @@ const names = (order, email) => Boolean(order) && normalizeEmail(
 export const readdressOrders = async (stores, from, to, {
   orders, event, now,
 }) => {
+  // The raw index too: a rerun's order may name `to` already, which
+  // ordersFor leaves out, and still want its entry under `to`.
   const ids = new Set([
-    ...orders.map((o) => o.id), ...await spentOn(stores, from, to),
+    ...orders.map((o) => o.id), ...await indexedIds(stores, from),
+    ...await spentOn(stores, from, to),
   ]);
 
   for (const id of ids) {
@@ -106,6 +110,9 @@ export const readdressOrders = async (stores, from, to, {
     }
     await deleteByEmail(stores, from, id);
   }
+  // The index proves nothing alone (Account deletion, criterion 30): an
+  // entry under `to` whose order no longer names it goes.
+  await dropDangling(stores, to);
 };
 
 const same = (a, b) => !!a && JSON.stringify(a) === JSON.stringify(b);
@@ -333,9 +340,115 @@ export const outsideStep = (name, call) => ({
   },
 });
 
+// What a live move is run on with where its `recall` has none to
+// give because the source's record is gone: the deletion's own address
+// as the source and the target's record's, once the move wrote it.
+// -> the input, or null
+const fallbackOf = async (stores, record, email, hash) => {
+  if (record.key !== hash || !record.steps?.record?.doneAt) return null;
+
+  const [side, target] = Object.entries(record.subject)
+    .find(([name]) => name !== "from") || [];
+  const there = target
+    ? await stores.customers.get(`customer/${target}`) : null;
+
+  return there?.email ? { from: email, [side]: there.email,
+    ...record.terms } : null;
+};
+
+// One live move run on through its own job as the jobs run would: its
+// input recalled and its steps run, or ended as its `recall` answers,
+// which lets go of its locks. One whose `recall` has no input runs on
+// the deletion's address where it can. -> the run's result
+const landOne = async (stores, job, record, { address, hash, opts }) => {
+  const result = await recallJob(stores, job, record, opts);
+
+  if (result.status !== "none") return result;
+
+  const input = await fallbackOf(stores, record, address, hash);
+
+  return input ? runJob(stores, job, input, opts) : result;
+};
+
+const LANDED = ["done", "ended", "refused", "gone"];
+
 const underWay = (address) => new LedgerMoving(`A move of the credit ` +
   `of ${maskEmail(address)} is under way. Nothing changed. Try again ` +
   "in a minute.");
+
+const placed = (record) => !record.clearing;
+
+// Whether a move's `start` saved: one that never did holds no place
+// and is ended, not landed.
+const begun = (record) => (record.state ?? null) !== null
+  || Object.values(record.steps ?? {}).some((s) => s?.startedAt
+    || s?.doneAt);
+
+// Each rename or merge record still live that names `email`, from or
+// into, as lib/move-party.mjs finds a move's parties (a record the
+// sweep is clearing aside), run on through its own job before a
+// deletion goes on, so the deletion never deletes an account a move is
+// about to write again (#1044 phase 6, criterion 23: a deletion of an
+// address in a live move is never refused, the move lands first).
+// Each is run on to its end, or ended by its `recall`, as the jobs run
+// would. One whose `start` never saved, dead, is ended `unstarted`
+// rather than landed (criterion 23). One a run still holds inside its
+// `start` is left to that run, whose `start` refuses it `closing` once
+// this deletion's is saved.
+// The caller runs this under its landing (lib/closed-address.mjs
+// whileLanding), so the moves pass over the deletion. Throws while
+// another run holds one, when one stops short, and while any move at
+// the address is still live.
+export const landLive = async (stores, email, jobs, {
+  now, by, env, mail, drivers = {},
+}) => {
+  const address = normalizeEmail(email);
+  const hash = addressHash(address);
+  const opts = { runner: "jobs", by, env, mail, now: () => now, drivers };
+
+  for (const record of (await liveMoves(stores, address)).filter(placed)) {
+    const job = jobs.find(({ name }) => name === record.name);
+
+    if (!job) continue;
+    if (!begun(record) && !record.parked) {
+      if (await endUnstarted(stores, record, { clock: opts.now, by })
+        === false) throw underWay(address);
+      continue;
+    }
+    if (!LANDED.includes(
+      (await landOne(stores, job, record, { address, hash, opts })).status,
+    )) throw underWay(address);
+  }
+  if ((await liveMoves(stores, address)).some(placed)) {
+    throw underWay(address);
+  }
+};
+
+// The moves a deletion's `start` saved (`{ job, key, createdAt }`),
+// each still live run on through its own job as landLive runs one, for
+// a rerun whose address no record holds now (#1044 phase 6, criterion
+// 29). A record made again since is not the move saved, and is left.
+// Throws while one stops short.
+export const landSaved = async (stores, moves, jobs, {
+  now, by, env, mail, drivers = {},
+}) => {
+  const opts = { runner: "jobs", by, env, mail, now: () => now, drivers };
+
+  for (const move of moves) {
+    const job = jobs.find(({ name }) => name === move.job);
+    const record = job ? await readJob(stores, job.name, move.key)
+      .catch(() => null) : null;
+
+    if (!record || record.end || record.createdAt !== move.createdAt) {
+      continue;
+    }
+    if (!LANDED.includes((await recallJob(stores, job, record, opts))
+      .status)) {
+      throw new LedgerMoving("A move of this deletion's account is under " +
+        "way. Nothing changed. Try again in a minute.");
+    }
+  }
+};
 
 // A frozen ledger landed for a deletion (lib/giftcard-reissue.mjs
 // landMoves), never copied or deleted outside the guarded paths (the
@@ -348,7 +461,7 @@ const underWay = (address) => new LedgerMoving(`A move of the credit ` +
 // deletion. Throws while another run holds the job, or when it stops
 // short.
 export const landMove = async (stores, ledger, jobs, {
-  now, by, env, mail,
+  now, by, env, mail, drivers = {},
 }) => {
   const finished = await finishMove(stores, ledger.email,
     { by, end: "deletion", now });
@@ -364,7 +477,7 @@ export const landMove = async (stores, ledger, jobs, {
   if (!input) throw underWay(ledger.email);
 
   const result = await runJob(stores, job, input, {
-    runner: "jobs", by, env, mail, now: () => now,
+    runner: "jobs", by, env, mail, now: () => now, drivers,
   });
 
   if (result.status !== "done") throw underWay(ledger.email);

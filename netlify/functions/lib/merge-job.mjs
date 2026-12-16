@@ -494,7 +494,7 @@ const mergedAway = async (stores, email) => {
 
   for (const key of keys) {
     const record = await stores.orders.get(key);
-    const ref = record?.refs?.target;
+    const ref = !record?.forgotten && record?.refs?.target;
     const target = ref && (await allCustomers(stores))
       .find((c) => refOf(c.email) === ref);
 

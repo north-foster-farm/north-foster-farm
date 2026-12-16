@@ -22,6 +22,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { addressHash } from "../netlify/functions/lib/address-key.mjs";
 import { mergeCustomer } from "../netlify/functions/lib/admin.mjs";
 import {
   creditKey, getLedger,
@@ -40,6 +41,7 @@ import {
 } from "./job-rename-kit.mjs";
 import { cutAt, stepsDone, takenOverAt } from "./job-steps.mjs";
 import { gate } from "./job-toy.mjs";
+import { followedTo } from "./job-deletion-moves.mjs";
 import { landedMove } from "./ledger-move.mjs";
 
 const NONE = { credit: 0, giftCard: 0 };
@@ -380,8 +382,8 @@ test("8. A rename and a merge of the same address, or a deletion landing " +
     await asFarm(w, { stores: cutAt(w.stores, pathOf(), "freeze", "throw") });
     assert.equal((await getLedger(w.stores, OLD)).movingTo, NEW, "frozen");
 
-    // The farm's forget naming the closed OLD: criterion 27's busy words
-    // (2026-12-16), so the deletion is the second, refused.
+    // The farm's forget naming the closed OLD: never refused, its `land`
+    // finishing the rename first (the deletion's criterion 23).
     const [forgot] = await Promise.allSettled([
       forgetCustomer(w.stores, OLD, {
         apply: true, by: "farmhand", env: ENV, now: later(MINUTE),
@@ -390,12 +392,25 @@ test("8. A rename and a merge of the same address, or a deletion landing " +
       jobsAt(w, later(MINUTE)),
     ]);
 
-    assert.equal(forgot.reason?.message ?? forgot.value?.message, BUSY,
-      "the deletion refused busy");
+    assert.notEqual(forgot.reason?.message ?? forgot.value?.message, BUSY,
+      "the deletion not refused busy");
     await jobsAt(w, later(15 * MINUTE));
     await jobsAt(w, later(40 * MINUTE));
-    assert.deepEqual(await balances(w.stores, NEW), HELD, "whole at NEW");
+    assert.equal(recordOf(w.stores)?.end?.status, "done",
+      "the rename finished through its own job");
+    for (const minutes of [60, 120, 240]) {
+      if (w.stores.jobs.data.get(`job/deletion/${addressHash(NEW)}`)?.end) {
+        break;
+      }
+      await jobsAt(w, later(minutes * MINUTE));
+    }
+    // The account taken away: the deletion followed it to NEW and deleted
+    // it there (the deletion's criterion 29).
+    await followedTo(w, "the deletion", { from: OLD, to: NEW, by: "farm",
+      amount: HELD.giftCard });
+    assert.deepEqual(await balances(w.stores, NEW), NONE, "nothing at NEW");
     assert.deepEqual(await balances(w.stores, OLD), NONE);
+    assert.equal(await getCustomer(w.stores, OLD), null, "none at OLD");
   });
 });
 

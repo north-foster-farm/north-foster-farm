@@ -98,6 +98,7 @@ import {
 import { body as recorded } from "./recorded.mjs";
 import { resendFake } from "./resend-fixture.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
+import { followedTo } from "./job-deletion-moves.mjs";
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
 
 const DAY = 24 * HOUR;
@@ -699,15 +700,36 @@ const ROWS = {
       "address approve": () => decideAddress(w.stores, OLD, "approved"),
       "address deny": () => decideAddress(w.stores, OLD, "denied"),
     })),
+  // `customers delete` busy, and `customers forget` never refused: the
+  // deletion's `land` finishes the rename first (its criterion 23).
   "`removeCustomer`, `forgetCustomer`": (t) => twoWindows(t, () => null,
-    (w, where) => busy(w, where, {
-      "customers delete": () => removeCustomer(w.stores, OLD,
-        { by: "farmhand" }),
-      "customers forget": () => forgetCustomer(w.stores, OLD, {
+    async (w, where) => {
+      const deletion = `job/deletion/${addressHash(NEW)}`;
+
+      await busy(w, where, {
+        "customers delete": () => removeCustomer(w.stores, OLD,
+          { by: "farmhand" }),
+      });
+
+      const forgot = await said(forgetCustomer(w.stores, OLD, {
         apply: true, by: "farmhand", env: ENV, now: when(),
-        mail: w.box.mail,
-      }),
-    })),
+        mail: w.box.mail, square: fakeSquare,
+      }));
+
+      assert.ok(!forgot.includes(RENAME_BUSY),
+        `${where}: customers forget not refused`);
+      for (const minutes of [15, 40, 90]) {
+        if (w.stores.jobs.data.get(deletion)?.end) break;
+        await jobsAt(w, later(minutes * MINUTE));
+      }
+      assert.ok(recordOf(w.stores)?.end, `${where}: the rename ended`);
+      // The account taken away: the deletion followed it to NEW and deleted
+      // it there (the deletion's criterion 29).
+      await followedTo(w, where, { from: OLD, to: NEW, by: "farm",
+        amount: HELD.giftCard });
+      assert.equal(await getCustomer(w.stores, OLD), null,
+        `${where}: none at OLD`);
+    }),
   "`mergeCustomer`": (t) => twoWindows(t, (w) => accountAt(w, OTHER),
     async (w, where) => {
       const before = stored(w);

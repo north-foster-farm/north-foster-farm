@@ -238,11 +238,13 @@ const placesOf = (record, email) => {
 
 // The keys of the log records that name an address, for
 // lib/forget.mjs: a join's member, an act's actor, target, or a value
-// before or after (a host's address).
+// before or after (a host's address), and a merge's audit record
+// (`merge-log/`, lib/merge-job.mjs step 14), found by its refs whether
+// the address was the merge's target or a source made again since.
 export const namingKeys = async (stores, email) => {
   const named = [];
 
-  for (const prefix of ["group-join/", "group-log/"]) {
+  for (const prefix of ["group-join/", "group-log/", "merge-log/"]) {
     for (const { key } of await stores.orders.list(prefix)) {
       if (placesOf(await stores.orders.get(key), email).length) {
         named.push(key);

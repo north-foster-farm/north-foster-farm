@@ -7,10 +7,12 @@
 // asks on production.
 
 import { addressHash } from "../netlify/functions/lib/address-key.mjs";
-import { closedBy } from "../netlify/functions/lib/closed-address.mjs";
+import {
+  closedBy, closingWords,
+} from "../netlify/functions/lib/closed-address.mjs";
 import { dollars, toCents } from "../assets/scripts/order/lib/totals.mjs";
 import {
-  getLedger, grantCredit, heldBalance, refuseMoving,
+  LedgerClosing, getLedger, grantCredit, heldBalance, refuseMoving,
 } from "../netlify/functions/lib/credit.mjs";
 import { tellGrants } from "../netlify/functions/lib/credit-notice.mjs";
 import { log } from "../netlify/functions/lib/log.mjs";
@@ -71,7 +73,14 @@ export const grantCommand = async (rest, { stores, flags = {}, out }) => {
   // moves to (lib/closed-address.mjs, #1044: the rename's criterion 26).
   // A merge's source goes there once its own ledger has, and while that
   // ledger is frozen the grant is refused in its words (the merge's 24).
+  // An address its deletion closes takes none, in today's words (#1044
+  // phase 6, criterion 22).
   const closed = await closedBy(stores, rest[0]);
+
+  if (closed?.job === "deletion") {
+    throw new LedgerClosing(closingWords(rest[0]));
+  }
+
   const frozen = closed?.job === "merge"
     && (await getLedger(stores, rest[0])).movingTo;
   const email = closed && !frozen ? closed.to : rest[0];

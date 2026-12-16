@@ -391,7 +391,8 @@ const marks = (step) => (method, key, value) => key === PATH
   && Boolean(value?.steps?.[step]?.doneAt);
 
 // The farm's merge cut short at `step` by `mode`.
-export const cutShort = (w, { step, mode }) => merge(w, {
+export const cutShort = (w, { step, mode, now = LATER }) => merge(w, {
+  now,
   stores: mode === "throw" ? cutAt(w.stores, PATH, step, "throw")
     : lostAt(w.stores, marks(step)),
 }).catch(() => null);

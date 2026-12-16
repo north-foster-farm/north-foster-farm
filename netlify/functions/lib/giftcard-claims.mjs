@@ -18,7 +18,9 @@
 // compare-and-swap marked it granted, however many ran at once.
 
 import { listLatest } from "./address-key.mjs";
-import { currentAddress, movingInto } from "./closed-address.mjs";
+import {
+  currentAddress, movingInto, refuseDeleting,
+} from "./closed-address.mjs";
 import {
   GIFT_CARD, LedgerClosing, LedgerMoving, OverCap, capBalance,
   dropClosedMarks, followLedger, getLedger, grantGiftCard, healedLedger,
@@ -264,6 +266,7 @@ export const claimCard = async (stores, number, {
   // (lib/closed-address.mjs), answered as moving while a move holds it.
   const to = await currentAddress(stores, emailOf(email));
 
+  await refuseDeleting(stores, to);
   // A mark whose move is over is healed first (the merge's criterion
   // 36), so the claim lands.
   if (await movingAt(stores, to, await healedLedger(stores, to))) {

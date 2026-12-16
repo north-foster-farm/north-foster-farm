@@ -16,10 +16,13 @@
 // read above is the second line, for a move from before the lock.
 
 import { addressHash } from "./address-key.mjs";
+import { landingNow } from "./closed-address.mjs";
 import { log } from "./log.mjs";
 
-// The jobs that move an address, and those of them with a target.
-const MOVES = ["rename", "merge", "deletion"];
+// The jobs that move an address, and those of them with a target. A
+// live deletion is read first: its address is closing, whatever move
+// it is landing there (criterion 22).
+const MOVES = ["deletion", "rename", "merge"];
 const INTO = ["rename", "merge"];
 
 const live = (record) => Boolean(record && !record.end);
@@ -37,12 +40,12 @@ const targetOf = (record) => record.subject?.to ?? record.subject?.into;
 const hashOf = (email) => addressHash(String(email || "").trim()
   .toLowerCase());
 
-// The live move keyed on `hash`, other than the asker's own record,
-// among `jobs`.
-const keyedOn = async (stores, hash, { self, jobs }) => {
+// The live move keyed on `hash`, other than the asker's own record and
+// the deletion landing it (`skip`, its record's path), among `jobs`.
+const keyedOn = async (stores, hash, { self, jobs, skip }) => {
   for (const job of MOVES.filter((name) => jobs.includes(name))) {
     const path = `job/${job}/${hash}`;
-    const record = self && path === pathOf(self) ? null
+    const record = (self && path === pathOf(self)) || path === skip ? null
       : await stores.jobs.get(path).catch(() => null);
 
     if (counts(record, self)) return { job, role: "from" };
@@ -71,7 +74,8 @@ const into = async (stores, hash, { self, jobs }) => {
 // The live move `email` is a party to, the asking job's own record
 // (`self`, as its `start` reads it) aside, among `jobs` (every moving
 // job by default): `job` its name and `role` the address's, "from" (a
-// deletion's address counts as one) or "to".
+// deletion's address counts as one) or "to". A move run by a deletion's
+// `land` passes over that deletion (`landingNow`).
 // -> { job, role } or null when it is a party to none
 export const liveMove = async (stores, email, {
   self = null, jobs = MOVES,
@@ -79,7 +83,7 @@ export const liveMove = async (stores, email, {
   if (!email || !stores.jobs) return null;
 
   const hash = hashOf(email);
-  const opts = { self, jobs };
+  const opts = { self, jobs, skip: landingNow() };
 
   return await keyedOn(stores, hash, opts) ?? into(stores, hash, opts);
 };
@@ -176,16 +180,18 @@ const takeOver = async (stores, found, { key, lock, clock }) => {
 const made = async (stores, key, lock) =>
   (await stores.jobs.create(key, lock) ? null : false);
 
-// A lock found: kept when it is the record's own, else taken over.
-// -> as takeOver
+// A lock found: kept when it is the record's own or the landing
+// deletion's, else taken over. -> as takeOver
 const keptOrTaken = (stores, found, { key, lock, record, clock }) =>
-  (isMine(found.value, record) ? null
-    : takeOver(stores, found, { key, lock, clock }));
+  (isMine(found.value, record) || found.value.path === landingNow()
+    ? null : takeOver(stores, found, { key, lock, clock }));
 
 // One address's lock taken for `record`: made new, kept as its own, or
 // taken over from a holder that has finished or is still inside its
 // `start` with its lease lapsed. A swap that loses reads the holder
-// once more. -> null when held, or the live holder
+// once more. The lock of the deletion landing this move (`landingNow`)
+// is passed over and left as it is.
+// -> null when held or passed over, or the live holder
 const takeOne = async (stores, hash, record, { role, clock }) => {
   const key = lockKey(hash);
   const lock = lockOf(record, role);
@@ -289,6 +295,55 @@ export const underParty = async (stores, record, parties, {
     await freeParty(stores, record).catch(() => {});
     throw error;
   }
+};
+
+// A live move whose `start` never saved, with no run on it by
+// `clock` and not parked, ended `unstarted` by a swap on its etag as a
+// taker ends one, its locks let go: what a deletion's `land` does with
+// a dead move, rather than land it (Account deletion, criterion 23).
+// -> true when it is ended or gone, null while a run or a park holds
+// it or its `start` saved, false when the swap lost
+export const endUnstarted = async (stores, record, { clock, by }) => {
+  const held = await stores.jobs.getTagged(pathOf(record))
+    .catch(() => null);
+
+  if (!held || !live(held.value)
+    || held.value.createdAt !== record.createdAt) return true;
+  if (claimed(held.value, clock)) return null;
+
+  const ended = await endStart(stores, held,
+    { lock: lockOf(record, null), clock, by });
+
+  if (ended === false) return false;
+  if (!ended) return null;
+  await freeParty(stores, ended);
+
+  return true;
+};
+
+// Every live rename or merge record `email` is a party to, the one
+// keyed on it and each whose target it is: what a deletion's `land`
+// finishes first, the matrix's column "delete". -> the records
+export const liveMoves = async (stores, email) => {
+  if (!email || !stores.jobs) return [];
+
+  const hash = hashOf(email);
+  const found = [];
+
+  for (const job of INTO) {
+    const own = await stores.jobs.get(`job/${job}/${hash}`)
+      .catch(() => null);
+
+    if (live(own)) found.push(own);
+    for (const { key } of await stores.jobs.list(`job/${job}/`)) {
+      const record = await stores.jobs.get(key).catch(() => null);
+
+      if (live(record) && record.key !== hash
+        && targetOf(record) === hash) found.push(record);
+    }
+  }
+
+  return found;
 };
 
 // The farm's words for a move refused because `email` is a party to a

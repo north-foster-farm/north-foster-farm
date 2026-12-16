@@ -12,7 +12,14 @@
 //   fence: round 4's build, 1b471d6c6, the last with none, which holds
 //   the rename's and the merge's address checks. Measured there by this
 //   file's own counter: 58 and 32 for a card checkout, 66 and 34 for a
-//   gift card checkout, 130 and 32 for a card send.
+//   gift card checkout, 130 and 32 for a card send. The deletion adds
+//   its own record to each closed-address check, and the counts are the
+//   doc's for this tree (Account deletion, criterion 23): 67, 78 and 132
+//   reads, the writes unchanged.
+// - A closed-address check's three reads are of `job/deletion/<hash>`,
+//   `job/rename/<hash>` and `job/merge/<hash>` for one hash. Each read
+//   is held a few turns of the event loop before it answers, so reads
+//   made one after another never overlap.
 // - A card send's flow is the jobs run on the card's day
 //   (test/job-cardsend-kit.mjs `jobsAt` at AT_EIGHT) after Lee's order.
 // - The checkout held in its payment is QA's `qa-ctake` interleaving:
@@ -60,7 +67,7 @@ const FLOWS = {
     assert.equal(status, 200, "set up: paid");
 
     return c;
-  }, { reads: 58, writes: 32 }],
+  }, { reads: 67, writes: 32 }],
   "a gift card checkout": [async () => {
     const w = await world({ giftCard: 1_000 });
     const c = counted(w.stores);
@@ -70,7 +77,7 @@ const FLOWS = {
     assert.equal(status, 200, "set up: paid");
 
     return c;
-  }, { reads: 66, writes: 34 }],
+  }, { reads: 78, writes: 34 }],
   "a card send": [async () => {
     const w = await shop({ stores: testStores() });
     const c = counted(w.stores);
@@ -78,7 +85,64 @@ const FLOWS = {
     await jobsAt({ ...w, stores: c.stores }, AT_EIGHT);
 
     return c;
-  }, { reads: 130, writes: 32 }],
+  }, { reads: 132, writes: 32 }],
+};
+
+// The reads of a closed-address check, by job and hash.
+const CHECK = /^job\/(deletion|rename|merge)\/([A-Za-z0-9_-]{43})$/;
+
+// The next turns of the event loop.
+const turns = async (n) => {
+  for (let i = 0; i < n; i += 1) {
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+};
+
+// `stores` with each read of a check's records held a few turns and
+// traced as it begins and as it answers. -> { stores, events }
+const traced = (stores) => {
+  const events = [];
+  const slow = (method) => async (key, ...rest) => {
+    const [, job, hash] = CHECK.exec(key) ?? [];
+
+    if (!job) return stores.jobs[method](key, ...rest);
+    events.push({ at: "begin", job, hash });
+    await turns(3);
+
+    const value = await stores.jobs[method](key, ...rest);
+
+    events.push({ at: "end", job, hash });
+
+    return value;
+  };
+
+  return { events, stores: { ...stores, jobs: { ...stores.jobs,
+    get: slow("get"), getTagged: slow("getTagged") } } };
+};
+
+// The checks in `events`: each the reads of one hash begun before any
+// of them answered, or one alone. -> how many each had begun when its
+// first answered
+const begunByFirstAnswer = (events) => {
+  const open = new Map();
+  const counts = [];
+
+  for (const { at, job, hash } of events) {
+    const check = open.get(hash);
+
+    if (at === "begin" && (!check || check.answered || check.jobs.has(job))) {
+      open.set(hash, { jobs: new Set([job]), answered: false });
+    } else if (at === "begin") {
+      check.jobs.add(job);
+    } else if (check && !check.answered) {
+      check.answered = true;
+      counts.push(check.jobs.size);
+    }
+  }
+
+  return counts;
 };
 
 // A card checkout whose first run is held inside its payment while its
@@ -131,6 +195,20 @@ describe("38. Checkout and the card send do not take the fence", SLOW, () => {
         assert.deepEqual({ reads, writes }, landed);
       });
     }
+  });
+
+  it("23. A closed-address check reads its three job records together:"
+    + " the second and third begin before the first answers", async () => {
+    const w = await world();
+    const trace = traced(w.stores);
+    const { status } = await send(w, order(keyOf(801)),
+      { stores: trace.stores });
+    const counts = begunByFirstAnswer(trace.events);
+
+    assert.equal(status, 200, "set up: paid");
+    assert.ok(counts.length > 0, "set up: the checkout checks an address");
+    assert.deepEqual(counts, counts.map(() => 3),
+      "each check's three reads begun before its first answer");
   });
 
   it("38. A checkout held in its payment past its lease still records its"

@@ -18,7 +18,7 @@ import { DELIVERING, alert } from "./health.mjs";
 import { completeInSquare } from "./complete.mjs";
 import { holderOf } from "./holder.mjs";
 import {
-  RENAME_BUSY, closedBy, mergeBusy, refuseClosed,
+  RENAME_BUSY, closedBy, mergeBusy, refuseClosed, refuseDeleting,
 } from "./closed-address.mjs";
 import {
   LedgerMoving, checkFreeze, getLedger, resolveLedger, restoreCredit,
@@ -104,7 +104,8 @@ export const listCustomers = (stores, { by = "site" } = {}) =>
 const readAt = (opts) => opts?.clock?.() ?? opts?.now ?? new Date();
 
 export const showCustomer = async (stores, email, opts = {}) => {
-  await refuseClosed(stores, email, { now: readAt(opts) });
+  await refuseClosed(stores, email, { now: readAt(opts),
+    deletion: false });
 
   return {
     customer: need(await getCustomer(stores, email), "customer"),
@@ -706,6 +707,8 @@ export const renameCustomer = async (stores, from, to, {
 
   if (!validEmail(next)) throw new Error(`"${to}" isn't an email address.`);
   if (old === next) throw new Error("The two addresses are the same.");
+  await refuseDeleting(stores, old);
+  await refuseDeleting(stores, next);
   if (!apply) {
     return previewRename(stores, old, next, { env, fetchImpl, square, news });
   }

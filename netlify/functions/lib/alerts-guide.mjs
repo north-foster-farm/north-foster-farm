@@ -363,6 +363,89 @@ export const GUIDE = {
         "target's in Square is optional.",
     ],
   },
+  "job.deletion.merged-away": {
+    means: "The farm merged this account into the target this alert " +
+      "names before its deletion could run. Nothing was deleted, the " +
+      "customer has had no email, and the address stays closed to " +
+      "sign-in until the deletion ends.",
+    action: "Ask the customer whether to delete the merged account.",
+    steps: [
+      "Ask the customer whether to delete the merged account.",
+      "If so, run bin/nff customers forget <target> --apply, which sends " +
+        "the final email.",
+      "Either way, run bin/nff jobs drop deletion <key>, and if the " +
+        "merged account stays, tell the customer by hand.",
+    ],
+  },
+  "job.deletion.no-secret": {
+    means: "An account's deletion needs new gift cards for the account's " +
+      "gift card money, and neither GIFT_CARD_CODE_SECRET nor " +
+      "MAINTENANCE_SECRET is set, so the site cannot make them. Nothing " +
+      "was deleted, and the address stays closed to sign-in until the " +
+      "deletion ends.",
+    action: "Set the secret, then run the deletion again.",
+    steps: [
+      "Set GIFT_CARD_CODE_SECRET as docs/secrets.md says, and wait for " +
+        "the site to redeploy.",
+      "Run bin/nff jobs resume deletion <key>, with the key this alert " +
+        "names.",
+    ],
+  },
+  "job.deletion.secret-changed": {
+    means: "The code secret changed after this deletion may have emailed " +
+      "its codes, so the site stopped rather than replace them. The " +
+      "cards are good, and the address stays closed to sign-in until the " +
+      "deletion ends.",
+    action: "Put the secret back if it changed by mistake, then run the " +
+      "deletion again.",
+    steps: [
+      "Run bin/nff jobs stuck. It lists this deletion under deletion, by " +
+        "key.",
+      "If GIFT_CARD_CODE_SECRET changed by mistake, set it back in " +
+        "Netlify and wait for the redeploy.",
+      "Run bin/nff jobs resume deletion <key>. With the secret set back, " +
+        "the email goes again with the same codes. Otherwise the " +
+        "deletion stops each card's old code, makes a new one and emails " +
+        "the new codes once.",
+    ],
+  },
+  "job.deletion.stuck": {
+    means: "This deletion stopped before it closed the account's ledger, " +
+      "and no record holds its address, so the jobs cannot finish it.",
+    action: "See where it stopped, then run it again with the address.",
+    steps: [
+      "Run bin/nff jobs stuck for its step and last error.",
+      "Run bin/nff customers forget <email> --apply --resume with the " +
+        "address you asked to delete.",
+      "If it should not finish, run bin/nff jobs drop deletion <key>.",
+    ],
+  },
+  "job.deletion.host-cleared": {
+    means: "A buying group's host deleted their account, so <group> has " +
+      "no host. Its round rewards wait until it has one.",
+    action: "Set a new host for the group.",
+    steps: [
+      "Run `bin/nff groups set <group> host=<email>` with the new host's " +
+        "email address.",
+      "The next jobs run settles any reward that waited.",
+    ],
+  },
+  "job.deletion.tries": {
+    means: "An account's deletion failed on every try the site allows it, " +
+      "so the site stopped trying. What its earlier steps did stays " +
+      "done, and the address stays closed to sign-in until the deletion " +
+      "ends.",
+    action: "Fix the cause, then run it again.",
+    steps: [
+      "Run bin/nff jobs stuck to see the step and its last error.",
+      "Fix the cause the error names: a service down, or a record in a " +
+        "state the step did not expect.",
+      "Run bin/nff jobs resume deletion <key>, with the key this alert " +
+        "names. It goes on from that step.",
+      "If the deletion should not finish, run bin/nff jobs drop deletion " +
+        "<key>, which lists what its steps did and undoes none of it.",
+    ],
+  },
   "job.rename.stale-mark": {
     means: "A rename cut short before the base left its new account " +
       "marked, and the old address now holds another account or none. " +
@@ -383,6 +466,16 @@ export const GUIDE = {
       "If bin/nff jobs stuck still lists a rename under the key this " +
         "alert names, run bin/nff jobs drop rename <key>. A rename the " +
         "farm dropped already needs nothing more.",
+    ],
+  },
+  "rounds.no_host": {
+    means: "A round's reward for <group> is due, and the group has no " +
+      "host on record, so the reward waits. Nothing was granted or lost.",
+    action: "Set the group's host.",
+    steps: [
+      "Run `bin/nff groups set <group> host=<email>` with the host's " +
+        "email address.",
+      "The next jobs run settles the reward.",
     ],
   },
   "rename.mark_cleared": {

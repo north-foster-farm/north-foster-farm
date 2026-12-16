@@ -26,12 +26,10 @@ import { defineJob, runJob } from "../netlify/functions/lib/job-base.mjs";
 import { RENAME } from "../netlify/functions/lib/rename-job.mjs";
 import { quiet } from "./giftcard-sales.mjs";
 import { snapshot } from "./job-kit.mjs";
+import { tallied } from "./job-steps.mjs";
 import {
   ENV, HOUR, NEW, NOW, OLD, asFarm, later, lettersTo, recordOf, world,
 } from "./job-rename-kit.mjs";
-
-const WRITES = ["set", "create", "swap", "delete"];
-const READS = ["get", "getTagged", "list"];
 
 // Fakes of Resend and Square that keep what each call did: `effects`,
 // one entry per contact or customer moved. `after(kind)` is awaited
@@ -132,28 +130,6 @@ async (t) => {
   }
 });
 
-// `stores` with every read, write, outside call and lost swap counted
-// in `count`.
-const counting = (stores, count) => Object.fromEntries(Object.entries(stores)
-  .map(([name, store]) => [name, !(store?.data instanceof Map) ? store : {
-    ...store,
-    ...Object.fromEntries(READS.map((method) => [method, (...args) => {
-      count.reads += 1;
-
-      return store[method](...args);
-    }])),
-    ...Object.fromEntries(WRITES.map((method) => [method,
-      async (...args) => {
-        if (name !== "jobs") count.writes += 1;
-
-        const answer = await store[method](...args);
-
-        if (method === "swap" && answer === false) count.lost += 1;
-
-        return answer;
-      }])),
-  }]));
-
 // One rename of Pat by `job`, as lib/admin.mjs runs it, counted.
 const countedRun = async (t, job) => {
   const w = await world(t);
@@ -161,7 +137,7 @@ const countedRun = async (t, job) => {
   const fakes = services(async () => {
     count.calls += 1;
   });
-  const result = await runJob(counting(w.stores, count), job,
+  const result = await runJob(tallied(w.stores, count), job,
     { from: OLD, to: NEW, notify: true }, {
       runner: "cli", resume: false, env: ENV, by: "farmhand",
       now: () => NOW, clock: () => NOW,

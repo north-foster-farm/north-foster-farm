@@ -30,6 +30,12 @@
 // - "Its money moved" is every entry the source held before the
 //   landing standing at the target (`mergedFrom` the source, by
 //   `mergedId`), none at the source.
+// - A second merge of the same address into the same target (from
+//   security's seventh look): the first merge finished, a new account
+//   at the address, its money, then the second merge. A grant keyed on
+//   its group, round and kind is the id that recurs. A rename cannot
+//   meet this: its target has no account, and a ledger holding an
+//   earlier move's copies is that move's target's, ended with it.
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -47,10 +53,11 @@ import { claimCard } from "../netlify/functions/lib/giftcard-claims.mjs";
 import { issueCard } from "../netlify/functions/lib/giftcards.mjs";
 import { refOf } from "../netlify/functions/lib/group-log.mjs";
 import { MERGE } from "../netlify/functions/lib/merge-job.mjs";
+import { saveCustomer } from "../netlify/functions/lib/records.mjs";
 import { RENAME } from "../netlify/functions/lib/rename-job.mjs";
 import {
   BALANCE, BY, DEAD, ENV, FROM, HOUR, INTO, LATER, NOW, PATH, cutShort,
-  jobOf, lapse, listen, tombstoned, world,
+  jobOf, lapse, listen, merge, tombstoned, world,
 } from "./job-merge-kit.mjs";
 import { beforeWrite, counted } from "./job-steps.mjs";
 
@@ -353,6 +360,173 @@ describe("36. `jobs heal` finishes a move as `landMove` does", SLOW, () => {
           confirm: async () => true });
         assert.deepEqual(await ledgersOf(healing), await ledgersOf(landing),
           lines.join("\n"));
+      });
+    }
+  });
+});
+
+// A merge of FROM into INTO finished, then a new account at FROM's
+// address given $7 of credit, and a second merge of FROM into INTO cut
+// at `freeze` and its record ended `dropped`: nothing of the second
+// merge copied, though INTO holds the first merge's copies from the
+// same address. -> the world, `w.first` the first merge's entry ids
+const SECOND_GRANT = 700;
+// The second move's own time: after the first finished and the new
+// account was made, before the landing.
+const SECOND_AT = new Date(LATER.getTime() + HOUR / 2);
+const remergedWorld = async () => {
+  const w = await world();
+
+  w.first = (await getLedger(w.stores, FROM)).entries.map((e) => e.id).sort();
+  await merge(w);
+  assert.equal((await jobOf(w))?.end?.status, "done", "set up: merged");
+  await saveCustomer(w.stores, { email: FROM, name: "Pat Again" });
+  await grantCredit(w.stores, FROM, { amount: SECOND_GRANT, now: LATER,
+    from: { group: "vff", round: "2026-10-04", kind: "share" } });
+  await lapse(w, DEAD);
+  await cutShort(w, { step: "freeze", mode: "throw", now: SECOND_AT });
+  assert.equal(w.stores.customers.data.get(creditKey(FROM))?.movingTo,
+    INTO, "set up: the second merge froze FROM");
+  await dropped(w);
+  w.before = (await getLedger(w.stores, FROM)).entries.map((e) => e.id)
+    .sort();
+
+  return w;
+};
+
+// Where the money of `w` stands, as the test compares it.
+const remergedOf = async (w) => {
+  const into = await getLedger(w.stores, INTO);
+
+  return {
+    spendable: [await spendable(w, FROM), await spendable(w, INTO)],
+    copied: into.entries.filter((e) => e.mergedFrom === refOf(FROM))
+      .map((e) => e.mergedId).sort(),
+    source: (await getLedger(w.stores, FROM)).entries.map((e) => e.id)
+      .sort(),
+    marks: [(await getLedger(w.stores, FROM)).movingTo ?? null,
+      (await getLedger(w.stores, INTO)).movingFrom ?? null],
+  };
+};
+
+describe("38. Nothing copied means nothing of this merge", SLOW, () => {
+  it("38 and 36. A second merge of an address into the same target, over"
+    + " with nothing copied, is healed by `landMove` and by `jobs heal`"
+    + " alike, though the target holds an earlier merge's copies from that"
+    + " address: the money stays at the source, spendable there, the"
+    + " target holds only the first merge's entries, nothing doubled",
+  async (t) => {
+    listen(t);
+
+    const ways = {
+      "`landMove`": (w) => landed(w),
+      "`jobs heal`": (w) => jobsCommand("heal", ["merge", KEY], {
+        stores: w.stores, out: () => {}, by: BY, env: ENV,
+        mail: w.box.mail, now: LAND_AT, clock: () => LAND_AT,
+        confirm: async () => true }),
+    };
+
+    for (const [name, way] of Object.entries(ways)) {
+      await t.test(name, async () => {
+        const w = await remergedWorld();
+
+        await way(w);
+        assert.deepEqual(await remergedOf(w), {
+          spendable: [SECOND_GRANT, HELD], copied: w.first,
+          source: w.before, marks: [null, null],
+        });
+      });
+    }
+  });
+});
+
+// The grant the kit's world gives FROM, as a group's credit round
+// issues it: keyed on its group, round and kind, so the same id recurs
+// for anyone the round credits again.
+const HOST_ROUND = { group: "vff", round: "2026-09-27", kind: "host" };
+const RECUR = 600;
+const FRESH = 400;
+
+// A merge of FROM into INTO finished, then a new account at FROM's
+// address given the same round's grant again (the id the first merge
+// copied) and a grant of its own. -> the world, `w.first` the first
+// merge's entry ids, `w.second` the new account's, `w.total` what both
+// addresses can spend now
+const recurWorld = async () => {
+  const w = await world();
+
+  w.first = (await getLedger(w.stores, FROM)).entries.map((e) => e.id).sort();
+  await merge(w);
+  assert.equal((await jobOf(w))?.end?.status, "done", "set up: merged");
+  await saveCustomer(w.stores, { email: FROM, name: "Pat Again" });
+  await grantCredit(w.stores, FROM, { amount: RECUR, now: LATER,
+    from: HOST_ROUND });
+  await grantCredit(w.stores, FROM, { amount: FRESH, now: LATER,
+    from: { group: "vff", round: "2026-10-04", kind: "share" } });
+  w.second = (await getLedger(w.stores, FROM)).entries.map((e) => e.id)
+    .sort();
+  assert.ok(w.first.includes(`vff/${HOST_ROUND.round}/host`)
+    && w.second.includes(`vff/${HOST_ROUND.round}/host`),
+  "set up: the same id at both merges");
+  w.total = await spendable(w, FROM) + await spendable(w, INTO);
+  await lapse(w, DEAD);
+
+  return w;
+};
+
+// The second move of FROM into INTO, each way it can be finished.
+const SECOND_MOVES = {
+  "the merge job": async (w) => {
+    await merge(w, { now: LAND_AT });
+  },
+  "`landMove` on a freeze from before the base": async (w) => {
+    const ledger = await getLedger(w.stores, FROM);
+
+    await w.stores.customers.set(creditKey(FROM), { ...ledger,
+      movingTo: INTO, movingSince: SECOND_AT.toISOString() });
+    await landed(w);
+  },
+  "`jobs heal` on a partial copy": async (w) => {
+    await cutShort(w, { step: "copy", mode: "throw", now: SECOND_AT });
+    await dropped(w);
+
+    const into = await getLedger(w.stores, INTO);
+    const fresh = `vff/2026-10-04/share`;
+
+    // The copy of the new account's own grant taken back off INTO.
+    await w.stores.customers.set(creditKey(INTO), { ...into,
+      entries: into.entries.filter((e) => e.mergedId !== fresh) });
+    await jobsCommand("heal", ["merge", KEY], {
+      stores: w.stores, out: () => {}, by: BY, env: ENV,
+      mail: w.box.mail, now: LAND_AT, clock: () => LAND_AT,
+      confirm: async () => true });
+  },
+};
+
+describe("38. A move's copy is told apart from an earlier move's copy"
+  + " from the same address", SLOW, () => {
+  it("38. A second merge of an address into the same target, whose source"
+    + " holds an id the first merge copied, moves all of its money: the"
+    + " target holds both entries, the second's spendable there, the total"
+    + " unchanged, the source a tombstone", async (t) => {
+    listen(t);
+
+    for (const [name, move] of Object.entries(SECOND_MOVES)) {
+      await t.test(name, async () => {
+        const w = await recurWorld();
+
+        await move(w);
+
+        const into = await getLedger(w.stores, INTO);
+
+        assert.deepEqual(into.entries.filter((e) => e.mergedFrom
+          === refOf(FROM)).map((e) => e.mergedId).sort(),
+        [...w.first, ...w.second].sort(), "both merges' entries at INTO");
+        assert.deepEqual([await spendable(w, FROM),
+          await spendable(w, INTO)], [0, w.total],
+        "the second's money spendable at INTO, the total unchanged");
+        assert.ok(tombstoned(w.stores.customers.data.get(creditKey(FROM))),
+          "the source a tombstone, all its money moved");
       });
     }
   });

@@ -104,6 +104,25 @@ export const onRecord = (held) => ride(held, "recall", null, async (run) => {
   return advance(run);
 });
 
+// One live record run on as the jobs run would, by a caller that
+// names it (a deletion's `land`, Account deletion step 1): claimed,
+// its `ending` finished or its input recalled and its steps run, or
+// ended as its `recall` answers. -> a result, or { status: "none" }
+// when there is no input, the claim let go.
+export const recallJob = async (stores, job, record, opts) => {
+  const got = await claim(stores, job, wantOf(record), options(opts))
+    .catch((error) => failure("claim", error));
+
+  if (!got.held) return got;
+
+  const result = await onRecord(got.held);
+
+  if (result) return result;
+  await letGo(got.held, { updatedAt: got.held.prior.updatedAt });
+
+  return { status: "none" };
+};
+
 // `bin/nff jobs resume`: the record claimed past its park (runner
 // `cli`) and run on. With no input, the park is put back and nothing
 // runs. -> a result, or { status: "none" }.

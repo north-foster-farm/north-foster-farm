@@ -282,3 +282,18 @@ export const giftCardKept = (made, {
 
   return { subject: title, ...render(title, blocks, links) };
 };
+
+// The one confirming email James's final message promises a customer
+// whose deletion did not finish on its first try, when the account
+// held no gift card money (#1044, choice H, the draft the open choice
+// recommends).
+export const accountDeleted = ({ links = {}, name = "" } = {}) => {
+  const title = `Your ${company.name} account was deleted`;
+  const blocks = [
+    hi(firstName(name)),
+    p("We deleted your account, as you asked. If you have questions, " +
+      "get in touch."),
+  ];
+
+  return { subject: title, ...render(title, blocks, links) };
+};

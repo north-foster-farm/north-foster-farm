@@ -80,7 +80,7 @@ const USAGE = `Usage:
                                       Resend contact (a sync never
                                       changes a contact's name)
   bin/nff customers delete <email>
-  bin/nff customers forget <email> [--apply]
+  bin/nff customers forget <email> [--apply] [--resume]
                                       delete a customer's details:
                                       orders stay, re-pointed to the
                                       deleted household; the rest goes.
@@ -1624,10 +1624,23 @@ const run = async () => {
     return out(report.status === "busy" ? `Running elsewhere until ${
       report.until}. Try again after that.` : report);
   }
-  case "customers forget":
-    return out(await admin.forgetCustomer(stores, rest[0], {
-      apply: !!flags.apply, by: userInfo().username,
-    }));
+  case "customers forget": {
+    const report = await admin.forgetCustomer(stores, rest[0], {
+      apply: !!flags.apply, by: userInfo().username, runner: "cli",
+      resume: !!flags.resume && flags.resume !== "false",
+    });
+
+    // A deletion that followed a rename away (#1044 criterion 29): the
+    // follow, then the followed deletion's own result.
+    if (!report.followed) return out(report);
+    out(`Followed the account to ${report.followed}, where it was ` +
+      "renamed.");
+    // That deletion parked, running elsewhere or stopped, in words.
+    if (report.standing) return out(report.standing);
+
+    return out(Object.fromEntries(Object.entries(report)
+      .filter(([name]) => name !== "followed")));
+  }
   case "customers delete":
     await admin.removeCustomer(stores, rest[0], { by: userInfo().username });
 

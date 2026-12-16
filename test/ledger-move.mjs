@@ -38,3 +38,16 @@ export const movedBeforeBase = async (stores, from, into, { now }) => {
   await landedMove(stores, from, into, { now });
   await stores.customers.delete(creditKey(from));
 };
+
+// The ledgers that stand, as the code reads them: a ledger a job ended
+// is a tombstone, which every read takes for none (base property 38,
+// 2026-12-16).
+export const ledgersLeft = async (stores) => {
+  const left = [];
+
+  for (const { key } of await stores.customers.list("credit/")) {
+    if ((await stores.customers.get(key))?.tombstone !== true) left.push(key);
+  }
+
+  return left;
+};

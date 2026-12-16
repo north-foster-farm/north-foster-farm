@@ -29,7 +29,9 @@
 
 import { createHash, randomBytes } from "node:crypto";
 
-import { landMove } from "./account-move.mjs";
+import {
+  landLive, landMove, landSaved as landSavedOf,
+} from "./account-move.mjs";
 import { addressHash, listLatest } from "./address-key.mjs";
 import {
   CREDIT, GIFT_CARD, HoldPending, closeLedger, dropClosing, getLedger,
@@ -49,14 +51,14 @@ import { MERGE } from "./merge-job.mjs";
 import { RENAME } from "./rename-job.mjs";
 
 // A closing undone and made again keys new cards: its date differs.
-const keyOf = ({ email, entries, closing }) => `reissue-${createHash(
+export const keyOf = ({ email, entries, closing }) => `reissue-${createHash(
   "sha256").update(`${addressHash(email)}:${closing || ""}:${JSON
   .stringify(entries.filter((e) => kindOf(e) === GIFT_CARD)
     .map((e) => [e.id, leftOf(e)]))}`)
   .digest("hex").slice(0, 32)}`;
 
 // `amount` in pieces of no more than one card's cap.
-const pieces = (amount) => {
+export const pieces = (amount) => {
   const most = CAPS.max * 100;
   const out = [];
 
@@ -74,8 +76,17 @@ const MOVERS = [RENAME, MERGE];
 // taken where it was going: the money is the account's either way. A
 // move a job froze is finished through that job (2026-12-16, phase 3
 // of #1044: this called mergeLedger for every move).
-const landMoves = async (stores, email, { now, by, env, mail }) => {
-  const options = { now, by, env, mail };
+// The moves a deletion's `start` saved, landed for its rerun with no
+// address (lib/account-move.mjs landSaved).
+export const landSaved = (stores, moves, options) =>
+  landSavedOf(stores, moves, MOVERS, options);
+
+export const landMoves = async (stores, email, {
+  now, by, env, mail, drivers = {},
+}) => {
+  const options = { now, by, env, mail, drivers };
+
+  await landLive(stores, email, MOVERS, options);
 
   for (const { value } of await listLatest(stores.customers, "credit")) {
     if (value && value.movingTo === email) {
@@ -140,7 +151,7 @@ export const checkCodeSecret = async (stores, email, { env }) => {
 // ledger (`reissued`) before any card is written, so the report counts
 // each piece once, on the ledger until its card is written. A rerun
 // takes the numbers the ledger holds.
-const numbersFor = async (stores, ledger, keys, at) => {
+export const numbersFor = async (stores, ledger, keys, at) => {
   if (ledger.reissued) return ledger.reissued;
 
   const numbers = [];

@@ -70,9 +70,9 @@ import {
 import terms from "../netlify/functions/lib/terms.mjs";
 import { snapshot } from "./job-kit.mjs";
 import {
-  BALANCE, BY, CREDIT, DEAD, ENV, FROM, GROUP, HOUR, INTO, LATER, MINUTE, NOW,
-  PATH, PRICE, SKU, SOON, STEPS, WINDOWS, balanceOf, cutShort, ended, finish,
-  jobOf, lapse, listen, live, lostAt, merge, world,
+  BALANCE, BY, CREDIT, DEAD, ENV, FROM, GIFT_CARD, GROUP, HOUR, INTO, LATER,
+  MINUTE, NOW, PATH, PRICE, SKU, SOON, STEPS, WINDOWS, balanceOf, cutShort,
+  ended, finish, jobOf, lapse, listen, live, lostAt, merge, world,
 } from "./job-merge-kit.mjs";
 import { resendFake } from "./resend-fixture.mjs";
 import { cutAt } from "./job-steps.mjs";
@@ -114,6 +114,58 @@ const beforeAuth = (win) => STEPS.indexOf(win.step) < STEPS.indexOf("auth");
 // What a run gave: null, or the words it threw.
 const thrown = (run) => Promise.resolve().then(run)
   .then(() => null, (error) => error.message);
+
+// The farm's `customers forget` naming FROM, with the secret a deletion
+// needs to put gift card money on new cards (else it parks `no-secret`).
+const FORGET_ENV = { ...ENV, GIFT_CARD_CODE_SECRET: "test-only-secret" };
+const DELETION = `job/deletion/${addressHash(FROM)}`;
+const FORGET = (w) => forgetCustomer(w.stores, FROM, {
+  apply: true, by: BY, env: FORGET_ENV, fetchImpl: unreached, now: LATER,
+  mail: w.box.mail,
+});
+
+// The deletion's criterion 29 at a source a live merge has closed: its
+// `land` step finishes the merge through the merge's own job first,
+// once the cut run's claim has lapsed. The account now lives inside the
+// target, so the deletion parks `merged-away` for the farm, nothing
+// sent and nothing deleted, still holding its lock, and its one alert
+// names both addresses masked. The target keeps the merged account
+// whole.
+const landedThenForgotten = async (w, where) => {
+  await lapse(w, DEAD);
+
+  const mailed = w.box.sent.length;
+
+  await FORGET(w).catch(() => null);
+  assert.equal((await jobOf(w))?.end?.status, "done",
+    `${where}: the merge landed through its own job`);
+  assert.equal((await getCustomer(w.stores, INTO))?.email, INTO,
+    `${where}: the target's account stands`);
+  assert.deepEqual([await balanceOf(w, INTO, CREDIT),
+    await balanceOf(w, INTO, GIFT_CARD)], [BALANCE, BALANCE],
+  `${where}: the target holds the source's credit and gift card money`);
+
+  const deletion = await w.stores.jobs.get(DELETION);
+
+  assert.deepEqual([deletion?.end ?? null, deletion?.parked?.reason],
+    [null, "merged-away"], `${where}: the deletion parked \`merged-away\``);
+  assert.ok(JSON.stringify(w.stores.jobs.data.get(
+    `move-party/${addressHash(FROM)}`) ?? null).includes(DELETION),
+  `${where}: the deletion still holds its lock`);
+
+  const sent = w.box.sent.slice(mailed);
+  const alerts = sent.filter((m) =>
+    String(m.subject) === "Site alert: job.deletion.merged-away");
+
+  assert.equal(alerts.length, 1, `${where}: one alert`);
+  for (const email of [FROM, INTO]) {
+    assert.ok(`${alerts[0]?.text}${alerts[0]?.html}`.includes(
+      maskEmail(email)), `${where}: the alert names ${maskEmail(email)}`);
+  }
+  assert.deepEqual(sent.filter((m) => [m.to].flat().map(String)
+    .some((to) => [FROM, INTO].includes(to))), [],
+  `${where}: nothing sent to the customer`);
+};
 
 // Every store but the jobs', for "nothing written".
 const untouched = (w) => snapshot(Object.fromEntries(
@@ -599,11 +651,8 @@ const ROWS = {
     await busyEach(w, where, {
       "customers delete": () => removeCustomer(w.stores, FROM,
         { by: BY, now: SOON }),
-      "customers forget": () => forgetCustomer(w.stores, FROM, {
-        apply: true, by: BY, env: ENV, fetchImpl: unreached, now: LATER,
-        mail: w.box.mail,
-      }),
     });
+    await landedThenForgotten(w, where);
   },
   "`mergeCustomer`": async (w, where, win) => {
     await saveCustomer(w.stores, { email: OTHER, name: "Sam Other" });
