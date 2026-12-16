@@ -90,7 +90,10 @@ export const handle = async (req, {
 
   if (path === "/api/membership" && req.method === "GET") {
     // A member's first look mints their code (#131), a write, which
-    // waits while the site is in maintenance.
+    // waits while the site is in maintenance. It goes without the
+    // same-site check the POSTs make: minting is idempotent, the code
+    // is the member's own, and another site's page cannot read the
+    // answer.
     const mint = role.member ? !(await gate(stores)) : false;
 
     return json(200, await membershipView(stores, role, {

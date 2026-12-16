@@ -30,7 +30,7 @@ import { validateOrder } from "../../assets/scripts/order/lib/validate.mjs";
 import { fieldError } from "../../assets/scripts/utils/field-errors.mjs";
 import { today } from "../../assets/scripts/order/lib/zoned.mjs";
 import { saveCart } from "./lib/account.mjs";
-import { sessionFrom } from "./lib/auth.mjs";
+import { sameSite, sessionFrom } from "./lib/auth.mjs";
 import {
   METHODS, announceNew, finishVenmo, nothingDue, ownRecord, payWithCredit,
   payWithSquare, startVenmo,
@@ -802,7 +802,15 @@ const place = async (req, {
 // One attempt of a submission (lib/attempts.mjs): the lock `place`
 // takes is let go however it answers, a failure to let go logged and
 // left to go stale.
+//
+// Another site's page is refused first, before any store, lock,
+// processor or email is touched: a signed-in order can spend credit,
+// so it takes the same second lock as every other endpoint that reads
+// a session (lib/auth.mjs, sameSite). Every stage goes through here,
+// Venmo's two included, and the Venmo return is the page's own POST.
 export const handle = async (req, options = {}) => {
+  if (!sameSite(req)) return json(403, { error: "Cross-site request." });
+
   const scope = {};
 
   try {
