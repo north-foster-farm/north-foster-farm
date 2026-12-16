@@ -6,6 +6,8 @@
 // run ask only for a rule marked `always`. `sessions end-all` and
 // `env push` ask for themselves.
 
+import { maskEmail } from "../netlify/functions/lib/mask.mjs";
+
 // What each command acts on, by "group action". `target` names the
 // word to type; `apply` is true for a command that only reports until
 // --apply (then it asks only with the flag); `only` names a flag
@@ -52,6 +54,10 @@ const DESTRUCTIVE = {
   "giftcards claim": { does: "add to an account the gift card" },
   "giftcards void": { does: "void the gift card" },
   "giftcards resend": { does: "replace and email the code of the gift card" },
+  // An address for a card that has none, then its email (#1072).
+  "giftcards send": { does: (rest, flags) => "give the address "
+    + `${maskEmail(String(flags.to))} to, and email, the gift card`,
+  only: "to" },
   "giftcards print": { does: "make blank gift cards, running",
     whole: true },
   "giftcards activate": { does: "activate the gift card" },
@@ -179,7 +185,8 @@ export const confirmation = ({ group, action, rest = [], flags = {} }) => {
   const { phrase, ...everywhere } = askedFor(rule, { group, action, rest });
 
   return phrase ? {
-    does: typeof rule.does === "function" ? rule.does(rest) : rule.does,
+    does: typeof rule.does === "function" ? rule.does(rest, flags)
+      : rule.does,
     phrase, ...everywhere,
   } : null;
 };

@@ -5,34 +5,33 @@
 // place in the cart, so every attempt of one submission names the
 // same cards. The cards themselves are written only once the money is
 // in, from the paid record, and a card by email goes out at once when
-// its send day is today, else on its day (lib/giftcard-send.mjs).
-//
-// An order of emailed cards alone closes itself once they are sent. A
-// refund voids each card nobody has used and refunds it, and leaves a
-// card added to an account or spent at the stall good and out of the
-// refund.
+// its send day is today, else on its day: each send is the card's job
+// (lib/giftcard-send.mjs), which closes an order of emailed cards alone
+// once its last card is sent (lib/giftcard-close.mjs). A refund voids
+// each card nobody has used and refunds it, and leaves a card added to
+// an account or spent at the stall good and out of the refund.
 
 import terms from "../../../data/delivery.json" with { type: "json" };
 import {
   giftLine, isGiftLine,
 } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
+import { receivedEmail } from "../../../assets/scripts/utils/email.js";
 import { grantOwed } from "./giftcard-claims.mjs";
+import { cardLines } from "./giftcard-close.mjs";
 import {
-  deliveryOwed, getCard, holdNumber, issueCard, openKey,
+  deliveryOwed, getCard, holdNumber, issueCard, swapCard,
 } from "./giftcard-records.mjs";
-import { mayEmail } from "./giftcard-held.mjs";
-import {
-  addressOf, deliverCard, deliverDue,
-} from "./giftcard-send.mjs";
+import { addressOf } from "./giftcard-emails.mjs";
+import { deliverDue, sendCardJob, wasSent } from "./giftcard-send.mjs";
 import { log } from "./log.mjs";
-import { getOrder, moveStatus, paymentsOf } from "./records.mjs";
+import { maskEmail } from "./mask.mjs";
+import { paymentsOf } from "./records.mjs";
+
+export { cardLines };
 
 // The key a cart's card is held and written under.
 const keyOf = (orderKey, i) => `cart-${orderKey}-${i}`;
-
-export const cardLines = (order) => ((order && order.lines) || [])
-  .filter(isGiftLine);
 
 // The order's lines with a number held for each card line, named for
 // it. -> the lines
@@ -109,77 +108,56 @@ export const issueOrderCards = async (stores, order) => {
   return made;
 };
 
-// Whether every card of the order is written and none is owed its
-// email.
-const allSent = async (stores, order) => {
-  const cards = await Promise.all(cardLines(order)
-    .map((line) => getCard(stores, line.card)));
-
-  return cards.every((card) => card && !deliveryOwed(card));
-};
-
-// An order of emailed cards alone, paid, closed once its cards have
-// gone: nothing is left to hand over. -> the order
-export const closeWhenSent = async (stores, id, now) => {
-  const order = await getOrder(stores, id);
-
-  if (!order || order.status !== "paid"
-    || order.fulfilment.method !== "email"
-    || !(await allSent(stores, order))) return order;
-
-  const moved = await moveStatus(stores, id, "fulfilled", now, {
-    extra: { source: "jobs" }, when: (found) => found.status === "paid",
-  });
-
-  if (moved.moved) {
-    log.info({
-      event: "order.fulfilled", by: "jobs", id,
-      before: { status: "paid" }, after: { status: "fulfilled" },
-    });
-  }
-
-  return moved.order;
-};
-
 // Whether a card line goes by email on or before `day`.
 const dueBy = (line, day) => line.giftCard.by === "email"
   && (!line.giftCard.on || line.giftCard.on <= day);
 
-// The order's emailed cards whose send day is today or past, sent now
-// whatever the hour, then the order closed if that was all it held.
-// -> the numbers sent
+// The order's emailed cards whose send day is today or past, each
+// with its card. -> [{ line, card }]
+const dueLines = async (stores, order, now) => {
+  const lines = cardLines(order)
+    .filter((l) => dueBy(l, today(now, terms.timeZone)));
+
+  return Promise.all(lines.map(async (line) => ({
+    line, card: await getCard(stores, line.card),
+  })));
+};
+
+// The order's emailed cards whose send day is today or past, each sent
+// now, whatever the hour, by its job, which closes the order after its
+// last card. `runner` is "jobs" when the jobs run makes the
+// announcement. -> the numbers sent
 export const sendOrderCards = async (stores, order, options) => {
-  const day = today(options.now, terms.timeZone);
   const sent = [];
 
-  for (const line of cardLines(order).filter((l) => dueBy(l, day))) {
-    const card = await getCard(stores, line.card);
-    const open = { key: openKey(line.card), number: line.card, card };
+  // A held card waits for the farm: its count's record stays as it is.
+  for (const { line, card } of await dueLines(stores, order, options.now)) {
+    if (!deliveryOwed(card) || card.held) continue;
 
-    if (deliveryOwed(card) && await deliverCard(stores, open, options)) {
-      sent.push(line.card);
-    }
+    const result = await sendCardJob(stores, line.card, "order", options);
+
+    if (wasSent(result)) sent.push(line.card);
   }
-  await closeWhenSent(stores, order.id, options.now);
 
   return sent;
 };
 
-// The order's emailed cards whose send day is today, each counted
-// against its inbox's day as the order is paid, so the page, the
-// confirmation and the farm's notice know which are held
+// The order's emailed cards whose send day is today, each counted by
+// its job against its inbox's day as the order is paid, so the page,
+// the confirmation and the farm's notice know which are held
 // (lib/giftcard-held.mjs, criterion 32). Its email then goes on that
 // count. -> the numbers held
 export const countOrderCards = async (stores, order, options) => {
-  const day = today(options.now, terms.timeZone);
   const held = [];
 
-  for (const line of cardLines(order).filter((l) => dueBy(l, day))) {
-    const card = await getCard(stores, line.card);
-    const open = { key: openKey(line.card), number: line.card, card };
+  for (const { line, card } of await dueLines(stores, order, options.now)) {
+    const result = deliveryOwed(card) && !card.held
+      ? await sendCardJob(stores, line.card, "count",
+        { ...options, runner: "request" }) : null;
 
-    if (deliveryOwed(card) && !await mayEmail(stores, open, options,
-      addressOf(card))) held.push(line.card);
+    if (deliveryOwed(card) && (card.held || result.state?.held)) {
+      held.push(line.card);
+    }
   }
 
   return held;
@@ -194,47 +172,97 @@ export const heldOf = async (stores, order) => {
     .map((c) => c.number));
 };
 
-// A card held by its inbox's count (lib/giftcard-held.mjs), sent by
-// the farm's `bin/nff giftcards send`, counting nothing, then its
-// order closed if that was all it held. -> the card as sent
-export const sendHeld = async (stores, number, {
-  env, mail, now = new Date(), by = "cli",
-} = {}) => {
-  const card = await getCard(stores, number);
+// What the farm is told when its send did not go, by the job's answer.
+const WORDS = {
+  "not-due": () => "isn't waiting to be emailed. Nothing was sent.",
+  void: () => "is void, so it was not sent.",
+  busy: () => "is being sent by another run. Try again in a minute.",
+  "no-address": (number) => "has no address, so it was not sent. Give it " +
+    `one with bin/nff giftcards send ${number} --to <email> --resume.`,
+  parked: (number, reason) => `is waiting for you (${reason}), so it was ` +
+    "not sent. The alert says what to do, and bin/nff jobs stuck shows it.",
+  failed: () => "did not send. Run the same command again to retry.",
+};
 
-  if (!card) throw new Error(`No gift card ${number}.`);
+const notSent = (number, { status, reason }) => {
+  const word = [Object.hasOwn(WORDS, reason) ? reason : null, status]
+    .find((w) => w && Object.hasOwn(WORDS, w));
+  const said = word ? WORDS[word](number, reason) : "was not sent.";
+
+  return new Error(`Gift card ${number} ${said}`);
+};
+
+// Why `--to` may not give a card an address, or null: only a card owed
+// its email with no address left takes one, so the farm never
+// redirects a card that has somewhere to go.
+const toRefused = (card, number) => {
+  const no = "so --to changed nothing and it was not sent.";
+
+  if (card.status === "void") return `Gift card ${number} is void, ${no}`;
   if (!deliveryOwed(card)) {
-    throw new Error(`Gift card ${number} isn't waiting to be emailed. ` +
-      "Nothing was sent.");
+    return `Gift card ${number} isn't waiting to be emailed, ${no}`;
   }
-  if (!await deliverCard(stores, {
-    key: openKey(number), number, card,
-  }, { env, mail, now, uncounted: true })) {
-    throw new Error(`Gift card ${number} has no address. Nothing was ` +
-      "sent.");
+
+  return addressOf(card) ? `Gift card ${number} already has an address, ` +
+    `${no} --to is only for a card with none.` : null;
+};
+
+// The card's own email to go to `to`, for the farm's send of a card
+// with no address left, logged masked.
+const readdress = async (stores, number, to, by) => {
+  const email = receivedEmail(to);
+
+  if (!email) {
+    throw new Error(`--to ${to} isn't an email address. Nothing was sent.`);
   }
-  log.info({
-    event: "giftcard.send", by, card: number,
-    before: { held: !!card.held }, after: { held: false },
+
+  let refused = null;
+  const card = await swapCard(stores, number, (stored) => {
+    refused = toRefused(stored, number);
+
+    return refused ? null : {
+      ...stored, recipient: { name: "", ...stored.recipient, email },
+    };
   });
-  if (card.order) await closeWhenSent(stores, card.order, now);
+
+  if (refused) throw new Error(refused);
+  if (card) {
+    log.info({
+      event: "giftcard.readdressed", by, card: number,
+      before: { target: null }, after: { target: maskEmail(email) },
+    });
+  }
+};
+
+// A card sent by the farm's `bin/nff giftcards send`, most often one
+// held by its inbox's count (lib/giftcard-held.mjs), counting nothing.
+// `resume` passes the card's park, and `to` gives the card its
+// recipient's address first. The job closes the card's order when that
+// was all it held. -> the card as sent
+export const sendHeld = async (stores, number, {
+  env, mail, now = new Date(), by = "cli", resume = false, to = "",
+} = {}) => {
+  if (!await getCard(stores, number)) {
+    throw new Error(`No gift card ${number}.`);
+  }
+  if (to) await readdress(stores, number, to, by);
+
+  const result = await sendCardJob(stores, number, "farm",
+    { env, mail, now, by, runner: "cli", resume });
+
+  if (result.status === "done" && result.state.held) {
+    throw new Error(`Gift card ${number} is held: its inbox has had 5 ` +
+      `cards today. Send it with bin/nff giftcards send ${number}.`);
+  }
+  if (result.status !== "done") throw notSent(number, result);
 
   return getCard(stores, number);
 };
 
-// The jobs' sends: every emailed card whose day has come, then each
-// order of emailed cards alone that they finish, closed. -> the
-// numbers sent
-export const sendDueCards = async (stores, options = {}) => {
-  const now = options.now || new Date();
-  const sent = await deliverDue(stores, { ...options, now });
-  const cards = await Promise.all(sent.map((n) => getCard(stores, n)));
-  const orders = new Set(cards.map((c) => c && c.order).filter(Boolean));
-
-  for (const id of orders) await closeWhenSent(stores, id, now);
-
-  return sent;
-};
+// The jobs' sends: every emailed card whose day has come, each by its
+// job, which closes its order after its last card. -> the numbers sent
+export const sendDueCards = (stores, options = {}) => deliverDue(stores,
+  options);
 
 // Whether a card has been used: added to an account, on its way to
 // one, or spent at the stall.

@@ -890,7 +890,12 @@ outside the deploy stays.
   deletion's `voided` line (reason `reissued`) reads there as a void.
   A card's `scrubOnSend`, on one bound for a deleted address, is unread
   too: older code sends it on its day and leaves it named until the
-  seven-year scrub.
+  seven-year scrub. So is `messageOnSend`, on a card whose buyer was
+  deleted, which older code sends with its message kept. The records
+  of a card's send (`job/giftcard-send/<number>`, jobs store) are
+  unread by older code, which sends each owed card with a new code as
+  before: a send the newer code left mid-email may then reach the
+  recipient twice, and only the newer email's code works.
   Older code has no `/api/gift-cards/` endpoints,
   so a code cannot be added or checked meanwhile, and its account
   deletion removes no ledger and reissues no gift card balance: delete

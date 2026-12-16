@@ -6,6 +6,7 @@ import {
   GUIDE, RUNBOOK_ALERTS,
 } from "../netlify/functions/lib/alerts-guide.mjs";
 import { BEACONS } from "../netlify/functions/health.mjs";
+import { JOBS } from "../netlify/functions/lib/jobs.mjs";
 
 const root = new URL("../", import.meta.url);
 const runbook = readFileSync(new URL("docs/monitoring.md", root), "utf8");
@@ -64,6 +65,18 @@ const scan = () => {
 
 const emittedKinds = () => scan().kinds;
 
+// The reasons every resumable job may park with (docs/resumable-jobs.md,
+// "The alert"), beside its own `parks`.
+const GENERIC = ["stuck", "tries", "refused-late", "recall-mismatch",
+  "unknown-job"];
+
+// The kinds a resumable job's park raises, `job.<name>.<reason>`, for
+// each job the jobs run knows (lib/jobs.mjs JOBS): one per reason in
+// its `parks`, whose guide entry `defineJob` requires, and one per
+// generic reason, which a job may give its own entry for.
+const parkKinds = () => JOBS.flatMap((job) => [...job.parks || [],
+  ...GENERIC].map((reason) => `job.${job.name}.${reason}`));
+
 describe("the alerts guide", () => {
   it("has an entry for every kind the code can raise", () => {
     const kinds = emittedKinds();
@@ -81,7 +94,7 @@ describe("the alerts guide", () => {
     });
 
   it("has no entry for a kind nothing raises", () => {
-    const kinds = new Set(emittedKinds());
+    const kinds = new Set([...emittedKinds(), ...parkKinds()]);
 
     assert.deepEqual(Object.keys(GUIDE).filter((k) => !kinds.has(k)), []);
   });

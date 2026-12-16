@@ -98,6 +98,10 @@ export const takeSend = async (stores, email, { card, now }) => {
   throw new Error("A gift card count kept changing. Try again.");
 };
 
+// Whether the inbox of `email` has `card` in its count already.
+export const holdsCard = async (stores, email, card) => counted(
+  await stores.orders.getTagged(sentKey(email)), card);
+
 // The jobs' sweep: each count whose last send is 48 hours old or more,
 // removed. -> how many
 export const forgetSent = async (stores, { now = new Date() } = {}) => {

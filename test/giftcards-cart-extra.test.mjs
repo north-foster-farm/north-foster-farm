@@ -270,7 +270,8 @@ describe("the writes a cart's cards make, logged", () => {
         }),
       }), {
         stores, square: fake, now,
-        env: { URL: "https://x", PICKUP_SCHEDULE: SCHEDULE },
+        env: { URL: "https://x", PICKUP_SCHEDULE: SCHEDULE,
+          GIFT_CARD_CODE_SECRET: "test-only-secret" },
         mail: async () => ({ id: "m" }), sleep: async () => {},
       });
       const { orderId } = await res.json();

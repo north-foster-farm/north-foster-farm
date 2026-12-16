@@ -808,6 +808,76 @@ addresses or ids it needs. 3. If that cannot be done, run
 `bin/nff jobs drop <name> <key>`, which lists what its steps did and
 undoes none of it.
 
+**`job.giftcard-send.no-secret`.** A gift card is due to be emailed, and
+the site has no secret to make its code from: neither
+GIFT_CARD_CODE_SECRET nor MAINTENANCE_SECRET is set. Nothing was sent.
+The card is paid for and good, and waits until the secret is set. Each
+card due meanwhile raises this alert. Set the secret, then send each
+card:
+
+1. Set GIFT_CARD_CODE_SECRET for the site in Netlify, and wait for the
+   site to redeploy.
+2. Run `bin/nff jobs stuck`. It lists each card send waiting this way,
+   under giftcard-send, by card number.
+3. Send each card with `bin/nff giftcards send <number> --resume`. It
+   emails the card, and finishes an order of cards alone.
+
+**`job.giftcard-send.no-address`.** A gift card is due to be emailed,
+and it has no address to go to: its recipient's and its buyer's are
+both gone. Nothing was sent. The card is paid for and good, and waits
+for you. The alert names the card and, for one bought on the site, its
+order. Find the address it should go to, then send it there:
+
+1. Run `bin/nff orders show <order>` for the order the alert names. Its
+   gift card line holds the address the card was bought for, and the
+   order the buyer's email address and phone, unless an account
+   deletion cleared them.
+2. If the order has no address for the card, reach the buyer by the
+   phone it gives and ask where the card should go. With no order, or
+   nobody to reach, leave the card waiting: it stays good, this alert
+   does not come again, and `bin/nff jobs stuck` keeps it listed.
+3. Once you have an address, send the card with
+   `bin/nff giftcards send <number> --to <email> --resume`. It emails
+   the card to that address, and finishes an order of cards alone. On
+   production it asks you to type the card's number first.
+
+(2026-12-15: the no-address alert added, and "nothing was counted"
+dropped from the no-secret entry, since payment counts a card before
+its send parks. 2026-12-16: the no-address steps no longer send the
+farm to a buyer whose address may be the one gone, and `--to` takes
+only a card with no address.)
+
+**`job.giftcard-send.maybe-sent`.** A gift card's email was begun by the
+site before this version, and may have gone out with a code the site
+cannot make again. A new code would stop that one, so the site stopped
+and sent nothing. The card is paid for and good. Send the card once
+more, with a new code:
+
+1. Run `bin/nff jobs stuck`. It lists each card send waiting this way,
+   under giftcard-send, by card number.
+2. Send the card with `bin/nff giftcards send <number> --resume`. It
+   makes the card a new code and emails it, so the recipient's newest
+   email holds the card's one good code and any earlier one stops
+   working.
+
+**`job.giftcard-send.secret-changed`.** A gift card's email may have
+gone out, its answer lost, and the site's code secret has changed since,
+so the site cannot make that email's code again. A new code would stop
+the one that may have gone, so the site stopped and sent nothing. The
+card is paid for and good. Put the secret back if it changed by mistake.
+If not, send the card once more with a new code:
+
+1. Run `bin/nff jobs stuck`. It lists each card send waiting this way,
+   under giftcard-send, by card number.
+2. If GIFT_CARD_CODE_SECRET was changed by mistake, set it back in
+   Netlify, and once the site has redeployed run `bin/nff jobs resume
+   giftcard-send <number>`. The email goes again with the code it may
+   already hold.
+3. If it was changed on purpose, run `bin/nff giftcards send <number>
+   --resume` instead. It makes the card a new code and emails it, so the
+   recipient's newest email holds the card's one good code and any
+   earlier one stops working.
+
 ## The invariants
 
 Checked at the end of every run against every open order. Each is a

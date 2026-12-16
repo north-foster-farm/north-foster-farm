@@ -1,208 +1,291 @@
-// Sending a gift card's emails (#1029): the card to its recipient, a
-// new code for a lost card, and the note to an account a card was
-// added to. A message that carries a code goes with the card's PDF
-// and is marked a credential, so the staging toolbar shows it to its
-// own session only. Each send is noted on the card (`delivery`,
-// `emails`), never what it said.
+// A card's own email, sent as one resumable job, `giftcard-send`
+// (docs/resumable-jobs.md, "A card's send, its count and its hold"),
+// whoever asks: the jobs run on the card's day (`due`), the send at
+// payment (`order`), the count taken at payment without a send
+// (`count`) and the farm's `bin/nff giftcards send` (`farm`). Its steps
+// are the count, then the card held or the card sent, each one write,
+// so a run cut short at any point is finished by the next one. The
+// code comes from a seed and the code secret, so a rerun sends the
+// same code under the same key.
 
-import { GIFT_CARD, creditBalance } from "./credit.mjs";
+import { randomBytes } from "node:crypto";
+
+import terms from "../../../data/delivery.json" with { type: "json" };
+import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
+import { closeWhenSent } from "./giftcard-close.mjs";
+import { addressOf, mailCard, noted } from "./giftcard-emails.mjs";
 import {
-  giftCard, giftCardAdded, giftCardBalance, giftCardKept, giftCardReissued,
-} from "./giftcard-mail.mjs";
-import { mayEmail, unhold } from "./giftcard-held.mjs";
-import { cardPdf } from "./giftcard-pdf.mjs";
+  listHeld, markHeld, tellHeld, unhold,
+} from "./giftcard-held.mjs";
+import { holdsCard, takeSend } from "./giftcard-limit.mjs";
 import {
-  deliveryDue, deliveryOwed, openCards, reissueCode, swapCard,
+  codeFor, codeSecretSet, deliveryDue, deliveryOwed, getCard, hashCode,
+  openCards, openKey, setCardCode, swapCard,
 } from "./giftcard-records.mjs";
+import { forgetLine, scrubSent } from "./giftcard-scrub.mjs";
+import {
+  End, Park, Refuse, defineJob, readJob, runJob,
+} from "./job-base.mjs";
 import { log } from "./log.mjs";
-import { sendMail } from "./mail.mjs";
 import { maskEmail } from "./mask.mjs";
-import { getCustomer } from "./records.mjs";
-import { scrubSent } from "./giftcard-scrub.mjs";
-import { mailLinks } from "./site.mjs";
 
-// A card's PDF as an email attachment (2026-12-15: named "Gift card
-// <number>.pdf").
-export const cardAttachment = (card, code, links) => ({
-  filename: `gift-card-${card.number}.pdf`, contentType: "application/pdf",
-  content: cardPdf(card, code, { site: links.site }).toString("base64"),
-});
+// Who asked, as the record has it: a run that carries on a record
+// sends under the record's own terms.
+const viaOf = ({ record }) => record.terms.via;
 
-// Where a card's own email goes: its recipient, else its buyer.
-export const addressOf = (card) =>
-  (card.recipient && card.recipient.email)
-  || (card.buyer && card.buyer.email) || "";
+// Whether the card is owed its email on `now`'s day, at any hour.
+const dueBy = (card, now) => deliveryOwed(card)
+  && card.deliverOn <= today(now, terms.timeZone);
 
-// The card and its code to `to`, as `letter` words it; the send noted
-// on the card under `kind`. -> the card as noted.
-const sendWith = async (stores, card, code, {
-  to, letter, kind, env, mail, now,
-}) => {
-  const links = mailLinks(env);
+// The day check each caller makes: the card's day and 8 AM for the
+// jobs, its day at any hour at payment, owed at all for the farm.
+const onTime = (via, card, now) => {
+  if (via === "due") return deliveryDue(card, now);
+  if (via === "farm") return deliveryOwed(card);
 
-  await mail({
-    to, credential: true,
-    idempotencyKey: `giftcard-${card.number}-${kind}-${card.codes}`,
-    ...letter(links), attachments: [cardAttachment(card, code, links)],
-  }, { env });
-
-  // A card bought in the cart waits as "pending" until this email
-  // carries its code (#1029, step 4).
-  const sent = await swapCard(stores, card.number, (stored) => ({
-    ...stored,
-    status: kind === "giftCard" && stored.status === "pending" ? "active"
-      : stored.status,
-    delivery: kind === "giftCard" ? {
-      sentAt: now.toISOString(),
-      n: ((stored.delivery && stored.delivery.n) || 0) + 1,
-    } : stored.delivery,
-    // Sent, a card held by its inbox's count is held no more.
-    held: kind === "giftCard" ? undefined : stored.held,
-    emails: { ...stored.emails, [kind]: now.toISOString() },
-  }));
-
-  if (kind === "giftCard" && card.held) await unhold(stores, card.number);
-
-  return sent || card;
+  return dueBy(card, now);
 };
 
-// A1: the card to its recipient, with the code just made for it.
-export const sendCard = (stores, card, code, {
-  env = process.env, mail = sendMail, now = new Date(),
-} = {}) => (addressOf(card) ? sendWith(stores, card, code, {
-  to: addressOf(card), kind: "giftCard", env, mail, now,
-  letter: (links) => giftCard(card, code, { links }),
-}) : Promise.reject(new Error(`Gift card ${card.number} has no address ` +
-  "to send it to. Nothing was sent.")));
+const seed = () => randomBytes(32).toString("hex");
 
-// A3: a lost card's new code, to `to` or the card's own address.
-// -> the card.
-export const sendNewCode = (stores, card, code, {
-  to = "", name = "", env = process.env, mail = sendMail, now = new Date(),
-} = {}) => sendWith(stores, card, code, {
-  to: to || addressOf(card), kind: "resent", env, mail, now,
-  letter: (links) => giftCardReissued(card, code, { links, name }),
-});
+// Who may send, today's checks for each, and the seed for the code.
+const checkSend = async (ctx) => {
+  const { stores, input, now, env } = ctx;
+  const via = viaOf(ctx);
+  const card = await getCard(stores, input.number);
 
-// A4: a deleted account's gift card balance on its new cards, `made`
-// [{ card, code }], all in one email to `to` with a PDF for each, then
-// each card noted `reissued`.
-export const sendBalance = async (stores, made, {
-  to, name = "", credit = 0, env = process.env, mail = sendMail,
-  now = new Date(),
-}) => {
-  const links = mailLinks(env);
-  const [first] = made;
-
-  await mail({
-    to, credential: true,
-    idempotencyKey: `giftcard-${first.card.number}-reissued-${
-      made.map(({ card }) => card.codes).join("-")}`,
-    ...giftCardBalance(made, { links, name, credit }),
-    attachments: made.map(({ card, code }) =>
-      cardAttachment(card, code, links)),
-  }, { env });
-  for (const { card } of made) {
-    await swapCard(stores, card.number, (stored) => ({
-      ...stored, emails: { ...stored.emails, reissued: now.toISOString() },
-    }));
-  }
-};
-
-// A4's dropped form: the cards a deletion made, `made` [{ card, code
-// }], sent with the account kept (lib/giftcard-reissue.mjs
-// dropDeletion). The cards stay as they are.
-export const sendKept = async (made, {
-  to, name = "", env = process.env, mail = sendMail, wait = "open",
-}) => {
-  const links = mailLinks(env);
-
-  await mail({
-    to, credential: true,
-    idempotencyKey: `giftcard-${made[0].card.number}-kept-${
-      made.map(({ card }) => card.codes).join("-")}`,
-    ...giftCardKept(made, { links, name, wait }),
-    attachments: made.map(({ card, code }) =>
-      cardAttachment(card, code, links)),
-  }, { env });
-};
-
-// A2: an account's note that a card was added, with its new credit,
-// both kinds together (2026-12-15: the gift card money alone). A
-// failure is logged and swallowed: the card is added all the same.
-export const tellAdded = async (stores, email, { number, amount }, {
-  env = process.env, mail = sendMail, now = new Date(),
-} = {}) => {
-  try {
-    const customer = await getCustomer(stores, email);
-    const balance = await creditBalance(stores, email, now)
-      + await creditBalance(stores, email, now, GIFT_CARD);
-
-    await mail({
-      to: email, idempotencyKey: `giftcard-${number}-added`,
-      ...giftCardAdded({
-        name: (customer && customer.name) || "", amount, number, balance,
-      }, {
-        links: mailLinks(env),
-      }),
-    }, { env });
-  } catch (error) {
-    log.warn({
-      event: "giftcard.added_mail_failed", card: number,
-      account: maskEmail(email), error: String(error && error.message),
-    });
-  }
-};
-
-// One owed card sent with a code made now: the code exists only in
-// the email. A card with no address to send to is never marked sent:
-// it is logged as an error, for the farm, and stays owed. One for an
-// address deleted meanwhile is scrubbed once it has gone. `key` is its
-// mark for the jobs (giftcard-open/<number>). A card sold in the cart
-// is counted against its inbox's day first, and held when that is
-// full (lib/giftcard-held.mjs), unless `uncounted`: the farm's own
-// send. -> whether it went.
-export const deliverCard = async (stores, { key, number, card }, {
-  env = process.env, mail = sendMail, now = new Date(), uncounted,
-} = {}) => {
+  if (card && card.status === "void") throw new Refuse("void");
+  if (!onTime(via, card, now)) throw new Refuse("not-due");
+  if (card.held && via !== "farm") throw new Refuse("held");
+  // A card owed and paid for, with nowhere to go, waits for the farm.
   if (!addressOf(card)) {
     log.error({
-      event: "giftcard.send_failed", card: number,
+      event: "giftcard.send_failed", card: input.number,
       error: "The card has no address to send it to.",
     });
-
-    return false;
+    throw new Park("no-address", { card: input.number,
+      ...(card.order ? { order: card.order } : {}) });
+  }
+  if (via !== "count" && !codeSecretSet(env)) {
+    throw new Park("no-secret", { card: input.number });
   }
 
-  if (!await mayEmail(stores, { key, number, card },
-    { env, mail, now, uncounted }, addressOf(card))) return false;
-
-  const fresh = await reissueCode(stores, number, { now });
-  const done = await sendCard(stores, fresh.card, fresh.code, {
-    env, mail, now,
-  });
-
-  await scrubSent(stores, number, { now });
-  if (!deliveryOwed(done) && !(done.claimed && !done.claimed.grantedAt)) {
-    await stores.orders.delete(key);
-  }
-  log.info({
-    event: "giftcard.sent", card: number, on: card.deliverOn,
-    target: maskEmail(addressOf(card)),
-  });
-
-  return true;
+  return { out: { via, held: false, first: false, wasHeld: !!card.held,
+    seed: seed() } };
 };
 
+// A card owed its email whose code was replaced with no job record
+// (`codes` above one): `deliverDue` set that code before an email that
+// may have gone. Taken on parked at `email`, with the count done when
+// the inbox's count holds the card already. A card the start would
+// refuse or park is left to it.
+const adoptLegacySend = async (ctx) => {
+  const { stores, input, env } = ctx;
+  const via = viaOf(ctx);
+  const card = await getCard(stores, input.number);
+  const takes = deliveryOwed(card) && (card.codes || 0) > 1
+    && !!addressOf(card) && (!card.held || via === "farm")
+    && (via === "count" || codeSecretSet(env));
+
+  if (!takes) return null;
+
+  const counted = !!card.order
+    && await holdsCard(stores, addressOf(card), input.number);
+
+  return {
+    out: { via, held: false, first: false, wasHeld: !!card.held,
+      seed: seed(), legacy: true },
+    done: ["code", ...(counted ? ["count"] : [])], started: ["email"],
+  };
+};
+
+// The inbox's count, one conditional write (takeSend), which finds a
+// card counted at payment and counts it once. The farm's send, and a
+// card with no order, count nothing.
+const count = async ({ stores, input, state, now }) => {
+  const card = await getCard(stores, input.number);
+
+  if (state.via === "farm" || !card.order) return {};
+
+  const taken = await takeSend(stores, addressOf(card),
+    { card: input.number, now });
+
+  return { out: { held: !taken.sent, first: taken.first } };
+};
+
+// The card's open mark for the jobs (giftcard-open/<number>) dropped,
+// unless a claimed grant is still owed: the jobs finish that.
+const unmark = async ({ stores, input }) => {
+  const card = await getCard(stores, input.number);
+
+  if (!(card && card.claimed && !card.claimed.grantedAt)) {
+    await stores.orders.delete(openKey(input.number));
+  }
+};
+
+const codeOf = ({ state, input, env }) => codeFor(state.seed, input.number,
+  { env });
+
+// The card, read again before its code is set or its email goes: one
+// voided meanwhile, as a refund does, ends the job with nothing sent.
+// -> the card
+const live = async (stores, number) => {
+  const card = await getCard(stores, number);
+
+  if (!card || card.status === "void") throw new End("void", { card: number });
+
+  return card;
+};
+
+// The card's code, from the seed and the secret, the same on every run.
+const setCode = async (ctx) => {
+  await live(ctx.stores, ctx.input.number);
+  await setCardCode(ctx.stores, ctx.input.number, codeOf(ctx),
+    { now: ctx.now });
+};
+
+// Sent under `giftcard-<number>-giftCard-<codes>`, so the same code
+// goes under the same key on any rerun. A card whose code is no longer
+// this run's means another code may have gone: the job parks, and goes
+// on with a new code only when the farm passes the park.
+const emailCard = async (ctx) => {
+  const { stores, input, state, env, mail, again, passed, now } = ctx;
+  let card = await live(stores, input.number);
+  const code = codeOf(ctx);
+
+  if (card.codeHash !== hashCode(code)) {
+    if (again && !passed) {
+      throw new Park(state.legacy ? "maybe-sent" : "secret-changed",
+        { card: input.number });
+    }
+    card = await setCardCode(stores, input.number, code, { now });
+  }
+  await mailCard(card, code, {
+    key: `giftcard-${input.number}-giftCard-${card.codes}`, env, mail,
+  });
+};
+
+// The send noted on the card: delivery, a pending card active, `held`
+// cleared. A card that shows it already changes and logs nothing.
+const markSent = async ({ stores, input, state, now, runner, by }) => {
+  const card = await swapCard(stores, input.number, (stored) => (stored
+    .delivery ? null : noted(stored, "giftCard", now)));
+
+  if (!card) return;
+  log.info({
+    event: "giftcard.sent", card: input.number, on: card.deliverOn,
+    target: maskEmail(addressOf(card)),
+  });
+  if (runner === "cli") {
+    log.info({
+      event: "giftcard.send", by, card: input.number,
+      before: { held: state.wasHeld }, after: { held: false },
+    });
+  }
+};
+
+// A held card the farm sent, listed as held no more.
+const dropHeldEntry = async ({ stores, input, state }) => {
+  if (state.wasHeld) await unhold(stores, input.number);
+};
+
+// The order's line for a card a deletion marked, naming nobody now
+// that the card has gone, before the mark goes with the card's scrub.
+const scrubLine = async ({ stores, input, now }) => {
+  await forgetLine(stores, input.number, { now });
+};
+
+const scrub = async ({ stores, input, now }) => {
+  await scrubSent(stores, input.number, { now });
+};
+
+// The card's order closed when it was an order of emailed cards alone
+// and this card its last.
+const closeOrder = async ({ stores, input, now }) => {
+  const card = await getCard(stores, input.number);
+
+  if (card && card.order) await closeWhenSent(stores, card.order, now);
+};
+
+const HOLD = [
+  { name: "hold", run: markHeld },
+  { name: "list", run: listHeld },
+  { name: "unmark", run: unmark },
+  { name: "tell", outside: true, run: tellHeld },
+];
+
+const SENT = [
+  { name: "code", run: setCode },
+  { name: "email", outside: true, run: emailCard },
+  { name: "sent", run: markSent },
+  { name: "unhold", run: dropHeldEntry },
+  { name: "scrub-line", run: scrubLine },
+  { name: "scrub", run: scrub },
+  { name: "unmark", run: unmark },
+  { name: "close", run: closeOrder },
+];
+
+const branch = (state) => {
+  if (state.held) return HOLD;
+
+  return state.via === "count" ? [] : SENT;
+};
+
+export const SEND = defineJob({
+  name: "giftcard-send",
+  key: ({ number }) => number,
+  subject: ({ number }) => ({ card: number }),
+  terms: ({ via }) => ({ via }),
+  // Any send meets an unfinished send of the card under the record's
+  // own terms. A count meets only a count.
+  matches: (record, input) =>
+    (record.terms.via === "count") === (input.via === "count"),
+  recall: async (stores, record) => ({ number: record.key,
+    ...record.terms }),
+  adopt: adoptLegacySend,
+  rerun: "bin/nff giftcards send <key>",
+  parks: ["no-secret", "no-address", "maybe-sent", "secret-changed"],
+  start: checkSend,
+  steps: (state) => [{ name: "count", run: count }, ...branch(state)],
+});
+
+// The options a caller with one business `now` runs the job under. Its
+// claim runs on `clock`, real time unless the jobs run gives its own,
+// so a moved business clock never moves a lease.
+export const sendOptions = ({ env = process.env, mail, now = new Date(),
+  clock = () => new Date(), runner = "request",
+  by = runner === "jobs" ? "jobs" : "site", resume = false }) => ({
+  clock, now: () => now, env, mail, runner, by, resume,
+});
+
+// The card's send, run for `via`. -> the job's result
+export const sendCardJob = (stores, number, via, options) => runJob(stores,
+  SEND, { number, via }, sendOptions(options));
+
+// Whether a result is a card sent.
+export const wasSent = (result) => result.status === "done"
+  && !result.state.held && result.state.via !== "count";
+
+// Whether the jobs start a card's send: due, not held, and with no
+// send of it left unfinished, which the jobs' sweep alone goes on with,
+// so one jobs run tries a card's email once.
+const startable = async (stores, { number, card }, now) =>
+  deliveryDue(card, now) && !card.held
+  && !await readJob(stores, SEND.name, number);
+
 // Every emailed card whose send day has come, for the jobs. -> the
-// numbers sent.
+// numbers sent
 export const deliverDue = async (stores, options = {}) => {
-  const sent = [];
   const now = options.now || new Date();
+  const sent = [];
 
   for (const open of await openCards(stores)) {
-    if (deliveryDue(open.card, now)
-      && await deliverCard(stores, open, options)) sent.push(open.number);
+    if (!await startable(stores, open, now)) continue;
+
+    const result = await sendCardJob(stores, open.number, "due",
+      { ...options, now, runner: "jobs" });
+
+    if (wasSent(result)) sent.push(open.number);
   }
 
   return sent;

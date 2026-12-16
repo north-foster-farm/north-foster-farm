@@ -542,10 +542,15 @@ card" says. `giftcards void <number>` stops any card.
   back, which a lost send mark could double.)
 - **Someone else's card:** a deletion never loses one. A card the
   deleted customer bought that has not gone out yet loses the buyer
-  and still reaches its recipient on its day. One on its way to the
-  deleted customer still goes out on its day, and is scrubbed once it
-  has (`scrubOnSend`). A card with no address to send to is never
-  marked sent: the jobs log `giftcard.send_failed` and keep it owed.
+  and still reaches its recipient on its day, and its message is
+  cleared once it has (`messageOnSend`). One on its way to the
+  deleted customer, as its recipient or as a buyer with no recipient's
+  address, still goes out on its day, and is scrubbed once it has
+  (`scrubOnSend`). Once a card has gone, its order's line keeps no
+  message and no recipient's name or address. A card with no address
+  to send to is never marked sent: the jobs log `giftcard.send_failed`,
+  keep it owed and alert the farm (`job.giftcard-send.no-address`;
+  2026-12-15, round 2 of pull request #1072).
 - **Retention:** a card's buyer and recipient addresses are scrubbed
   on the customer records' schedule. The sale record stays: number,
   value, date, state.
@@ -1042,7 +1047,7 @@ that the refusal of a 21st card carries only its own error.
 | Caps | `data/gift-cards.json`: `min`, `max`, `presets`, `accountMax`, in dollars |
 | Page hooks | `[data-use-credit]`, `[data-cart-credit]`, `[data-credit-balance]`, `[data-gift-card-balance]` (a card's own balance, on the redeem page), `[data-gift-code]`, `[data-gift-add]`, `[data-gift-result]`, `[data-gift-card-number]`, `[data-gift-cards]`, `#delete-credit` (2026-12-15: `[data-use-gift-card]` and `[data-cart-gift-card]` went with the second box and row). The cart's cards (2026-12-15): `[data-buy-gift-card]`, `[data-gift-dialog]`, `[data-gift-amount]`, `[data-gift-preset]`, `[data-gift-by]`, `[data-gift-anonymous]`, `[data-gift-to]`, `[data-gift-email]`, `[data-gift-message]`, `[data-gift-on]`, `[data-gift-save]`, `[data-gift-error]`, `[data-cart-gift-line]`, `[data-gift-edit]`, `[data-gift-remove]` (each with an `aria-label` naming the card), `[data-gift-stale]`, `[data-no-pickup]`, `[data-total-row="gift-cards"]`, `[data-total-row="subtotal"]`, `#err-gift-card` (`data-error-for="giftCard"`), `#gift-error` |
 | Plain words | `assets/scripts/order/lib/gift-plain.mjs`: `plainText`, `plainMessage`, `linked`, `multiline`, `farmNamed`, `mixedName`, `recipientError`, `giverError`, `MESSAGE_LINKED`, `MESSAGE_BROKEN`; `readGiftLine` answers `{ error, field }`; the card email's `typed` and `unmarked` in `lib/giftcard-mail.mjs`; the farm notice's `typedFlat` in `lib/templates.mjs` (2026-12-15) |
-| Cards to one inbox | `netlify/functions/lib/giftcard-limit.mjs`: `inboxOf`, `sentKey`, `takeSend(stores, email, { card, now })` -> `{ sent, first }`, `forgetSent` (the jobs' `giftcardCounts` step), `PER_ADDRESS` (5), record `giftcard-sent/<hash of the inbox>` `{ sends: [{ card, at }], heldOn }`; `lib/giftcard-held.mjs` `mayEmail`, `heldCards`, `alertHeld` (the jobs' `giftcardsHeld` step), records `giftcard-held/<number>` `{ at }` and `giftcard-alerted/held` `{ at }`; `countOrderCards` and `heldOf` in `lib/giftcard-cart.mjs`; a held card's `held: { at }`; `bin/nff giftcards list --held`; `sendHeld` in `lib/giftcard-cart.mjs` and `bin/nff giftcards send <number>`; log events `giftcard.sent_count`, `giftcard.count_full`, `giftcard.held`, `giftcard.send`, `giftcard.sent_forgotten`, `giftcard.held_alerted`, `giftcard.held_cleared`; alert `giftcard.held` (2026-12-15) |
+| Cards to one inbox | `netlify/functions/lib/giftcard-limit.mjs`: `inboxOf`, `sentKey`, `takeSend(stores, email, { card, now })` -> `{ sent, first }`, `forgetSent` (the jobs' `giftcardCounts` step), `PER_ADDRESS` (5), record `giftcard-sent/<hash of the inbox>` `{ sends: [{ card, at }], heldOn }`; `lib/giftcard-held.mjs` `markHeld`, `listHeld`, `tellHeld` (steps of `giftcard-send`, lib/giftcard-send.mjs), `heldCards`, `alertHeld` (the jobs' `giftcardsHeld` step), records `giftcard-held/<number>` `{ at }` and `giftcard-alerted/held` `{ at }`; `countOrderCards` and `heldOf` in `lib/giftcard-cart.mjs`; a held card's `held: { at }`; `bin/nff giftcards list --held`; `sendHeld` in `lib/giftcard-cart.mjs` and `bin/nff giftcards send <number>`; log events `giftcard.sent_count`, `giftcard.count_full`, `giftcard.held`, `giftcard.send`, `giftcard.sent_forgotten`, `giftcard.held_alerted`, `giftcard.held_cleared`; alert `giftcard.held` (2026-12-15) |
 | Refund previews | `admin.refundPreview(stores, id, { amount })` -> `{ cents, left, kept, held }`; `refundOrder` and `cancelOrder` answer an order holding cards with `kept: [{ card, cents }]` beside it (2026-12-15) |
 | Refunds made in Square or PayPal | `netlify/functions/lib/giftcard-refunded.mjs`: `cardsRefunded` -> `{ voided: [{ card, cents, short, to }], owed }`, `noteVoided`, from both webhooks; email `farmCardsVoided`; alerts `giftcard.refund_used`, `giftcard.notice_failed`; `missedDelivery` and `movedDelivery` take `cents`, the preview's (2026-12-15) |
 | The farm's line | `NEVER_ACTIVATED` in `lib/giftcard-mail.mjs`: "North Foster Farm gift cards never need activating and never expire." Draft |

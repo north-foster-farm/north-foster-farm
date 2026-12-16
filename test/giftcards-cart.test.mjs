@@ -91,6 +91,7 @@ const env = {
   DEV_NOTIFICATIONS_EMAIL: "dev@example.com",
   URL: "https://x",
   PICKUP_SCHEDULE: SCHEDULE,
+  GIFT_CARD_CODE_SECRET: "test-only-secret",
 };
 const PICKUP = {
   method: "onfarm", date: "2026-10-07", onfarm: { window: MORNING },
@@ -713,7 +714,7 @@ test("5. An order holding only emailed cards asks for no pickup or " +
   assert.equal(later.status, "paid");
   assert.ok((await openOrders(stores)).some((o) => o.id === later.id));
 
-  await sendDueCards(stores, { now: at(THREE_DAYS), mail });
+  await sendDueCards(stores, { now: at(THREE_DAYS), mail, env });
 
   assert.equal((await getOrder(stores, later.id)).status, "fulfilled");
   assert.ok(!(await openOrders(stores)).some((o) => o.id === later.id));
@@ -935,8 +936,9 @@ test("10. An emailed card reaches its recipient once, with a working " +
       `${email}: the code works`);
     assert.equal(await giftBalance(stores, email), cents);
   }
-  assert.deepEqual(await sendDueCards(stores, { now: at(TODAY, 9, 15), mail }),
-    [], "nothing more to send");
+  assert.deepEqual(await sendDueCards(stores, {
+    now: at(TODAY, 9, 15), mail, env,
+  }), [], "nothing more to send");
   assert.equal(to("robin@example.com").length, 1);
   assert.equal(to("kit@example.com").length, 1);
 
@@ -950,15 +952,17 @@ test("10. An emailed card reaches its recipient once, with a working " +
   assert.equal(to("lee@example.com").length, 0, "not at payment");
   assert.equal((await getCard(stores, number)).status, "pending");
   for (const before of [at("2026-10-08"), at("2026-10-08", 23, 30)]) {
-    assert.deepEqual(await sendDueCards(stores, { now: before, mail }), [],
-      `not at ${before.toISOString()}`);
+    assert.deepEqual(await sendDueCards(stores, {
+      now: before, mail, env,
+    }), [], `not at ${before.toISOString()}`);
   }
   assert.equal(to("lee@example.com").length, 0, "not before its day");
 
-  assert.deepEqual(await sendDueCards(stores, { now: at(THREE_DAYS), mail }),
-    [number], "sent on its day");
   assert.deepEqual(await sendDueCards(stores, {
-    now: at(THREE_DAYS, 9, 15), mail,
+    now: at(THREE_DAYS), mail, env,
+  }), [number], "sent on its day");
+  assert.deepEqual(await sendDueCards(stores, {
+    now: at(THREE_DAYS, 9, 15), mail, env,
   }), [], "and not again");
   assert.equal(to("lee@example.com").length, 1, "once");
   assert.equal(to("lee@example.com")[0].subject, GIFT_SUBJECT);

@@ -128,6 +128,9 @@ expiry, a customer's cancel), so terms are kept.
 - `again` is true when this step was marked started on an earlier run
   and not done.
 - `resumed` is true when the record existed before this run.
+- `passed` is true in a run that passed a park (The claim), and false
+  in every other run, so the step that parked can tell the farm's
+  answer from a retry.
 
 **What a run hands back.** A step or `start` may return `hand`, an
 object for the caller that is never saved, logged or checked: an
@@ -318,7 +321,11 @@ input the farm has in hand, so it passes a park for a job with no
 0 and keeps `errors`, so a park is cleared only when the job then
 runs. `tries` is reset only with a park: a `--resume` on a job not
 parked changes neither, so a job that keeps failing still parks. A
-customer's request never passes a park.
+customer's request never passes a park. The run that passes one has
+`ctx.passed` set, and the step that parked reads it as the farm's
+word to go on: the card send, parked because its email may have gone
+with a code the card no longer holds, sends a new code when passed
+and parks again when merely retried.
 
 **Holding it.** Every write by the run is a `swap` on the etag its
 last write left, read back with `getTagged` (the store's `swap`
@@ -739,8 +746,11 @@ export const recordSafe = (value) => value;  // or throws
 
 Each job by key, runners, `recall`, `rerun`, and the other hooks:
 
-- **giftcard-send:** the card number, `jobs`, the number,
-  `jobs resume`, parks `secret-changed`
+- **giftcard-send:** the card number, `jobs`, `request` and `cli`,
+  the number with its terms, `giftcards send`, with `terms` (who
+  sends), `matches`, steps by state (sent or held), `adopt`,
+  `ctx.passed`, and parks `no-secret`, `maybe-sent` and
+  `secret-changed`
 - **rename:** the old address's hash, `request` and `cli`, both
   customer records, `customers rename`, with `terms`, `adopt`, `hand`
   and `End`
@@ -760,7 +770,13 @@ Each job by key, runners, `recall`, `rerun`, and the other hooks:
   `orders refund`, with `terms`, `matches`, `hand` and the park
   `processor-refused`
 
-### Example: a card sent on its day
+### Example: a card's send
+
+One job sends a card, whoever asks. `terms.via` says who: `due` for
+the jobs run on the card's day, `order` for the send at payment,
+`count` for the count taken at payment without a send, and `farm` for
+`bin/nff giftcards send`. Its steps are a function of state: the count
+first, then a card held or a card sent.
 
 ```js
 // lib/giftcard-send.mjs
@@ -768,66 +784,128 @@ export const SEND = defineJob({
   name: "giftcard-send",
   key: ({ number }) => number,
   subject: ({ number }) => ({ card: number }),
-  recall: async (stores, record) => ({ number: record.key }),
-  rerun: "bin/nff jobs resume giftcard-send <key>",
-  parks: ["secret-changed"],
-  start: async ({ stores, input, now }) => {
-    const card = await getCard(stores, input.number);
-
-    if (!deliveryDue(card, now)) throw new Refuse("not-due");
-    if (!addressOf(card)) {
-      log.error({ event: "giftcard.send_failed", card: input.number,
-        error: "The card has no address to send it to." });
-      throw new Refuse("no-address");
-    }
-
-    return { out: { seed: randomBytes(32).toString("hex") } };
-  },
-  steps: [
-    { name: "code", run: setCode },
-    { name: "email", outside: true, run: emailCard },
-    { name: "sent", run: markSent },
-    { name: "scrub", run: scrubAfterSend },
-    { name: "close", run: closeOwed },
+  terms: ({ via }) => ({ via }),
+  // Any send meets an unfinished send of the card under the record's
+  // own terms. A count meets only a count.
+  matches: (record, input) =>
+    (record.terms.via === "count") === (input.via === "count"),
+  recall: async (stores, record) => ({ number: record.key,
+    ...record.terms }),
+  adopt: adoptLegacySend,
+  rerun: "bin/nff giftcards send <key>",
+  parks: ["no-secret", "no-address", "maybe-sent", "secret-changed"],
+  start: checkSend,
+  steps: (state) => [
+    { name: "count", run: count },
+    ...(state.held ? HOLD : state.via === "count" ? [] : SENT),
   ],
 });
 
-// The card's code for this send, from the seed and the secret, the
-// same on every run. One the card holds already changes nothing.
-const setCode = async ({ stores, input, state, env, now }) => {
-  const code = codeFor(state.seed, input.number, { env });
+const HOLD = [
+  { name: "hold", run: markHeld },        // the card active and held
+  { name: "list", run: listHeld },        // giftcard-held/<number>
+  { name: "unmark", run: dropOpenMark },  // giftcard-open/<number>
+  { name: "tell", outside: true, run: tellHeld },
+];
 
-  await setCardCode(stores, input.number, code, { now });
+const SENT = [
+  { name: "code", run: setCode },
+  { name: "email", outside: true, run: emailCard },
+  { name: "sent", run: markSent },        // delivery, active, not held
+  { name: "unhold", run: dropHeldEntry }, // giftcard-held/<number>
+  { name: "scrub", run: scrubAfterSend },
+  { name: "unmark", run: dropOpenMark },
+  { name: "close", run: closeOrder },     // closeWhenSent
+];
+
+// Who may send, today's checks for each, and the seed for the code.
+const checkSend = async ({ stores, input, now, env }) => {
+  const card = await getCard(stores, input.number);
+  const day = input.via === "due" ? deliveryDue(card, now)
+    : input.via === "farm" ? deliveryOwed(card) : dueBy(card, now);
+
+  if (!day) throw new Refuse("not-due");
+  if (card.held && input.via !== "farm") throw new Refuse("held");
+  if (!addressOf(card)) {
+    log.error({ event: "giftcard.send_failed", card: input.number,
+      error: "The card has no address to send it to." });
+    throw new Park("no-address", { card: input.number });
+  }
+  if (input.via !== "count" && !codeSecretSet(env)) {
+    throw new Park("no-secret", { card: input.number });
+  }
+
+  return { out: { via: input.via, held: false, first: false,
+    wasHeld: !!card.held, seed: randomBytes(32).toString("hex") } };
 };
 
-// Sent under a key from the record, so a rerun is the same message.
-// A code that no longer matches the card means the secret changed:
-// before any send the code is set again, after one the job parks.
-const emailCard = async ({ stores, input, state, record, env, mail,
-  again, now }) => {
+// The inbox's count, one conditional write (takeSend), which finds a
+// card counted at payment and counts it once. The farm's send counts
+// nothing. A card sold at the stall or from the CLI has no order and
+// is never counted.
+const count = async ({ stores, input, state, now }) => {
+  const card = await getCard(stores, input.number);
+
+  if (state.via === "farm" || !card.order) return {};
+
+  const taken = await takeSend(stores, addressOf(card),
+    { card: input.number, now });
+
+  return { out: { held: !taken.sent, first: taken.first } };
+};
+
+// The card's code, from the seed and the secret, the same on every
+// run. One the card holds already changes nothing, and `codes` moves
+// only with a new code.
+const setCode = async ({ stores, input, state, env, now }) => {
+  await setCardCode(stores, input.number,
+    codeFor(state.seed, input.number, { env }), { now });
+};
+
+// Sent under today's key, `giftcard-<number>-giftCard-<codes>`, so
+// the same code goes under the same key on any rerun. A card whose
+// code is no longer this run's means another code may have gone: the
+// job parks, and goes on with a new code only when the farm passes
+// the park.
+const emailCard = async ({ stores, input, state, env, mail, again,
+  passed, now }) => {
   const code = codeFor(state.seed, input.number, { env });
   let card = await getCard(stores, input.number);
 
   if (card.codeHash !== hashCode(code)) {
-    if (again) {
-      throw new Park("secret-changed", { card: input.number });
+    if (again && !passed) {
+      throw new Park(state.legacy ? "maybe-sent" : "secret-changed",
+        { card: input.number });
     }
     card = await setCardCode(stores, input.number, code, { now });
   }
   await mailCard(card, code, {
-    key: `giftcard-${input.number}-giftCard-${record.createdAt}`,
-    env, mail,
+    key: `giftcard-${input.number}-giftCard-${card.codes}`, env, mail,
   });
 };
-
-// lib/jobs.mjs, for each due card
-await runJob(stores, SEND, { number }, { clock, now, env, mail,
-  runner: "jobs", by });
 ```
 
+The callers:
+
+- **The jobs run** (`sendDueCards`): for each `giftcard-open/` mark,
+  `runJob(stores, SEND, { number, via: "due" }, opts)`, runner
+  `jobs`. The sweep finishes any send cut short by `recall`.
+- **Payment** (`countOrderCards`, before the answer): `via: "count"`
+  for each card due today, runner `request`, and the card is held
+  when `result.state.held`. `sendOrderCards` (`announceNew`, after the
+  answer): `via: "order"` for each card due today, whatever the hour,
+  runner `request`, or `jobs` when the jobs run makes the announcement.
+- **The farm** (`sendHeld`, `bin/nff giftcards send <number>`):
+  `via: "farm"`, runner `cli`. `--resume` passes a park.
+
 `setCardCode` is `reissueCode` with the code given (`mintCode` takes
-a fixed code already), and `mailCard` is today's `sendWith` without
-its record write, which `markSent` makes.
+a fixed code already), and leaves a card that holds that code as it
+is. `mailCard` is today's `sendWith` without its record write, which
+`markSent` makes, logging `giftcard.sent`, and `giftcard.send` with
+`held` before and after for the farm's send. `markHeld` logs
+`giftcard.held`. Each of those writes is a compare-and-swap that
+changes nothing when the card already shows it, and logs only a
+change.
 
 ## What the store gives, and what it cannot
 
@@ -1351,13 +1429,146 @@ email when the jobs drop a deletion as the customer asks again, and,
 with the send job, pending cards when their buyer deletes the
 account.
 
-### Cards sent on their day, and the scrub
+### A card's send, its count and its hold
 
-`giftcard-send`, keyed on the card number, runner `jobs`, written out
-in full above. Replaces `deliverDue`'s loop body and its
-`reissueCode` per run, and `scrubSent` as a separate call. Its own
-guide entry for `secret-changed` gives the steps to find the card,
-void the old code and send a new one by hand.
+`giftcard-send`, keyed on the card number, subject `{ card }`, terms
+`{ via }`, written out above. Every send of a card's own email runs
+it: the jobs run's (`deliverDue`'s loop body), the one at payment
+(`sendOrderCards`), and the farm's (`sendHeld`), and so does the
+count taken at payment (`countOrderCards`). So one claim covers each
+card, whoever sends it, and every write of the count, the hold, the
+send, the scrub and the order's close is a step under it. Today's
+words, log lines, alerts and limits are unchanged: who is told what,
+and when, stays as step 4 of #1029 (Gift cards) has it.
+
+- **Who sends.** `start` makes each caller's own check: the card's
+  day and 8 AM for the jobs (`deliveryDue`), its day at any hour for
+  the payment (today's `dueBy`, for a card), owed at all for the farm
+  (`deliveryOwed`). A held card is refused to all but the farm. No
+  address parks `no-address` after today's `giftcard.send_failed`
+  line, and the card stays owed (2026-12-15, round 2: this refused,
+  and nobody was told). The farm's CLI words each refusal as `sendHeld`
+  does now.
+- **The count.** `count` is `takeSend`, one conditional write, which
+  finds a card counted at payment and does not count it again. The
+  farm's send, and a card with no order, count nothing.
+- **The hold.** A card over the count takes the `held` branch, one
+  write a step: `hold` (the card active and `held: { at }`), `list`
+  (`giftcard-held/<number>`), `unmark` (its `giftcard-open/` mark),
+  and `tell` (`giftcard.held`, only for the inbox's first card held
+  that day). `tell` is an outside step that is not repeated once
+  started: an alert lost in a cut goes out with the jobs' daily
+  reminder (`alertHeld`). The job is then done, with `state.held`,
+  and the card waits for the farm with no record. A cut between the
+  count's write and its done mark can lose the "first" mark, so that
+  inbox's alert also waits for the reminder.
+- **The send.** `code`, `email`, `sent` (delivery noted, a pending
+  card active, `held` cleared), `unhold` (the card's
+  `giftcard-held/` entry, for a held card the farm sends), `scrub`
+  (`scrubSent`), `unmark` (the open mark, unless a claimed grant is
+  owed, as `deliverCard` has it), and `close` (`closeWhenSent` for
+  the card's order, which closes an order of emailed cards alone once
+  the last is sent). `sendOrderCards` and `sendDueCards` no longer
+  close orders themselves: each card's job closes its order when it
+  is the last.
+- **The code.** From a seed saved by `start` and the code secret
+  (`codeFor`), so a rerun sends the same code under the same key.
+  With neither `GIFT_CARD_CODE_SECRET` nor `MAINTENANCE_SECRET` set,
+  `start` parks `no-secret` and nothing is counted or sent. Today a
+  send needs no secret, so this is the one thing the farm could newly
+  see, and only on a site with neither set.
+- **Parks.** `no-secret`, `secret-changed` (the code secret changed
+  after the email may have gone) and `maybe-sent` (a send begun
+  before the base, below), each with its own guide entry. The way out
+  of the last two is the same: `bin/nff giftcards send <number>
+  --resume`, which passes the park, sets a new code, and sends it
+  under a new key (`codes` moved), so the recipient's newest email
+  holds the card's one good code.
+
+**Taking on a send begun before the base.** `deliverDue` set a new
+code (`reissueCode`, `codes` up by one) before each email and noted
+the send after it, so a card owed its email whose `codes` is above
+one and that has no job record may have been emailed with a code the
+site cannot make again. `adopt` finds exactly that and returns the
+state with `legacy: true`, the count step done when the inbox's count
+already holds the card (no count is taken twice), and `email` marked
+started. The run then parks `maybe-sent` at `email`, since another
+email may hold the card's live code and a new one would kill it. The
+farm's answer is the `--resume` above. A card with `codes` of one has
+never had a send begun, and is sent as any other. A job dropped after
+its `code` step leaves the same mark and is taken on the same way, as
+does a card whose code the farm replaced before its first send, which
+costs that card one `--resume`.
+
+Replaces `deliverCard` and `mayEmail` as the send's driver (their
+parts become the steps), `deliverDue`'s loop body, `reissueCode` per
+send, `scrubSent` as a separate call, and the order closes in
+`sendOrderCards`, `sendDueCards` and `sendHeld`. `takeSend`,
+`closeWhenSent`, `alertHeld` and `forgetSent` stay as they are.
+
+As built (2026-12-15): the jobs run sweeps before the sends, so a
+send that fails in one run is tried again by the next, 15 minutes on,
+and not at once by the same run's sweep. A deletion marks a pending
+card its buyer bought `messageOnSend`, which `scrub` reads as it reads
+`scrubOnSend`, and the leftover sweep (`scrubLeftovers`) runs right
+after the jobs' own sweep. A held card is skipped by every caller but
+the farm before any record is written, so its count's record keeps
+`state.held`.
+
+Round 2 (2026-12-15), after the first reviews of pull request #1072
+(Move the gift card send onto the job base):
+
+- **No address parks.** A card owed its email with no address left
+  parks `no-address` at `start`, still logging `giftcard.send_failed`,
+  and the farm is told once. Its guide sends it with
+  `bin/nff giftcards send <number> --to <email> --resume`: `--to` sets
+  the recipient's address first, logged `giftcard.readdressed`,
+  masked. The alert names the card's order, whose line holds the
+  address the card was bought for.
+- **A deletion keeps a card's destination.** A card still owed whose
+  email goes to the deleted address, its recipient's or, with no
+  recipient's, its buyer's, keeps that address and is marked
+  `scrubOnSend`. A deleted buyer's card to someone else loses the
+  buyer and is marked `messageOnSend`.
+- **A void card is never emailed.** `start` refuses `void`, and
+  `code` and `email` read the card again first: one voided meanwhile
+  ends the job, `End("void")`, with nothing sent, on any path. The
+  farm's send then says the card is void and was not sent.
+- **One try a run.** The jobs' due sends start only a card with no
+  unfinished send record: the sweep alone goes on with one, so one
+  jobs run tries a card's email once.
+- **Leases on real time.** A send's claim runs on real time: the jobs
+  run gives its `realNow` clock to its sends, and payment and the CLI
+  use the wall clock. The business clock only decides what is due.
+- **The order's line.** A deletion clears the message and the
+  recipient's name and address from the gift card lines of a card
+  that has gone. For a card still to go, the send's `scrub-line` step,
+  before `scrub`, clears its line once it has (`forgetLine`, logged
+  `order.gift_line_scrubbed`). `scrubLeftovers` does the same.
+- **The no-secret guide** no longer says nothing was counted: at
+  payment the count is taken before the send parks.
+- **Invariants:** an open order of emailed cards alone has no day, so
+  the `paid.not_closed` rule skips it rather than reading it as
+  `order.unreadable` on every run.
+
+Round 3 (2026-12-16), after the second reviews of pull request #1072:
+
+- **`--to` only where there is no address.** `giftcards send --to`
+  writes only to a card owed its email with no address left. A card
+  that has one (due, later, held, or the same address), a sent card
+  and a void card are refused, unchanged, with a sentence naming the
+  card. On production it asks first, naming the card and the address
+  masked (`bin/confirm.mjs`, `giftcards send` with `--to`).
+- **A deleted recipient leaves the buyer's order.** When a recipient's
+  account is deleted after the card went, `scrubFor` clears the
+  recipient's name and address from the buyer's order line, before it
+  scrubs the card, so a rerun finds it. The buyer's message stays. A
+  card still to go keeps its line until the send's `scrub-line` step,
+  which clears the message too only when the deleted account was the
+  buyer's.
+- **Accepted:** a card voided in the instant between the send's last
+  check and its email still gets that email. The code in it is dead,
+  since the void stops the card, and nothing else follows from it.
 
 It closes the box on a crash between a send and its scrub, and the
 message box (the message is cleared by `scrub` once the card has gone,
@@ -1365,7 +1576,8 @@ for a buyer whose account is deleted). It also closes a hole #1044
 does not list: today a crash after the email and before the sent mark
 sends a second email on the next run with a new code, under a new key
 (`card.codes` is in it), and the first email's code dies. On the
-base, the rerun sends the same code under the same key.
+base, the rerun sends the same code under the same key, and a send
+begun before the base parks for the farm instead.
 
 ### The card sale
 
@@ -1504,6 +1716,17 @@ one release later (Open choices):
   `resolveLedger` at every refund, and the migration for the record.
 - **`giftcard-sale/<order id>` with a `key`:** read under today's
   `CLAIM_MS` lapse when no job record holds it.
+- **A card left mid-send by `deliverDue`** (owed its email, `codes`
+  above one, no job record): `giftcard-send`'s `adopt`, which parks it
+  `maybe-sent` for the farm rather than send a second code (A card's
+  send). The jobs run reaches it through its `giftcard-open/` mark,
+  so it needs no finder of its own.
+- **A held card** (`held`, `giftcard-held/<number>`, no open mark):
+  unchanged, since a held card has no job record by design. The
+  farm's send runs the job.
+- **A card counted at payment and not yet sent** (its number in the
+  inbox's `giftcard-sent/` count): `count` finds it there and counts
+  nothing more.
 - **A card sent to a deleted address and not scrubbed**
   (`scrubOnSend`, no delivery owed, no job): one `scrubWhere` sweep
   per jobs run.
@@ -1613,6 +1836,11 @@ or no record once the sweep has cleared it. One test per property:
     an address, a code or a nested value is refused when the record
     is created, with nothing written, as the same value in state
     would be.
+31. `ctx.passed` is true for every step of the run that passed a
+    park, by `jobs resume` or a rerun given `--resume`, and false in
+    every other run: a toy step that parks when `again` and not
+    `passed` parks again on a plain retry and goes on when the park
+    is passed.
 32. A toy money job with `lateRetry`, parked `refused-late`, is passed
     by a `request` run whose terms equal the record's: the park
     cleared, `tries` 0, `errors` kept, `latePassed` set, the money
@@ -1621,7 +1849,7 @@ or no record once the sweep has cleared it. One test per property:
     `cli` run, and any run of a job without `lateRetry` meet the park
     and change nothing. A record with `latePassed` due for abandon is
     not parked again. `defineJob` throws for `lateRetry` on a job with
-    no `money` step. (31 is taken by `ctx.passed`, on another branch.)
+    no `money` step.
 
 Each job then tests only its own steps: that `start` refuses or ends
 what it should, that `recall` and `adopt` rebuild what they should,
@@ -1635,8 +1863,12 @@ and that each step repeated after a cut converges, through
   back, which criteria 12 and 13 now hold.)
 - **deletion:** one email and the same codes after every cut, the
   drop branch, and both secret cases.
-- **giftcard-send:** one email, the same code, the scrub after every
-  cut.
+- **giftcard-send:** for each `via`, after every cut: one email, the
+  same code under the same key, one count, the scrub, the open mark
+  and the order's close. A sixth card to one inbox takes the hold
+  branch with one `giftcard.held` alert, and the farm's send of it
+  counts nothing. The legacy mid-send card parks `maybe-sent`, and a
+  passed park sends one new code.
 - **giftcard-issue:** one card per sale after every cut.
 - **refund:** each path with each payment mix, cut at `record-<i>`
   and retried, recorded once and returned once, a second amount
@@ -1651,8 +1883,22 @@ by phase. Files: refunds (R), moves (M), attempts (A), deletion (D),
 and the single files named. Rewording goes to a tests' author, never
 the implementer.
 
-- **Phase 2, giftcard-send:** D19 and D21c stay. In
-  test/alerts-guide.test.mjs, "has no entry for a kind nothing
+- **Phase 2, giftcard-send:** D19 and D21c stay. Every test of step 4
+  of #1029 on the send, the count, the hold, the farm's send and the
+  order's close stays as it is: the job changes no word, log line,
+  alert or limit they check. New tests, each named for its behavior:
+  - each of the four callers runs the job with its `via` and its own
+    check: the jobs at 8 AM, payment at any hour, the farm on a held
+    card, and the count without a send
+  - each, cut at every write and run again, ends with one email, one
+    count, the same code under the same key, and the order closed
+    once
+  - a held card's branch writes its four parts and alerts once
+  - the legacy mid-send card parks `maybe-sent`, and
+    `giftcards send --resume` sends one new code
+  - a site with no code secret parks `no-secret` and counts nothing
+
+  In test/alerts-guide.test.mjs, "has no entry for a kind nothing
   raises" rejects the `GUIDE` entry `defineJob` requires for each of
   a job's `parks`, which no literal `alert(` call raises. The tests'
   author changes that expectation with phase 2's tests, so it counts
@@ -1688,9 +1934,12 @@ hand-rolled code it replaces, so no job runs two mechanisms.
    `recordSafe`, the test kit, the `resumeStalled` step,
    `bin/nff jobs stuck|resume|drop`, and the base tests. No job yet.
    Revised on 2026-12-15 by this contract (Changes).
-2. **giftcard-send.** No money, every kind of step (a seed, an
-   outside step, a park), and the jobs run as its only caller: the
-   base meets real records with the least at stake.
+2. **giftcard-send.** No money moves, and it has every kind of step
+   (a seed, an outside step, a branch, a park, an `adopt`). It is no
+   longer the jobs run's alone: it reaches checkout through the count
+   before the answer and the send after it. A fault there delays an
+   answer or an email and moves no money, which still leaves it the
+   least at stake. Rename, next, moves ledgers.
 3. **rename,** with the email change's re-ask and its `adopt`.
 4. **merge,** with `resolveLedger` and `migrate stranded-credit`.
    Refunds and deletions both build on it.
@@ -1906,3 +2155,10 @@ For the coordinator:
   told once, and the guide entry says what to do. Terms are held to
   the record's rules. Holds made before the base carry no tag, and
   the checkout and deletion phases say how they are given back.
+- 2026-12-15, phase 2 drawn against step 4 of #1029 (Gift cards) as
+  landed: `giftcard-send` carries all four callers (the jobs run, the
+  count and the send at payment, the farm's send) by `terms.via`, with
+  the count, the hold as a branch of steps, the scrub, the open mark
+  and the order's close as steps. Its key is today's, by `codes`. An
+  `adopt` parks a send begun before the base `maybe-sent`. The base
+  gains `ctx.passed`, so a step can tell a passed park from a retry.

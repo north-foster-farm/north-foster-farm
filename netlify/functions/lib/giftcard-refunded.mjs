@@ -12,7 +12,7 @@ import {
   cardLines, centsIn, liveCards, used, voidUnused,
 } from "./giftcard-cart.mjs";
 import { voidCard } from "./giftcards.mjs";
-import { addressOf } from "./giftcard-send.mjs";
+import { addressOf } from "./giftcard-emails.mjs";
 import { alert } from "./health.mjs";
 import { notifyFarm } from "./payments.mjs";
 import { getOrder, paidTotal, refundedTotal } from "./records.mjs";

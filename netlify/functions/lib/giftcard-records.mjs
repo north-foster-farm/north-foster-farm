@@ -418,11 +418,11 @@ export const blankCard = (stores, { now = new Date() } = {}) =>
   });
 
 // A new code for a card that is not void: the old one stops working.
-// -> { card, code }
+// `code`, when given, is the code to set (setCardCode). -> { card, code }
 export const reissueCode = async (stores, number, {
-  now = new Date(),
+  now = new Date(), code: fixed = null,
 } = {}) => {
-  const { code, hash } = await mintCode(stores, number);
+  const { code, hash } = await mintCode(stores, number, fixed);
   let old = null;
   const card = await swapCard(stores, number, (stored) => {
     if (stored.status === "void") return null;
@@ -438,7 +438,19 @@ export const reissueCode = async (stores, number, {
     await stores.orders.delete(codeKey(hash));
     throw new Error(`Gift card ${number} is void or missing. Nothing changed.`);
   }
-  if (old) await stores.orders.delete(codeKey(old));
+  if (old && old !== hash) await stores.orders.delete(codeKey(old));
 
   return { card, code };
+};
+
+// The card's code set to `code`, the same on every run (codeFor): a
+// card that holds it already is left as it is. -> the card
+export const setCardCode = async (stores, number, code, {
+  now = new Date(),
+} = {}) => {
+  const card = await getCard(stores, number);
+
+  if (card && card.codeHash === hashCode(code)) return card;
+
+  return (await reissueCode(stores, number, { now, code })).card;
 };

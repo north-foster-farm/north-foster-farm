@@ -209,6 +209,8 @@ export const announceNew = async (stores, order, {
   mail = sendMail,
   env = process.env,
   now = clock(),
+  runner = "request",
+  clock: leases = () => new Date(),
 } = {}) => {
   try {
     await ensureCards(stores, order.id, { env, mail, now });
@@ -217,7 +219,9 @@ export const announceNew = async (stores, order, {
       || await getOrder(stores, order.id) || order;
 
     // A card by email whose send day is today goes now (#1029, step 4).
-    await sendOrderCards(stores, current, { env, mail, now });
+    await sendOrderCards(stores, current, {
+      env, mail, now, runner, clock: leases,
+    });
 
     const customer = await getCustomer(stores, current.customer.email);
 

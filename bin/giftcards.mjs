@@ -39,7 +39,7 @@ import { sendHeld } from "../netlify/functions/lib/giftcard-cart.mjs";
 import { heldCards } from "../netlify/functions/lib/giftcard-held.mjs";
 import {
   addressOf, sendCard, sendNewCode, tellAdded,
-} from "../netlify/functions/lib/giftcard-send.mjs";
+} from "../netlify/functions/lib/giftcard-emails.mjs";
 import {
   checkAmount, holdNumber, releaseNumber, shownCode,
 } from "../netlify/functions/lib/giftcard-records.mjs";
@@ -58,8 +58,8 @@ export const USAGE = "bin/nff giftcards issue --amount N --to EMAIL " +
   "[--dry-run] | show <number> | list [--held] | " +
   "redeem <number> --amount N [--note TEXT] | claim <number> --to EMAIL | " +
   "void <number> [--reason TEXT] [--refunded] | resend <number> " +
-  "[--to EMAIL] | send <number> | report [--year YYYY] | " +
-  "print --count N --out FILE " +
+  "[--to EMAIL] | send <number> [--to EMAIL] [--resume] | " +
+  "report [--year YYYY] | print --count N --out FILE " +
   "[--dry-run] | activate <number> --amount N --paid " +
   "cash|venmo|check|card [--buyer EMAIL] [--buyer-name NAME] " +
   "[--square-order ID] [--dry-run]";
@@ -515,11 +515,17 @@ const activate = async ({ stores, rest, flags, out, env, now, by }) => {
   out(`Activated ${done.number} for ${dollars(amount)}.`);
 };
 
-// A card its inbox's count held, emailed now, counting nothing.
-const send = async ({ stores, rest, out, env, mail, now, by }) => {
+// `bin/nff giftcards send <number>`: a card its inbox's count held,
+// emailed now, counting nothing. --resume passes the card's park
+// (docs/resumable-jobs.md, "A card's send, its count and its hold"),
+// and --to gives a card with no address one first.
+const send = async ({ stores, rest, flags, out, env, mail, now, by }) => {
   const number = numberOf(rest);
 
-  await sendHeld(stores, number, { env, mail, now, by });
+  await sendHeld(stores, number, {
+    env, mail, now, by, resume: flagOn(flags.resume),
+    to: valued(flags, "to") || "",
+  });
   out(`Sent gift card ${number} to its recipient.`);
 };
 

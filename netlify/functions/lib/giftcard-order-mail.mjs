@@ -7,7 +7,7 @@
 import { cardLines, saleOf } from "./giftcard-cart.mjs";
 import { getCard, reissueCode } from "./giftcard-records.mjs";
 import { receiptAttachment } from "./giftcard-receipt.mjs";
-import { cardAttachment } from "./giftcard-send.mjs";
+import { cardAttachment } from "./giftcard-emails.mjs";
 import { log } from "./log.mjs";
 import { mailLinks } from "./site.mjs";
 

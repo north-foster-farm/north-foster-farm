@@ -40,7 +40,7 @@ import {
   CAPS, CodeSecretMissing, codeFor, codeSecretSet, hashCode, holdNumber,
   issueCard, reissueCode,
 } from "./giftcard-records.mjs";
-import { sendBalance, sendKept } from "./giftcard-send.mjs";
+import { sendBalance, sendKept } from "./giftcard-emails.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { getCustomer } from "./records.mjs";

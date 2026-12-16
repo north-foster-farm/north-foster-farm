@@ -335,8 +335,12 @@ const USAGE = `Usage:
   bin/nff giftcards resend <number> [--to <email>]
                                       a lost card's new code, emailed;
                                       the old code stops working
-  bin/nff giftcards send <number>     emails a card held by its inbox's
-                                      count now, counting nothing, logged
+  bin/nff giftcards send <number> [--to <email>] [--resume]
+                                      emails a card held by its inbox's
+                                      count now, counting nothing, logged;
+                                      --resume passes the send's park,
+                                      --to gives a card with no address
+                                      one first
   bin/nff giftcards report [--year YYYY]
                                       the register and what is
                                       outstanding

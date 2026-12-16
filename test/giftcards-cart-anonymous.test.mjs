@@ -45,6 +45,7 @@ const env = {
   DEV_NOTIFICATIONS_EMAIL: "dev@example.com",
   URL: "https://x",
   PICKUP_SCHEDULE: SCHEDULE,
+  GIFT_CARD_CODE_SECRET: "test-only-secret",
 };
 
 const BUYER = {
@@ -319,10 +320,10 @@ test("15. A buyer can send a gift card anonymously. The dialog has a " +
   const due = outbox();
 
   assert.deepEqual(await sendDueCards(stores, {
-    now: at("2026-10-08", 23, 30), mail: due.mail,
+    now: at("2026-10-08", 23, 30), mail: due.mail, env,
   }), [], "not the day before");
   assert.deepEqual(await sendDueCards(stores, {
-    now: at(LATER), mail: due.mail,
+    now: at(LATER), mail: due.mail, env,
   }), [lee.card], "on its day");
 
   const [leeMail] = to(due.sent, "lee@example.com");

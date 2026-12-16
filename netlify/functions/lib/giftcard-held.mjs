@@ -7,7 +7,6 @@
 // the count, while any card has waited more than a day. Sending one
 // (`bin/nff giftcards send <number>`) counts nothing.
 
-import { takeSend } from "./giftcard-limit.mjs";
 import { deliveryOwed, getCard, swapCard } from "./giftcard-records.mjs";
 import { alert } from "./health.mjs";
 import { log } from "./log.mjs";
@@ -20,45 +19,43 @@ export const LIST_HELD = "bin/nff giftcards list --held";
 
 export const heldKey = (number) => `${PREFIX}${number}`;
 
-// Whether a card is counted when it is emailed: one sold in the cart,
-// unless the farm sends it by hand.
-const counted = (card, { uncounted = false }) => !uncounted && !!card.order;
+// The held branch of a card's send (lib/giftcard-send.mjs), one write
+// a step, so a cut at any point is finished by the next run: `markHeld`,
+// `listHeld`, then the send's own `unmark` and `tellHeld`.
 
-// The card held: active, marked, listed, its mark for the jobs dropped.
-const hold = async (stores, { key, number }, now) => {
+// The card active and held, logged only when it was not held yet.
+export const markHeld = async ({ stores, input, now }) => {
   const at = now.toISOString();
+  const card = await swapCard(stores, input.number, (stored) => (stored.held
+    ? null : { ...stored, status: "active", held: { at } }));
 
-  await swapCard(stores, number, (stored) => ({
-    ...stored, status: "active", held: { at },
-  }));
-  await stores.orders.set(heldKey(number), { at });
-  await stores.orders.delete(key);
-  log.info({
-    event: "giftcard.held", by: "site", card: number,
-    before: { held: false }, after: { held: true },
-  });
+  if (card) {
+    log.info({
+      event: "giftcard.held", by: "site", card: input.number,
+      before: { held: false }, after: { held: true },
+    });
+  }
 };
 
-// Whether the card at `open` may be emailed now: counted, or held and
-// the farm alerted. A card already held waits for the farm. -> true to
-// send
-export const mayEmail = async (stores, open, options, to) => {
-  const now = options.now || new Date();
+// The card listed under giftcard-held/<number>, for the farm's list.
+export const listHeld = async ({ stores, input }) => {
+  const card = await getCard(stores, input.number);
 
-  if (!counted(open.card, options)) return true;
-  if (open.card.held) return false;
+  await stores.orders.set(heldKey(input.number), { at: card.held.at });
+};
 
-  const taken = await takeSend(stores, to, { card: open.number, now });
+// The farm told, for the inbox's first card held that day. Never sent
+// twice: an alert lost in a cut goes with the jobs' daily reminder
+// (alertHeld).
+export const tellHeld = async ({ stores, input, state, env, mail, now,
+  again }) => {
+  if (again || !state.first) return;
 
-  if (taken.sent) return true;
-  await hold(stores, open, now);
-  if (taken.first) {
-    await alert(stores, "giftcard.held", {
-      card: open.number, order: open.card.order, command: LIST_HELD,
-    }, { env: options.env, mail: options.mail, now, dedupe: false });
-  }
+  const card = await getCard(stores, input.number);
 
-  return false;
+  await alert(stores, "giftcard.held", {
+    card: input.number, order: card.order, command: LIST_HELD,
+  }, { env, mail, now, dedupe: false });
 };
 
 // A card sent, listed as held no more.

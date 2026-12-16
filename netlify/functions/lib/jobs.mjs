@@ -117,7 +117,9 @@ import { sweepAttempts } from "./attempts.mjs";
 import { tellUntoldGrants } from "./credit-notice.mjs";
 import { finishClaims, scrubCards } from "./giftcards.mjs";
 import { sendDueCards } from "./giftcard-cart.mjs";
+import { SEND } from "./giftcard-send.mjs";
 import { forgetSent } from "./giftcard-limit.mjs";
+import { scrubLeftovers } from "./giftcard-scrub.mjs";
 import { alertHeld } from "./giftcard-held.mjs";
 import { resumeStalled } from "./job-base.mjs";
 import { maskEmail } from "./mask.mjs";
@@ -154,9 +156,9 @@ export const PICKUPS_REPORT_DAYS = 2;
 export const TOMORROW_REPORT_HOUR = 18;
 
 // The jobs on lib/job-base.mjs, which the run resumes and bin/nff jobs
-// acts on. None has moved onto the base yet (docs/resumable-jobs.md,
-// "Build order").
-export const JOBS = [];
+// acts on, in the order docs/resumable-jobs.md, "Build order", moves
+// them onto the base.
+export const JOBS = [SEND];
 
 const tz = terms.timeZone;
 
@@ -234,6 +236,9 @@ export const runJobs = async (stores, {
     packing: null, packingEve: null, changedAfterPrint: [], rotation: null,
     errors: [], invariants: [],
   };
+  // Real time from `realNow`, for the claims of resumable jobs: a
+  // moved business clock never moves a lease.
+  const leaseClock = () => new Date(realNow.getTime() + Date.now() - started);
   const opts = { env, mail, now };
   const fail = (id, step, error) => {
     const message = String((error && error.message) || error);
@@ -305,7 +310,8 @@ export const runJobs = async (stores, {
 
     if (order.status === "paid" && !confirmationSent(order)
       && (cardsOnly || today(now, tz) <= order.fulfilment.date)) {
-      await announceNew(stores, order, opts);
+      await announceNew(stores, order, { ...opts, runner: "jobs",
+        clock: leaseClock });
       report.announced.push(order.id);
     }
     if (cardsOnly) return;
@@ -519,12 +525,26 @@ export const runJobs = async (stores, {
   // (lib/credit.mjs mergeLedger): the farm runs the move again.
   report.creditStuck = (await step("creditStuck", () => tellStuckMoves(
     stores, { now, by, env, mail, fetchImpl }))) || [];
+  // A resumable job cut short and not running, finished or told once,
+  // on a clock that runs from `realNow`. A record's fault is the run's.
+  // It runs before the sends below, so a send that fails in this run
+  // is tried again by the next one, not at once.
+  report.jobs = await step("resumeStalled", () => resumeStalled(stores,
+    JOBS, { clock: leaseClock, now: () => now, by, env, mail }));
+  for (const e of report.jobs?.errors || []) {
+    fail(`${e.name}/${e.key}`, "jobs", e.error);
+  }
+  // A card sent with no job left to scrub it, as before the base,
+  // scrubbed now as its deletion asked.
+  report.giftcardsScrubbed = (await step("giftcardScrubs",
+    () => scrubLeftovers(stores, { now }))) || [];
   // Gift cards (#1029): a claim whose grant did not land is finished,
   // and an emailed card whose send day has come goes out with its code.
   report.giftcardClaims = (await step("giftcardClaims",
     () => finishClaims(stores, { now }))) || [];
   report.giftcardsSent = (await step("giftcardSends",
-    () => sendDueCards(stores, { env, mail, now }))) || [];
+    () => sendDueCards(stores, { env, mail, now, clock: leaseClock })))
+    || [];
   // Each count of cards to an inbox, 48 hours after its last send.
   report.giftcardCounts = (await step("giftcardCounts",
     () => forgetSent(stores, { now }))) || 0;
@@ -538,14 +558,6 @@ export const runJobs = async (stores, {
     () => finishDeletions(stores, {
       env, mail, now, by, fetchImpl, square,
     }))) || [];
-  // A resumable job cut short and not running, finished or told once,
-  // on a clock that runs from `realNow`. A record's fault is the run's.
-  report.jobs = await step("resumeStalled", () => resumeStalled(stores,
-    JOBS, { clock: () => new Date(realNow.getTime() + Date.now() - started),
-      now: () => now, by, env, mail }));
-  for (const e of report.jobs?.errors || []) {
-    fail(`${e.name}/${e.key}`, "jobs", e.error);
-  }
 
   const hidden = (await step("stockHidden", () =>
     stockHiddenDaily(stores, { env, now, catalogIndex, inventory })))
@@ -1181,8 +1193,10 @@ export const checkInvariants = (orders, now) => {
 
   for (const o of orders) {
     try {
-      if (OPEN.includes(o.status) && !questionOpen(o)
-        && day > addDays(o.fulfilment.date, 1)) {
+      // An order of emailed gift cards alone has no day: it closes once
+      // its cards are sent (lib/giftcard-close.mjs).
+      if (OPEN.includes(o.status) && o.fulfilment.method !== "email"
+        && !questionOpen(o) && day > addDays(o.fulfilment.date, 1)) {
         found.push({ rule: "paid.not_closed", id: o.id });
       }
       // Nothing makes an unpaid order any more; one still open is

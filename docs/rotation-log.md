@@ -22,6 +22,10 @@ planned to dated: the coordinator made the build hook that day and
 set it on Netlify's production context, on James's word in chat,
 recorded by the coordinator at
 <https://github.com/north-foster-farm/nff-agentic-workflow/issues/18#issuecomment-7731535060>.
+On 2026-12-15 staging's `GIFT_CARD_CODE_SECRET` row went from planned
+to dated: the coordinator reported it set on Netlify's staging context
+at 22:59 ET, for the gift card send's code (pull request #1072, Move
+the gift card send onto the job base). Production's is still planned.
 
 A routine rotation leaves the old credential valid for 31 days
 (`docs/secrets.md`, rule 6); the day it is revoked gets a second line,
@@ -53,7 +57,7 @@ age private key | planned | production | planned, not done | James
 MAINTENANCE_SECRET | planned | production | planned, not done | James
 MAINTENANCE_SECRET | planned | staging | planned, not done | James
 GIFT_CARD_CODE_SECRET | planned | production | planned, not done | James
-GIFT_CARD_CODE_SECRET | planned | staging | planned, not done | James
+GIFT_CARD_CODE_SECRET | 2026-12-15 | staging | set up | coordinator
 NETLIFY_AUTH_TOKEN | planned | all | planned, not done | James
 netlify CLI login | planned | all | planned, not done | James
 STAGING_TOKEN | 2026-10-26 | staging | schedule | James

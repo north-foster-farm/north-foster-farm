@@ -46,7 +46,9 @@ import {
 import {
   checkCodeSecret, dropDeletion, reissueBalance,
 } from "./giftcard-reissue.mjs";
-import { scrubFor } from "./giftcard-scrub.mjs";
+import {
+  goneCards, scrubFor, withoutPeople,
+} from "./giftcard-scrub.mjs";
 import { namingKeys, scrubbed } from "./group-log.mjs";
 import { log } from "./log.mjs";
 import { maskEmail, maskIn } from "./mask.mjs";
@@ -122,13 +124,15 @@ export const scrubOrder = (order, now = new Date()) => {
 };
 
 // Writes the scrubbed order and drops its by-email index, so nothing
-// leads from an address back to it.
-const scrub = async (stores, order, event, now) => {
+// leads from an address back to it. A gift card line whose card has
+// gone (`gone`) names nobody either. One still to go keeps what its
+// send needs, and its send clears it (lib/giftcard-scrub.mjs).
+const scrub = async (stores, order, event, now, gone = new Set()) => {
   const email = order.customer && order.customer.email;
-  const next = scrubOrder(order, now);
+  const next = withoutPeople(scrubOrder(order, now), gone);
 
   await updateOrder(stores, order.id, (fresh) => ({
-    ...scrubOrder(fresh, now),
+    ...withoutPeople(scrubOrder(fresh, now), gone),
     history: [...(fresh.history || []), { at: now.toISOString(), event }],
   }));
   if (email) await deleteByEmail(stores, email, order.id);
@@ -384,7 +388,8 @@ export const forgetCustomer = async (stores, rawEmail, {
     const fresh = await getOrder(stores, order.id);
 
     if (fresh && !isScrubbed(fresh)) {
-      await scrub(stores, fresh, "details.deleted", now);
+      await scrub(stores, fresh, "details.deleted", now,
+        await goneCards(stores, fresh));
     } else {
       // Scrubbed by a run that stopped before its index went.
       await deleteByEmail(stores, email, order.id);

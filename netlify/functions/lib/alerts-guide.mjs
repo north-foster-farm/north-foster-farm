@@ -162,6 +162,78 @@ export const GUIDE = {
         "order with bin/nff orders refund, which voids the cards.",
     ],
   },
+  "job.giftcard-send.no-secret": {
+    means: "A gift card is due to be emailed, and the site has no secret to " +
+      "make its code from: neither GIFT_CARD_CODE_SECRET nor " +
+      "MAINTENANCE_SECRET is set. Nothing was sent. The card is paid " +
+      "for and good, and waits until the secret is set. Each card due " +
+      "meanwhile raises this alert.",
+    action: "Set the secret, then send each card.",
+    steps: [
+      "Set GIFT_CARD_CODE_SECRET for the site in Netlify, and wait for the " +
+        "site to redeploy.",
+      "Run bin/nff jobs stuck. It lists each card send waiting this way, " +
+        "under giftcard-send, by card number.",
+      "Send each card with bin/nff giftcards send <number> --resume. It " +
+        "emails the card, and finishes an order of cards alone.",
+    ],
+  },
+  "job.giftcard-send.no-address": {
+    means: "A gift card is due to be emailed, and it has no address to go " +
+      "to: its recipient's and its buyer's are both gone. Nothing was " +
+      "sent. The card is paid for and good, and waits for you. The alert " +
+      "names the card and, for one bought on the site, its order.",
+    action: "Find the address it should go to, then send it there.",
+    steps: [
+      "Run bin/nff orders show <order> for the order the alert names. Its " +
+        "gift card line holds the address the card was bought for, and " +
+        "the order the buyer's email address and phone, unless an account " +
+        "deletion cleared them.",
+      "If the order has no address for the card, reach the buyer by the " +
+        "phone it gives and ask where the card should go. With no order, " +
+        "or nobody to reach, leave the card waiting: it stays good, this " +
+        "alert does not come again, and bin/nff jobs stuck keeps it listed.",
+      "Once you have an address, send the card with bin/nff giftcards send " +
+        "<number> --to <email> --resume. It emails the card to that " +
+        "address, and finishes an order of cards alone. On production it " +
+        "asks you to type the card's number first.",
+    ],
+  },
+  "job.giftcard-send.maybe-sent": {
+    means: "A gift card's email was begun by the site before this version, " +
+      "and may have gone out with a code the site cannot make again. A " +
+      "new code would stop that one, so the site stopped and sent " +
+      "nothing. The card is paid for and good.",
+    action: "Send the card once more, with a new code.",
+    steps: [
+      "Run bin/nff jobs stuck. It lists each card send waiting this way, " +
+        "under giftcard-send, by card number.",
+      "Send the card with bin/nff giftcards send <number> --resume. It makes " +
+        "the card a new code and emails it, so the recipient's newest email " +
+        "holds the card's one good code and any earlier one stops working.",
+    ],
+  },
+  "job.giftcard-send.secret-changed": {
+    means: "A gift card's email may have gone out, its answer lost, and the " +
+      "site's code secret has changed since, so the site cannot make " +
+      "that email's code again. A new code would stop the one that may " +
+      "have gone, so the site stopped and sent nothing. The card is " +
+      "paid for and good.",
+    action: "Put the secret back if it changed by mistake. If not, send the " +
+      "card once more with a new code.",
+    steps: [
+      "Run bin/nff jobs stuck. It lists each card send waiting this way, " +
+        "under giftcard-send, by card number.",
+      "If GIFT_CARD_CODE_SECRET was changed by mistake, set it back in " +
+        "Netlify, and once the site has redeployed run bin/nff jobs resume " +
+        "giftcard-send <number>. The email goes again with the code it may " +
+        "already hold.",
+      "If it was changed on purpose, run bin/nff giftcards send <number> " +
+        "--resume instead. It makes the card a new code and emails it, so " +
+        "the recipient's newest email holds the card's one good code and " +
+        "any earlier one stops working.",
+    ],
+  },
   "giftcard.notice_failed": {
     means: "The farm's notice of a new order did not send, and it " +
       "carried the PDF of each printed gift card to pack with the " +

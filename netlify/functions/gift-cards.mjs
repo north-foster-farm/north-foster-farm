@@ -32,7 +32,7 @@ import { sameSite, sessionFrom } from "./lib/auth.mjs";
 import { now as clock, real } from "./lib/clock.mjs";
 import { GIFT_CARD, creditBalance } from "./lib/credit.mjs";
 import { CAPS, cardBalance, findByCode, redeemCard } from "./lib/giftcards.mjs";
-import { tellAdded } from "./lib/giftcard-send.mjs";
+import { tellAdded } from "./lib/giftcard-emails.mjs";
 import { json, readJson } from "./lib/http.mjs";
 import { gate } from "./lib/maintenance.mjs";
 import { stores as defaultStores } from "./lib/store.mjs";

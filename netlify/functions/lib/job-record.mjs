@@ -67,7 +67,7 @@ export const contextOf = (held, input, again = false) => Object.freeze({
   record: copyOf(held.record), now: held.opts.now(), clock: held.opts.clock,
   opts: passedOn(held.opts), by: held.opts.by, env: held.opts.env,
   mail: held.opts.mail, runner: held.opts.runner, again,
-  resumed: held.resumed,
+  resumed: held.resumed, passed: held.passed === true,
 });
 
 // A write whose answer may be lost reaches here as a throw: made when
@@ -170,7 +170,8 @@ const noteClaim = ({ job, opts }, record) => {
 // it, when the run passes one: a job not parked keeps its tries. Its
 // `updatedAt` stays, so a claim alone never makes a stuck job look
 // fresh. The record as found is kept as `prior`, so a run that then
-// finds nothing to do can put a park back.
+// finds nothing to do can put a park back, and `passed` says whether
+// this run passed a park (`ctx.passed`).
 const takeOver = async (base, found) => {
   const { opts } = base;
   const value = {
@@ -183,7 +184,8 @@ const takeOver = async (base, found) => {
   if (!made) return null;
   noteClaim(base, found.value);
 
-  return readBack({ ...base, resumed: true, prior: found.value }, value);
+  return readBack({ ...base, resumed: true, prior: found.value,
+    passed: Boolean(opts.resume && found.value.parked) }, value);
 };
 
 const iso = (ms) => new Date(ms).toISOString();
