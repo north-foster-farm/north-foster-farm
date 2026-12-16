@@ -751,11 +751,13 @@ Each job by key, runners, `recall`, `rerun`, and the other hooks:
   sends), `matches`, steps by state (sent or held), `adopt`,
   `ctx.passed`, and parks `no-secret`, `maybe-sent` and
   `secret-changed`
-- **rename:** the old address's hash, `request` and `cli`, both
-  customer records, `customers rename`, with `terms`, `adopt`, `hand`
-  and `End`
-- **merge:** the source's hash, `cli`, both customer records,
-  `customers merge`, with `hand` and `End`
+- **rename:** the old address's hash, `request`, `cli` and `jobs`,
+  both customer records, `customers rename`, with `terms`, `adopt`,
+  `hand`, `End` (`already`) and the park `move-refused`
+- **merge:** the source's hash, `cli` and `jobs`, both customer
+  records and the plan in `state`, `customers merge`, with `hand`,
+  `End` (`already`) and the park `move-refused` (2026-12-16: both
+  said `hand` and `End` alone, with no park and no `jobs`)
 - **checkout:** the submission's key, `request` and `jobs`,
   `placing/<key>` or `checkout/<key>`, no `rerun`, with `terms`,
   `matches`, `adopt`, `release`, `abandon`, `End` after money and
@@ -763,12 +765,16 @@ Each job by key, runners, `recall`, `rerun`, and the other hooks:
   claim alone with `adopt` and `abandon`)
 - **deletion:** the address's hash, `request`, `cli` and `jobs`, the
   customer record then the ledger, `customers forget`, with `adopt`,
-  `release`, `hand`, `ctx.opts` for the moves it runs, and two parks
+  `release`, `hand`, steps by state (deleted or kept), `ctx.opts` for
+  the moves it runs, `ctx.passed`, and parks `no-secret` and
+  `secret-changed`
 - **giftcard-issue:** the command's hash, `cli`, no `recall`, the same
   `giftcards issue` with `--resume`, with `hand` for the code
-- **refund:** the order id, `cli`, `request` and `jobs`, the order id,
-  `orders refund`, with `terms`, `matches`, `hand` and the park
-  `processor-refused`
+- **refund:** the order id, `cli`, `request` and `jobs`, the order id
+  with its terms, `orders refund`, with `terms` (the amount and the
+  key base), `matches` (the same refund carries on, another is
+  refused), steps by the plan, `hand` and the park
+  `processor-refused` (2026-12-16: this said the order id alone)
 
 ### Example: a card's send
 
@@ -969,86 +975,196 @@ What it cannot do:
 `rename`, keyed on `addressHash(from)`, subject `{ from, to }` as
 hashes. `finishEmailChange` (the customer, runner `request`) and
 `customers rename --apply` (runner `cli`) both run it, so one claim
-covers both. Its `terms` are `{ notify }`, true for the customer's
-change, so a rename the farm began and the sweep finishes never
-emails the old address. `recall` reads the customer records at both
-hashes, which hold the addresses until the last step, with those
-terms. `rerun` is `bin/nff customers rename <old> <new> --apply`.
+covers both, and `landMoves` (lib/giftcard-reissue.mjs) runs it for a
+deletion, in place of its direct `mergeLedger`. The dry run stays
+outside the job, reads only, as today. (2026-12-16: redrawn against
+`renameCustomer` as it stands. This said `freeze` and `copyInto` were
+exported writes, that `drop-ledger` had no other caller, that any
+error from Resend or Square failed its step, and that following the
+old link resumed the job.)
 
-`start` ends `already` when the old record is gone and the new one
-exists. It refuses with no record at the old address, with an account
-at the new one, or with a Venmo payment from the old one under way
-(`refuseVenmo`), as `renameCustomer` does. It hands back the report
-(the orders, the counts), which `renameCustomer` returns to the CLI.
-Then:
+- **Terms:** `{ notify }`, true for the customer's change, so a
+  rename the farm began and the jobs finish never emails the old
+  address.
+- **`start`:** today's refusals, read only, with today's words: no
+  record at the old address ("No such customer."), an account at the
+  new one, a Venmo payment from the old one under way (`refuseVenmo`),
+  and the freeze's own checks read ahead (the new ledger closing or
+  frozen, the old one frozen toward another address). It ends
+  `already` when the old record is gone and the new one exists, where
+  today a rerun throws "No such customer.". It hands back today's
+  report.
+- **Steps:**
+  1. `record`: the new customer record, the old one's with the new
+     address. One there already that this job wrote (equal but for
+     its time) is the rerun, and any other refuses (`taken`), before
+     anything has moved.
+  2. `freeze`: the old ledger frozen toward the new address by
+     compare-and-swap, with `movingBy: "rename"`, or for an empty
+     ledger today's `credit-moved/<hash>` mark, written once. A
+     freeze that refuses here, after `start` read it clear, parks
+     the job (`move-refused`).
+  3. `copy`: the grants added to the new ledger, each marked
+     `mergedFrom`, by compare-and-swap. A failure resumes, and the
+     freeze is never thawed.
+  4. `drop-ledger`: the old ledger deleted, every form of its key.
+     The claim keeps a second run of this job out, and the freeze
+     keeps out every other writer, `landMoves` included, since it now
+     runs this job.
+  5. `orders`: each order re-addressed and its old index entry
+     deleted (`readdressOrders`), `creditFrom` with it.
+  6. `support`, 7. `auth`, 8. `limits` (the email-change limit), 9.
+     `cart`: as today.
+  10. `resend`, 11. `square` (outside): today's calls. Any error is
+      the step's outcome, `"not reached: ..."` in the report and in
+      `state.missed`, as today, and the rename goes on.
+  12. `notify` (outside, only when `terms.notify`): the old address
+      told under `email-changed-<createdAt>`. A failure is logged
+      `email.change_notice_failed` and is the step's outcome, as
+      today.
+  13. `drop-record`: `deleteCustomer` at the old address, its cart
+      and member-id index with it.
+- **The money step:** none.
+- **Parks:** `move-refused`. Guide: "Another move or a deletion holds
+  one of the two ledgers. Finish that one first (`bin/nff jobs
+  stuck`), then run `bin/nff customers rename <old> <new> --apply
+  --resume`."
+- **`recall`:** both customer records, which hold the addresses from
+  `record` to `drop-record`, with the record's terms. A rename cut
+  before `record` has moved nothing and recalls nothing: the
+  customer's next link or the farm's rerun starts it.
+- **`adopt`:** a new record marked `renamedFrom` with `refOf(old)` is
+  a rename cut short under today's order (ledger, orders, record), so
+  `adopt` marks `record`, `freeze`, `copy`, `drop-ledger` and `orders`
+  done, and `drop-record` clears the mark.
+- **What the customer sees:** today's words. `requestEmailChange`
+  reads `readJob("rename", addressHash(from))`, and a new address held
+  by such a record whose `subject.to` is that address's hash is the
+  account's own: the new link goes, where today it answers that the
+  address exists. A rename cut short is finished by the jobs within
+  15 minutes, so the answer to the link that was cut waits on choice
+  I (Open choices).
+- **Removes:** the `renamedFrom` mark and `unmark`, `resuming` in
+  `renameCustomer`, `thaw` in `mergeLedger`, the
+  `email-changed-${now.getTime()}` key, `landMoves`'s direct
+  `mergeLedger`, and, for every freeze a job made, `tellStuckMoves`
+  with its `health/credit.moving/<hash>` marks and the
+  `credit.moving_stuck` alert. test/giftcards-ledger-moves.test.mjs
+  test 21 expects a failed copy to thaw the old ledger. Its tests'
+  author changes that expectation to "resumes, frozen".
 
-1. `record`: the new customer record, the old one's with the new
-   address. A record there already equal to it is the rerun.
-2. `freeze`: the old ledger frozen toward the new address, by
-   compare-and-swap (`freeze` in lib/credit.mjs, exported).
-3. `copy`: the grants added to the new ledger, each marked
-   `mergedFrom` (`copyInto`).
-4. `drop-ledger`: the old ledger deleted, every form of its key. Not
-   guarded: this job's claim keeps a second run of the move out, and
-   the freeze keeps every other writer out.
-5. `orders`: every order re-addressed, `creditFrom` with it
-   (`readdressOrders`, each order changed once).
-6. `support`, 7. `auth`, 8. `limits`: help messages, sessions and
-   links, the email-change limit and the cart, as today.
-9. `resend`, 10. `square` (outside): the contact and the Square
-   customer. The rename finishes without either, as today: a refusal
-   or timeout from that service is the step's outcome (Steps),
-   returned in `state.missed`, logged `email.change_partial` and
-   handed back. Any other error fails the step.
-11. `notify` (outside, only when `terms.notify`): the old address
-    told, under `email-changed-<createdAt>`.
-12. `drop-record`: the old customer record deleted.
+**Phase 3's criteria.**
 
-The old record goes last so `recall` can rebuild the input at every
-step, and the jobs run can finish any rename by itself. The freeze no
-longer thaws on a failed copy: a failure resumes, it never undoes.
-`adopt` takes a new record marked `renamedFrom` with `refOf(old)` as
-the `record` step done, and `drop-record` then removes the mark.
-
-`requestEmailChange` reads `readJob("rename", addressHash(from))`. A
-new address held by such a record whose `subject.to` is the new
-address's hash is the account's own, and the link goes again.
-Following it resumes the job.
-
-Replaces the `renamedFrom` mark, `resuming` and `unmark` in
-`renameCustomer`, `thaw` in `mergeLedger`, the
-`email-changed-${now.getTime()}` key, and, for every freeze a job
-made, `tellStuckMoves` with its `health/credit.moving/<hash>` marks
-and the `credit.moving_stuck` alert. Closes the boxes on an email
-change cut short, a `renamedFrom` mark that outlives its rename, two
-reruns of one move at once, and stuck-move marks never cleared.
+1. The existing rename and email-change tests (test/rename.test.mjs,
+   test/email-change.test.mjs, the rename tests of
+   test/giftcards-ledger-extra.test.mjs and -moves.test.mjs) pass
+   with no expectation changed but test 21's thaw.
+2. Each endpoint answer of the change (`POST /api/account/email`, `POST
+   /api/auth/verify`) is today's, status and body.
+3. A customer's change moves the record, the ledger, every order and
+   its `creditFrom`, the help messages, links, limit and cart to the
+   new address, ends the old sessions, emails the old address once,
+   and ends the job `done`.
+4. A farm rename does the same and emails no one, and the jobs
+   finishing it email no one.
+5. Cut at every write and run again, by the customer's next link,
+   the farm's rerun or the jobs, a rename ends as an uncut one does:
+   one record at the new address, none at the old, every grant once,
+   every order once, at most one notice.
+6. The jobs finish a rename cut short at any write after `record`
+   within one run, with no one acting.
+7. A second rerun while the first holds the claim answers busy and
+   changes nothing.
+8. A rename and a merge of the same address, or a deletion landing
+   it, never both move it: the second is refused, or parks
+   `move-refused` once the first froze it, and the ledger ends whole
+   at one address.
+9. A freeze refused after `record` parks `move-refused` with one
+   alert carrying the guide, and the rerun with `--resume` finishes
+   once the other move is done.
+10. A failed copy leaves the old ledger frozen and the rerun copies
+    and deletes it.
+11. An empty ledger writes one `credit-moved/` mark, and a rerun
+    writes no second one.
+12. Resend or Square failing leaves the rename `done` with
+    `"not reached"` in the report, as today.
+13. A new link asked for while a rename of the account is unfinished
+    goes, and following it finishes that rename.
+14. A rename finished is answered `already` on a rerun, with nothing
+    written.
+15. A record marked `renamedFrom` is adopted: the rerun or the jobs
+    finish it, and no record keeps the mark.
+16. A freeze with no job record (`movingTo`, no `movingBy`) is still
+    told stuck once by `tellStuckMoves`, whose mark goes once the
+    ledger is no longer frozen.
+17. `landMoves` finishes a move frozen into or out of an address
+    through the move's own job.
+18. No record, log line or alert of the job holds an address.
 
 ### Merge
 
 `merge`, keyed on `addressHash(from)`, subject `{ from, into }` as
-hashes, from `customers merge --apply`, `rerun` that command. `start`
-keeps `mergeCustomer`'s checks, ends `already` when the source record
-is gone and the target holds grants marked with the source's
-`refOf`, and hands back the report. Steps: `perks`, `clear-perks`,
-`group`, `hosts`, `freeze`, `copy`, `drop-ledger`, `orders`,
-`support`, `auth`, `cart`, `resend`, `square`, `drop-record`, each
-today's code for that part, in today's order but with the source
-record last. Each is repeat-safe by the marks it has now (`mergedFrom`
-on perks and grants, `removalLogged`). A rename and a merge of one
-address cannot cross: the second meets the first's freeze and is
-refused.
+hashes, from `customers merge --apply` (runner `cli`), `rerun` that
+command, and from `landMoves` for a deletion. The dry run stays
+outside the job, as today. (2026-12-16: redrawn against
+`mergeCustomer` as it stands. This kept today's order, perks and
+groups first with the freeze after them, so a freeze refused after
+the perks had moved, and a rerun after the first write recomputed the
+group from the target and lost its `member.add` line.)
 
-The ledger and the orders move in one job. The `orders` step
-re-addresses every order the source's moved grants were spent on
-(`spentOn`), `customer.email` and `creditFrom` both, so no refund
-meets a ledger that is gone. An order the source paid while the merge
-ran is written afterward naming the source. For now its refund finds
-the ledger at the customer's current address (the owner's ruling,
-until #1060, Key orders by a customer ID, not an email address,
-replaces email keys).
+- **Terms:** none.
+- **`start`:** today's refusals and words (the same address, no
+  source record, no account to merge into, a Venmo payment under way,
+  and the freeze's checks read ahead). It ends `already` when the
+  source record is gone and the target holds grants marked with the
+  source's `refOf`. Its `out` is the plan, fixed before anything
+  moves: the perks to move, `group`, `dropped` and the groups the
+  source hosts, so a rerun never works them out again from a target
+  it has already changed. It hands back today's report.
+- **Steps:**
+  1. `freeze`: as in the rename, with `movingBy: "merge"`, first, so
+     a refused freeze leaves both accounts as they were. Refused here
+     after `start` read it clear, it parks (`move-refused`).
+  2. `perks`, 3. `clear-perks`: the plan's perks onto the target
+     marked `mergedFrom`, then off the source.
+  4. `group`: the target's group and the audit lines, each of
+     `member.remove` and `member.add` written only when that line is
+     not yet in the log.
+  5. `hosts`: each hosted group's host, then its `host.set` line, each
+     checked on its own.
+  6. `copy`, 7. `drop-ledger`: as in the rename.
+  8. `orders`: every order `ordersFor(source)` finds and every order
+     the moved grants were spent on (`spentOn`), `customer.email` and
+     `creditFrom` each moved where it names the source.
+  9. `support`, 10. `auth`, 11. `cart`, as today.
+  12. `resend`, 13. `square` (outside): any error is the step's
+      outcome, `"not reached: ..."`, as today.
+  14. `drop-record`: `deleteCustomer` at the source.
+  15. `log`: the one masked `customer.merged` line.
+- **The money step:** none.
+- **Parks:** `move-refused`, with the rename's guide and this
+  command.
+- **`recall`:** both customer records and the plan in `state`.
+- **`adopt`:** none. A merge cut short under today's code is finished
+  by the farm's rerun, which starts the job: each step finds its own
+  work done by today's marks (`mergedFrom` on perks and grants, the
+  audit lines, the host, the moved orders). Today's code may have
+  saved the target with the source's group before it was cut, so
+  `start` reads a target holding perks marked `mergedFrom` the source
+  as having taken its group from the source, and `group` writes the
+  `member.add` line today's rerun loses.
+
+The ledger and the orders move in one job, so no refund meets a
+ledger that is gone. An order the source paid while the merge ran is
+written afterward naming the source, and its refund finds the ledger
+at the customer's current address (James, 2026-12-15, until #1060,
+Key orders by a customer ID, not an email address, replaces email
+keys).
 
 That lookup is one function, `resolveLedger(stores, order)` in
-lib/credit.mjs, used by every refund and cancel:
+lib/credit.mjs, used by every refund, every cancel and every give
+back of a never-recorded order (`giveBackBalances`), in place of
+`creditFrom || customer.email`:
 
 1. `creditFrom`'s ledger, when it holds a spend line for the order
 2. else `followLedger(creditFrom, order.submittedAt)`, when that
@@ -1060,11 +1176,50 @@ lib/credit.mjs, used by every refund and cancel:
    asked of any processor
 
 Orders an earlier merge stranded are repaired by
-`bin/nff migrate stranded-credit` (lib/migrate.mjs): a dry run by
-default, and with `--apply` each order whose `creditFrom` differs from
-`resolveLedger`'s answer is amended to it, with a masked
+`bin/nff migrate stranded-credit` (lib/migrate.mjs, new): a dry run
+by default, and with `--apply` each order whose `creditFrom` differs
+from `resolveLedger`'s answer is amended to it, with a masked
 `order.readdressed` line, before and after. One write per order,
 idempotent, so it needs no job.
+
+- **Removes:** `mergeCustomer`'s body as the resume driver, the
+  recomputed `group` and `dropped`, `thaw`, and `landMoves`'s direct
+  `mergeLedger` (with the rename).
+
+**Phase 4's criteria.**
+
+1. The existing merge tests (test/merge.test.mjs,
+   test/merge-edges.test.mjs, test/merge-perk-rerun.test.mjs and the
+   merge cases of the ledger tests) pass with no expectation changed.
+2. The CLI's report, prompt and every refusal's words are today's.
+3. A merge moves perks, group, hosts, ledger, orders, help messages,
+   links and cart onto the target, deletes the source, and logs one
+   `customer.merged` line.
+4. A refused freeze changes neither account.
+5. Cut at every write and rerun, a merge ends as an uncut one does,
+   with each audit line once, `member.add` included.
+6. A merge cut short under today's code after its perks moved is
+   finished by the rerun with its `member.add` line written.
+7. Every order whose balance came from the source's ledger names the
+   target in `creditFrom` after the merge, and its refund puts the
+   balance back on the target's ledger and refunds the card part.
+8. An order paid from the source while the merge ran, naming the
+   source, is refunded from the ledger at the customer's current
+   address.
+9. An order whose `creditFrom` names a ledger an earlier merge
+   deleted is refunded through `resolveLedger`, and with no ledger
+   holding its spend the balance part is refused and no processor is
+   asked.
+10. `migrate stranded-credit` lists each stranded order on a dry run
+    and changes nothing, and with `--apply` amends each once, with
+    one masked line before and after, a second run changing nothing.
+11. A merge and a rename of one source, run at once, leave the
+    ledger whole at one address and the second refused or parked.
+12. A second rerun while the first holds the claim answers busy and
+    changes nothing.
+13. Resend or Square failing leaves the merge `done` with
+    `"not reached"`.
+14. No record, log line or alert of the job holds an address.
 
 ### Checkout
 
@@ -1362,72 +1517,174 @@ wait or an answer above.
 (runner `request`), `customers forget --apply` (`cli`) and the jobs.
 `recall` reads the address off the customer record, then off the
 closed ledger, which is the last record removed, as now. `rerun` is
-`bin/nff customers forget <email> --apply`. `parks` are `no-secret`
-and `secret-changed`, each with its own guide entry: the cause, and
-numbered steps to set the secret, or to find the card, void the old
-code and set the new one by hand. The run hands back the report (the
-cards, the amount) for the CLI and the account page.
+`bin/nff customers forget <email> --apply`. The run hands back the
+report (the cards, the amount) for the CLI and the account page.
+(2026-12-16: redrawn against `forgetCustomer` as it stands. This had
+`land` run move jobs that did not exist yet, left the customer's
+answers unsaid, and left a failure in the cards or the email holding
+the ledger closed until the jobs dropped it.)
 
-`start` refuses for an open order, a return or a Venmo payment
-(`WAIT`, today's words). With gift card money to reissue and neither
-`GIFT_CARD_CODE_SECRET` nor `MAINTENANCE_SECRET` set, it parks
-(`no-secret`): the farm is alerted, and the customer is told the farm
-will be in touch, with no "try again".
+- **Terms:** `{ by }`, `customer` from the account page and `farm`
+  from the CLI and the legacy finder. The dry run stays outside the
+  job.
+- **`start`:** today's waits, read only, with today's words (`WAIT`:
+  an open order, a return, a Venmo payment). With gift card money to
+  put on new cards and neither `GIFT_CARD_CODE_SECRET` nor
+  `MAINTENANCE_SECRET` set, it parks (`no-secret`) before anything
+  is written.
+- **Steps:**
+  1. `square-profiles` (outside): the Square customers the account's
+     orders name deleted, one already gone counting as done.
+  2. `land`: each move into or out of the address finished through
+     its own `rename` or `merge` job (phases 3 and 4), recalled from
+     the frozen ledger's `movingBy` and run with `ctx.opts`. A move
+     that is `busy` fails this step, which resumes. A freeze with no
+     `movingBy`, from before the base, lands through today's
+     `mergeLedger`.
+  3. `owed`: grants owed to the account made (`finishOwedFor`).
+  4. `close`: the ledger closed by compare-and-swap with `closing`
+     set to the record's `createdAt`, which is the tag `release`
+     reads and the time the cards' keys are made from (`keyOf`). A
+     ledger already closed under another `closing` is a close from
+     before the base: it stays closed, its own `closing` kept for the
+     keys, and `release` never reopens it.
+  5. `settle`: claims settled against it (`settleClosed`). An
+     unrecorded order's hold refuses (`order`), and `release` reopens
+     the ledger.
+  6. `seed`: the ledger's `codeSeed`, made once.
+  7. `numbers` (money): the cards' numbers held and put on the ledger
+     (`reissued`).
+  8. `cards` (money): each card made or found by its key. A card whose
+     code no longer matches its hash is left as it is and set right
+     only by `email`.
+  9. `recheck`, run only while `email` has not started: an open order,
+     return or Venmo payment found now sets `state.outcome` to `drop`,
+     logged `credit.closed_refused` with `wait`, as now.
+  10. `email` (outside): the codes, from the seed and the secret, in
+      one email (`sendBalance`). A code that no longer matches its
+      card parks the job (`secret-changed`) when the email may have
+      gone (`again`), and is set again when it cannot have. Run past
+      that park (`ctx.passed`), it sends when every code matches
+      again, and otherwise marks itself done with nothing sent, the
+      farm having sent the new codes by hand. With no cards, it sends
+      the one deletion email James's final message promises
+      (choice H, Open choices) when `terms.by` is `customer` and the run is
+      `resumed`, and nothing otherwise, as today.
+  11. `orders`, `messages`, `auth`, `passes`, `group-logs`: the scrubs
+      of `forgetCustomer`, in its order.
+  12. `card-scrub`: `scrubFor`. A card the account bought that is not
+      yet sent is made anonymous at once (`anonymous: true`, the buyer
+      gone), so its email names "an anonymous gifter" where today's
+      `forDeleted` leaves the byline empty. It keeps its message and
+      its day, and the send job clears the message when it sends
+      (phase 2). A card sent to the address is scrubbed now.
+  13. `resend` (outside), `drop-record`, `closed-mark`, `drop-ledger`.
 
-1. `square-profiles` (outside): the Square customers the account's
-   orders name deleted, one already gone counting as done.
-2. `land`: each move into or out of the address finished through its
-   own `rename` or `merge` job, recalled from the frozen ledger and
-   run with `ctx.opts`, so it keeps the deletion's runner and clocks.
-   A move that is `busy` fails this step, which resumes.
-3. `owed`: grants owed to the account made (`finishOwedFor`).
-4. `close`: the ledger closed by compare-and-swap, its `closing` mark
-   tagged with the record's `createdAt`, so `release` reopens only a
-   close this record made. A close made before the base carries no
-   `createdAt` tag, so the phase that moves deletion onto the base
-   says how those older holds are given back: a deletion taking on a
-   closed ledger leaves it closed (staging only, since production has
-   none).
-5. `settle`: claims settled against it (`settleClosed`). An
-   unrecorded order's hold refuses (`order`), and `release` reopens
-   the ledger.
-6. `seed`: the ledger's `codeSeed`, made once.
-7. `numbers` (money): the cards' numbers held and put on the ledger
-   (`reissued`).
-8. `cards` (money): each card made or found by its key.
-9. `recheck`, run only while `email` has not started: an open order,
-   return or Venmo payment found now sets `state.outcome` to `drop`.
-   The drop's reason is logged `credit.closed_refused` with `wait`, as
-   now. A branch, not a refusal, since money has moved.
-10. `email` (outside): the codes, from the seed and the secret, in
-    one email (`sendBalance`). A code that no longer matches its card
-    parks the job (`secret-changed`) when the email may have gone
-    (`again`), and is set again when it cannot have.
-11. `orders`, `messages`, `auth`, `passes`, `group-logs`: the scrubs
-    of `forgetCustomer`, in its order.
-12. `card-scrub`: cards naming the address, with the buyer on pending
-    cards made `anonymous` at once and the message kept until the
-    card goes (`scrubFor`).
-13. `resend` (outside), `drop-record`, `closed-mark`, `drop-ledger`.
-
-With `outcome` `drop`, steps 11 to 13 give way to `kept-email`
-(outside, `sendKept`) and `reopen` (`dropClosing`). The steps are a
-function of `state`, so the branch is part of the record.
+  With `outcome` `drop`, steps 11 to 13 give way to `kept-email`
+  (outside, `sendKept`) and `reopen` (`dropClosing`). The steps are a
+  function of `state`, so the branch is part of the record.
+- **The money steps:** `numbers` and `cards`. A record past them is
+  never abandoned (property 29) and never given back by `release`.
+- **`release`:** on a `Refuse` or `End` before `numbers`, the ledger
+  reopened when its `closing` is this record's `createdAt`.
+- **Parks,** each with its own guide entry that says what happened,
+  why, and the numbered steps to fix it:
+  - `no-secret`: "Neither GIFT_CARD_CODE_SECRET nor MAINTENANCE_SECRET
+    is set, so the site cannot make the new gift cards this deletion
+    needs. 1. Set GIFT_CARD_CODE_SECRET as docs/secrets.md says. 2.
+    Run `bin/nff customers forget <email> --apply --resume`."
+  - `secret-changed`: "The code secret changed after this deletion
+    may have emailed its codes, so the site will not replace them. If
+    it changed by mistake: 1. Set it back. 2. Run `bin/nff jobs
+    resume deletion <key>`, and the email goes again with the same
+    codes. If not: 1. Find each card with `bin/nff giftcards list`.
+    2. Void its old code (`giftcards void`). 3. Send it a new one
+    (`giftcards resend`). 4. Run `bin/nff jobs resume deletion
+    <key>`, which finishes the deletion without another email." The
+    build checks each command against `bin/nff` as it stands, as the
+    send job's guide does.
+- **What the customer sees** (James, 2026-12-15):
+  - a wait: today's 409 and words
+  - done: today's 200
+  - a deletion the job holds unfinished, by a park or a failure,
+    where today's words were "try again in a few minutes" for Square
+    and the gift cards: 409 with the final message, exactly as
+    written and never edited: "There was a problem deleting your
+    account. The NFF team has been notified, and your request will be
+    handled as soon as possible. You'll receive one final email from
+    us confirming that your account has been deleted. If you have
+    questions in the meantime, get in touch." The jobs then finish
+    it, or the farm hears from its park.
+  - a second request while the job runs, or while it is parked: 409,
+    "Your account is already being deleted."
+- **`adopt`:** a closed ledger with no deletion record (Records
+  already written).
+- **Removes:** `forgetCustomer`'s early returns and its ordering as
+  the resume driver, `finishDeletions`, `finishOne`, `REFUSALS`, the
+  entry of `dropDeletion` (its body becomes the drop steps),
+  `reopenLedger` in `closed`, `GIFT_CARD_DOWN` and `SQUARE_DOWN`'s
+  "try again", and `reissueCode`'s silent swap of a mismatched code in
+  `cardsFor`. docs/secrets.md drops "Nothing else reads it", which the
+  send job made stale.
 
 One email goes in every ordering because the customer's retry and the
 jobs share one key: whichever claims first finishes or drops the
-deletion, and the other steps back. The secret cases follow from
-`again`: a code that may have been emailed is never replaced.
+deletion, and the other steps back.
 
-Replaces `forgetCustomer`'s early returns and its ordering as the
-resume driver, `finishDeletions`, `finishOne`, `REFUSALS`, the entry
-of `dropDeletion` (its body becomes the drop steps), the reopen in
-`closed`, and `reissueCode`'s silent swap of a mismatched code in
-`cardsFor`. Closes the boxes on the code secret changed between a
-stopped deletion and its retry, a deletion with no code secret, one
-email when the jobs drop a deletion as the customer asks again, and,
-with the send job, pending cards when their buyer deletes the
-account.
+**Phase 6's criteria.**
+
+1. The existing deletion tests (test/forget.test.mjs, the deletion
+   tests of test/giftcards-cards.test.mjs and -extra.test.mjs) pass,
+   with the answers for a Square or gift card failure changed to the
+   final message by their tests' author.
+2. Each wait answers 409 with today's words and writes nothing.
+3. A deletion with no gift card money deletes every record naming
+   the address and answers 200.
+4. A deletion with gift card money sends one email with each code,
+   the codes working, and the ledger, record and marks gone.
+5. With neither secret set, a deletion that must make cards parks
+   `no-secret` with nothing written, raises one alert with the guide,
+   and answers with the final message, with no "try again".
+6. Square unreachable at `square-profiles` answers with the final
+   message, and the jobs finish the deletion once Square answers.
+7. A deletion cut at every write and run again, by the customer, the
+   farm or the jobs, ends as an uncut one does: one email, the same
+   codes, every record gone.
+8. A second request while the job runs or is parked answers 409, "Your
+   account is already being deleted.", and changes nothing.
+9. The jobs dropping a deletion while the customer asks again send
+   one email, the deletion's or the kept account's, never both, in
+   every ordering.
+10. A code secret changed after `email` may have gone parks
+    `secret-changed` with one alert carrying the guide, the emailed
+    code left working, and no second email.
+11. A `secret-changed` park passed with the secret set back sends the
+    same codes once more, and passed after the farm sent new codes
+    finishes the deletion with no email.
+12. A code secret changed before `email` started sets the codes from
+    the new secret, and the one email carries those.
+12. A refusal after `close` and before `numbers` (an unrecorded
+    order's hold) reopens the ledger this record closed and leaves
+    the account as it was.
+13. A ledger closed before the base is never reopened by `release`,
+    and its cards keep the keys its own `closing` made.
+14. A deletion past `cards` and a day old is not abandoned: it parks
+    `refused-late` and the farm is told once.
+15. An open order found by `recheck` takes the drop branch: one kept
+    email, the ledger reopened, the cards left working.
+16. A card the account bought, not yet sent, has no buyer at once,
+    goes on its day from "an anonymous gifter", and keeps its message
+    until the send job sends it, then has none.
+17. A card sent to the address is scrubbed by the deletion.
+18. A move frozen into or out of the address is landed through its
+    own job before the close.
+19. A closed ledger with no deletion record is adopted and finished by
+    the jobs, `email` treated as started when any of its cards exists.
+20. No record, log line or alert of the job holds an address or a
+    code.
+21. A customer's deletion with no gift card money, finished by a run
+    after the first, sends one deletion email, and one finished by
+    the first run or by the farm sends none.
 
 ### A card's send, its count and its hold
 
@@ -1597,76 +1854,172 @@ closes nothing new and is the last phase.
 ### Refunds
 
 `refund`, keyed on the order id, subject `{ order }`, so one refund of
-an order runs at a time. Every refund path but the webhook reaches it
-through `refundOrder`: the farm's refund and cancel, the customer's
-cancel (lib/account.mjs), a lowered order (lib/edit.mjs, with the
-edit's key), the jobs' hold expiry (lib/jobs.mjs), and an order after
-a missed delivery, whose kept fee `refundOrder` leaves out. Its
-`terms` are the request's own: `cents` (null for all that is left),
-`edit` (a lowered order's edit key, else null), `reason` and
-`source`, written when the record is made. A reason that fails
-`recordSafe` is refused before any write, and the CLI asks for one
-without an address or a code. `recall` is the order id with those
-terms, so the jobs run finishes a refund cut short, even before its
-plan was saved, for the amount and under the edit key it was asked
-for, never for all that is left. `rerun` is
+an order runs at a time. Every refund path but the webhooks reaches
+it through `refundOrder`: the farm's refund and cancel, the
+customer's cancel (lib/account.mjs), a lowered order (lib/edit.mjs,
+with the edit's key), the jobs' hold expiry after a missed delivery
+(lib/jobs.mjs), and lib/e2e.mjs. `rerun` is
 `bin/nff orders refund <id>`. The run hands back the order as saved.
+(2026-12-16: redrawn against `refundOrder` as it stands. This had
+`applyRefundEvent` read `refunding/<id>`, which only `closeRefunded`
+reads, left out PayPal's refund webhook and the cancel that follows a
+cancel's refund, and keyed every refund by its `createdAt` where three
+paths key by fixed names today.)
 
-`start` makes today's checks (an order refunded in full refuses, as
-now) and the plan from the terms, saved in `state`: the key base
-(`refund-<id>-<createdAt>`, or the edit's key) and one item per
-payment it refunds, newest first, each with `i`, `via`, `take` and
-its key `<base>-<i>`.
+- **Terms:** the request's own, written when the record is made:
+  `cents` (null for all that is left), `base` (the key base:
+  `refund-cancel-<id>` for the customer's cancel, `refund-hold-<id>`
+  for a hold's, `edit-<k>` for a lowered order, as today, and
+  otherwise `refund-<id>-<createdAt>` in place of today's per-run
+  `stamp`), `edit`, `reason`, `source` and `cancel` (true from
+  `cancelOrder`). A reason that fails `recordSafe` is refused before
+  any write, and the CLI asks for one without an address or a code.
+- **`matches`:** the same `base` and edit, and no amount or the
+  record's own `cents`, carry on the record: the retry finishes that
+  refund under its keys, with `resumed` set. Any other is a new refund
+  while one is unfinished (James, 2026-12-15): `refused`, reason
+  `other`, nothing written, and the caller raises an error that says
+  a refund of the order is unfinished and nothing changed. The farm
+  handles that one by hand until per-item refunds ship.
+- **`start`:** today's checks and words (an order refunded in full,
+  the kept delivery fee, `refundFits`), then the plan in `state`: one
+  item per payment it refunds, newest first, each with `i`, `via`,
+  `take` and its key `<base>-<i>`. Before planning, each line on the
+  ledger with a `refundId` no refund entry carries (a balance put back
+  and never recorded) becomes a record-only item under that key.
+- **Steps:**
+  1. `void-cards`: the unused gift cards a refund of all that is left
+     voids first (`cardsKept`), as today, each found voided on a
+     repeat.
+  2. For each item, `return-<i>` (money): back where it came from,
+     re-reading the order first and taking at most what its payment
+     still holds, so a dashboard refund made meanwhile is never
+     returned twice. Store credit and gift card money go to
+     `resolveLedger`'s ledger by `restoreCredit` with `refundId` the
+     item's key (a repeat finds its lines), Square and PayPal by
+     today's idempotency keys from the item's key, a hand payment by
+     nothing.
+  3. Then `record-<i>`: `recordRefund` stores the item's key on the
+     entry and treats an entry with that key as the same refund, as
+     it does a processor's refund id now.
+  4. `close`: `closeRefunded`, as today.
+  5. `cancel`, only with `terms.cancel`: `cancelOrder`'s work after
+     its refund (the status, the stock, the email). The email's
+     amount is every item this record returned, so a cancel finished
+     after a partial failure states the whole refund. A cancel the
+     customer asked for and already told (`cancelRequested`) sends no
+     second email, as today.
+- **The money steps:** each `return-<i>`.
+- **Parks:**
+  - `processor-refused` (any runner, the item in `detail`): "Square or
+    PayPal refused to refund part of this order (a closed card, a
+    refund window passed). The parts already returned stay recorded.
+    1. Return the rest by hand, then `bin/nff jobs drop refund
+    <id>`. 2. Or, once the processor takes it, run `bin/nff orders
+    refund <id> --resume`." It parks rather than ends because the
+    plan comes from the request's amount, and a retry after an end
+    would plan afresh under new keys.
+  - `tries`, the base's, for a store or processor that keeps failing.
+- **`recall`:** the order id with the record's terms, so the jobs run
+  finishes a refund cut short, even before its plan was saved, for the
+  amount and under the base it was asked for, never for all that is
+  left.
+- **`adopt`:** none. `refunding/<id>` is ignored and swept (Records
+  already written), and a refund cut short under today's code is
+  finished by its record-only items.
+- **What a person sees:** the CLI's lines and every email are
+  today's, but for the cancel email's amount above. A refund failing
+  inside a customer's cancel keeps today's answer and its "credit
+  later" email. The farm's `farmRefundNeeded` notice goes only when
+  the refund is refused (another unfinished, or `processor-refused`),
+  since a job kept for the jobs finishes itself and the farm hears
+  only when it cannot (James, 2026-12-15).
+- **The guide:** `refund.unrecorded` says, for every kind of money,
+  that nothing more goes back, that the jobs record it within 15
+  minutes, and that `bin/nff orders refund <id>` run again finishes
+  the same refund and returns nothing twice. Its webhook line goes,
+  since none comes for store credit, gift card money or a hand
+  payment.
+- **Removes:** `refunding/<id>`, `REFUNDING_MS`, `refunding()`,
+  `refundMarked` with its marker and `finally`, and the per-run
+  `stamp`. `closeRefunded` asks `readJob("refund", id)` for a live
+  claim where it reads the marker now.
 
-`matches` says how a new refund meets an unfinished one, by its
-terms: an input with no amount, or the record's own `cents`, and the
-same edit key, is true, and the run finishes the request under its
-keys with `resumed` set, which the CLI reports as the earlier refund
-finished. Any other amount or edit key is false: `refused`, reason
-`other`, nothing written, and the CLI says a refund of the record's
-amount is unfinished and that `bin/nff orders refund <id>` with no
-amount finishes it.
+The webhooks stay off the base. Square's `refund.*` (`applyRefundEvent`)
+and PayPal's `PAYMENT.CAPTURE.REFUNDED` record a refund made in the
+dashboard, Square or PayPal deliver again on a failure, and the entry
+is deduplicated by `squareRefundId` or `paypalRefundId`. That
+redelivery is their resume, and it covers the card or Venmo part of
+each mix.
 
-For each item, two steps:
+**What 5.2 adds** (docs/gift-cards.md, step 5). Gift card money paid
+as an "other gift card" payment in Square:
 
-1. `return-<i>` (money): back where it came from. Store credit and
-   gift card money go to `resolveLedger`'s ledger by `restoreCredit`
-   with `refundId` the item's key (a repeat finds its lines), Square
-   and PayPal by their idempotency keys, a hand payment by nothing.
-2. `record-<i>`: the refund recorded. `recordRefund` stores the item's
-   `key` on the entry and treats an entry with the same key as the
-   same refund, as it does a processor's refund id now.
+- the plan's order becomes store credit, then gift card money, then
+  card or Venmo
+- a gift card item's `return-<i>` puts the money back on the ledger,
+  and a following `square-<i>` (outside) makes Square's refund of the
+  gift card payment, under `<base>-<i>-square`, so a failed Square
+  copy is retried without the money going back twice
+- the webhooks learn the gift card payment (5.2's criteria 5, 6 and
+  12 to 14)
 
-A failed `record-<i>` still raises `refund.unrecorded`, and the job
-resumes. The guide's text changes for every kind of money: nothing
-more goes back, the jobs record it within 15 minutes, and
-`bin/nff orders refund <id>` run again finishes the same refund and
-returns nothing twice. A processor that refuses (a closed card) parks
-the job on every runner (`processor-refused`, the item in `detail`),
-with its own guide entry: return the rest by hand, then
-`jobs drop`, or once the processor takes it, the rerun with
-`--resume`. The CLI prints the park at once, and the items already
-returned stay recorded. It parks rather than ends because the plan
-comes from the request's amount: a retry after an end would make a
-fresh plan under new keys and pay again.
+Phase 7 leaves the seam: items carry `via`, the steps are a function
+of the plan, and `return-<i>` already reads what each payment still
+holds.
 
-`closeRefunded` and `applyRefundEvent` ask `readJob("refund", id)`
-for a live claim where they read the `refunding/<id>` marker now.
+**Phase 7's criteria.** The mixes are card, Venmo, store credit, gift
+card money, each pair, and all four. The paths are the farm's refund,
+the farm's cancel, the customer's cancel, a lowered order, a hold's
+cancel after a missed delivery, and a webhook noting a refund made
+elsewhere.
 
-The webhook path fits badly and stays off the base. Square drives it:
-a refund made in the dashboard arrives as `refund.*`, `recordRefund`
-throwing makes the function fail, Square delivers again, and the
-entry is deduplicated by `squareRefundId`. That redelivery is its
-resume. A webhook carries only Square's side (a card, or a Venmo
-payment's Square copy), so in each payment mix its retry covers the
-card part.
-
-Replaces `refunding/<id>`, `REFUNDING_MS`, `refunding()`, the
-`marker` and its `finally`, and the per-run `stamp` in keys. Closes
-the boxes on a refund retried after `refund.unrecorded`, every refund
-path with every payment mix, the guide's text, an order whose
-`creditFrom` ledger is gone (with the merge), and an order paid while
-its customer's email change lands.
+1. The existing refund tests (test/admin.test.mjs,
+   test/refund-close-races.test.mjs, test/order-writes.test.mjs,
+   test/payments.test.mjs, test/credit-refund-id.test.mjs and the
+   refund tests named in Testing) pass with no expectation changed
+   but the cancel email's amount after a partial failure.
+2. For each path and each mix, one test: a refund whose record write
+   fails raises `refund.unrecorded`, and the retry, the jobs or the
+   caller's, records it, returns nothing twice and asks no processor
+   twice. The webhook's tests cover the mixes with a card or a Venmo
+   payment, by redelivery.
+3. The CLI's lines for a refund and a cancel are today's.
+4. A refund cut at every write and run again ends as an uncut one
+   does: each payment returned once, each entry once.
+5. A refund of $5, and a lowered order's refund, cut before the plan
+   was saved, are finished by the jobs for $5 and under the edit's
+   key, and the caller's retry is answered as finished.
+6. A new refund asked for while one is unfinished raises an error,
+   changes nothing, and the farm gets `farmRefundNeeded` when a
+   customer's cancel asked it.
+7. Finishing the same refund (the same base, no amount) is allowed
+   and returns nothing twice.
+8. A processor's refusal parks `processor-refused` with one alert
+   carrying the guide, the parts already returned recorded, and the
+   rerun with `--resume` returns only what is left.
+9. A dashboard refund recorded by the webhook while the site's refund
+   is unfinished is never returned again by the site.
+10. A cancel whose refund failed partway, finished later, sends one
+    email naming the whole refund, and none when the customer was
+    already told.
+11. A customer's cancel whose refund fails answers as today and sends
+    today's "credit later" email, and the jobs finish the refund and
+    the cancel with no further email.
+12. A hold's cancel retried by the next jobs run finishes the same
+    refund under `refund-hold-<id>`.
+13. A balance put back and never recorded is recorded once by the
+    next refund of the order, and not returned again.
+14. The kept delivery fee is never refunded, and an order with only
+    the fee left refuses with today's words.
+15. `refund.unrecorded`'s guide names no webhook for store credit,
+    gift card money or a hand payment.
+16. `closeRefunded` leaves an order open while its refund job holds a
+    live claim.
+17. A refund past a `return-<i>` and a day old is not abandoned: it
+    parks `refused-late` and the farm is told once.
+18. No record, log line or alert of the job holds an address or a
+    code, and a reason holding one is refused before any write.
 
 ## Records already written
 
@@ -1688,26 +2041,46 @@ one release later (Open choices):
   `placing/` copy, so it is recorded only by the page's retry under
   the same keys, as now. `sweepAttempts` stays for the leftovers.
   (2026-12-15: this said `adopt` deleted the old record itself.)
-- **A balance hold with no `createdAt` tag:** levelled and tagged by
-  the next checkout record's `ready`, or given back by
-  `sweepStrandedCredit` a day on, as now.
-- **A frozen ledger with no job record** (`movingTo`, `movingSince`):
-  the farm's rerun of `customers rename` or `merge` starts the job,
-  and `freeze` finds the ledger frozen toward the same address and
-  goes on. `tellStuckMoves` stays for these alone, and deletes its
-  `health/credit.moving/<hash>` mark once the ledger is no longer
-  frozen.
-- **`renamedFrom` on a customer record:** `rename`'s `adopt`.
+- **A balance hold with no `createdAt` tag:** never given back by a
+  job's `release`, which takes only holds tagged with its own
+  record's `createdAt`. Checkout's `holder` gives one on another
+  account's ledger back by order id, the next checkout record's
+  `ready` levels and tags one on this account's, and
+  `sweepStrandedCredit` gives back any left a day on, as now. A
+  deletion's `settle` meets one as an unrecorded order's hold and
+  refuses (`order`), which reopens the ledger the deletion closed and
+  leaves the hold for those three. (2026-12-16: the deletion's part
+  was only in the Changes log.)
+- **A frozen ledger with no job record** (`movingTo`, `movingSince`,
+  no `movingBy`): the farm's rerun of `customers rename` or `merge`
+  starts the job, and `freeze` finds the ledger frozen toward the
+  same address and goes on. A deletion's `land` moves it through
+  today's `mergeLedger`. `tellStuckMoves` stays for these alone, and
+  deletes its `health/credit.moving/<hash>` mark once the ledger is
+  no longer frozen.
+- **`renamedFrom` on a customer record:** `rename`'s `adopt`, which
+  marks `record`, `freeze`, `copy`, `drop-ledger` and `orders` done,
+  since today's code wrote the record after the ledger and orders
+  moved.
+- **A merge cut short** (perks marked `mergedFrom`, the source record
+  still there): no reader. The farm's rerun starts the job, each step
+  finds its work by today's marks, and `group` writes the
+  `member.add` line today's rerun loses.
 - **A closed ledger with no deletion record** (`closing`, `codeSeed`,
   `reissued`): the deletion's legacy finder in `runJobs` runs the job
-  for each one over `CLOSED_MS` old, with the address off the ledger.
-  `adopt` returns no steps done and `email` started when any of its
-  cards exists, since that email may have gone. Every step finds its
-  work done by its own check, and a changed secret parks the job.
+  for each one over `CLOSED_MS` old, with the address off the ledger,
+  in place of `finishDeletions`. `adopt` returns no steps done and
+  `email` started when any of its cards exists, since that email may
+  have gone. Every step finds its work done by its own check, and a
+  changed secret parks the job. Its `closing` is not the record's
+  `createdAt`, so `close` keeps it and `release` never reopens it
+  (2026-12-16: this left the tag unsaid).
 - **`credit-closed/` and `credit-moved/` marks:** unchanged, dropped
   by `dropClosedMarks`.
 - **`refunding/<id>`:** ignored, and deleted by the jobs once older
-  than `REFUNDING_MS`.
+  than `REFUNDING_MS`. A refund it marked and cut short has no job
+  record: the webhooks record its card and Venmo parts, as today, and
+  the row below its balance part.
 - **A balance put back and never recorded** (lines on the ledger with
   a `refundId` no refund entry carries): the refund's `start` adds a
   record-only item for each, with that `refundId` as its key, before
@@ -1856,13 +2229,13 @@ what it should, that `recall` and `adopt` rebuild what they should,
 and that each step repeated after a cut converges, through
 `everyCut`, so a job's test is its setup and its `check`. That leaves:
 
-- **rename and merge:** the end state at both addresses after every
-  cut, and the re-ask of an email change.
+- **rename:** its 18 criteria (Email change and the farm's rename).
+- **merge:** its 14 criteria (Merge).
 - **checkout:** its 36 criteria (Checkout). (2026-12-15: this said
   the holder saved before the spend, and another account's hold given
   back, which criteria 12 and 13 now hold.)
-- **deletion:** one email and the same codes after every cut, the
-  drop branch, and both secret cases.
+- **deletion:** its 21 criteria (Account deletion and its gift
+  cards).
 - **giftcard-send:** for each `via`, after every cut: one email, the
   same code under the same key, one count, the scrub, the open mark
   and the order's close. A sixth card to one inbox takes the hold
@@ -1870,13 +2243,11 @@ and that each step repeated after a cut converges, through
   counts nothing. The legacy mid-send card parks `maybe-sent`, and a
   passed park sends one new code.
 - **giftcard-issue:** one card per sale after every cut.
-- **refund:** each path with each payment mix, cut at `record-<i>`
-  and retried, recorded once and returned once, a second amount
-  refused, a retry after a processor's refusal returning nothing
-  twice, and a refund of part, and an edit's, cut before its plan was
-  saved and finished by the jobs for that part under that key.
-- **rename:** a farm rename cut before its first save and finished by
-  the jobs emails no one.
+- **refund:** its 18 criteria (Refunds), criterion 2 one test per
+  path and payment mix.
+
+(2026-12-16: these four lines named a few cases each, and the
+criteria in each section now hold them.)
 
 The 23 criteria tests staged in `lanes/ledger-followups` for #1044,
 by phase. Files: refunds (R), moves (M), attempts (A), deletion (D),
@@ -1907,21 +2278,24 @@ the implementer.
   stays. M4 is reworded: a rename cut at any write leaves no mark and
   no record once run again, the re-signup refusal kept. M5 is
   replaced by the claim: the second rerun steps back and changes
-  nothing, and every grant ends at the new address once.
+  nothing, and every grant ends at the new address once. Test 21 of
+  test/giftcards-ledger-moves.test.mjs expects a failed copy to thaw,
+  and its author changes it to "stays frozen and resumes".
 - **Phase 4, merge:** R2 is replaced (the orders move with the ledger,
-  strays repaired), and R7 stays (`resolveLedger`).
+  strays repaired), and R7 stays (`resolveLedger`). The merge
+  criteria 7 to 10 hold R2's replacement.
 - **Phase 5, checkout:** A8 stays, and A10 through the legacy
   `attempt/` reader. A9 is reworded (`state.holder` is
   `addressHash(PAT)`), and A11 reworded to name no kind of balance.
 - **Phase 6, deletion:** D14 to D18, D20 and D21a stay. D21b is
-  checked: a missing secret now parks the job.
-- **Phase 7, refund:** R1 widens to one test per refund path and
-  payment mix, a second amount refused, and a retry after a
-  processor's refusal partway returning nothing twice. A new test
-  joins them: a refund of $5, and a lowered order's refund, cut
-  before the plan was saved, are finished by the jobs run for $5 and
-  under the edit's key, and the caller's retry is not refused. R12
-  stays.
+  checked: a missing secret now parks the job and answers with the
+  final message. The tests in test/forget.test.mjs that expect "try
+  again" for Square or the gift cards go to their author, who changes
+  them to the final message.
+- **Phase 7, refund:** R1 widens into criterion 2, one test per path
+  and payment mix, and criteria 5 to 8 hold the rest it named. R12
+  stays. A test expecting a cancel's email to name only the part
+  refunded before a failure goes to its author, for criterion 10.
 - **Any phase:** 13, 22 and 23 (the fake, no expiry, the ledger) stay,
   off the base.
 
@@ -1940,9 +2314,14 @@ hand-rolled code it replaces, so no job runs two mechanisms.
    before the answer and the send after it. A fault there delays an
    answer or an email and moves no money, which still leaves it the
    least at stake. Rename, next, moves ledgers.
-3. **rename,** with the email change's re-ask and its `adopt`.
+3. **rename,** with the email change's re-ask, its `adopt`, the step
+   pieces of lib/credit.mjs (`freeze`, `copyInto`, the swap) exported
+   for the job, `movingBy` on the freeze, and `landMoves` running the
+   move's job. It removes `thaw`, the `renamedFrom` mark and
+   `tellStuckMoves` for job freezes.
 4. **merge,** with `resolveLedger` and `migrate stranded-credit`.
-   Refunds and deletions both build on it.
+   Refunds and deletions both build on it. It removes
+   `mergeCustomer`'s order as the resume driver.
 5. **checkout,** with its steps, `recall`, `adopt`, `placing/<key>`
    and today's wait around `runJob`, and with `rescueCheckout` on the
    job. Independent of 3 and 4, so it may land beside them. It leaves
@@ -1951,10 +2330,13 @@ hand-rolled code it replaces, so no job runs two mechanisms.
    name checkout as that form. (2026-12-15: this said checkout was
    built on `saveJob` and `endJob`.)
 6. **deletion,** which runs move jobs in `land` and so comes after
-   3 and 4.
+   3 and 4. It removes `finishDeletions` and the "try again" answers.
 7. **refund,** the riskiest money path, last: it returns money on
    every path, has the most combinations to test, and uses
-   `resolveLedger`. By then the base has run four jobs on staging.
+   `resolveLedger`. By then the base has run four jobs on staging. It
+   removes `refunding/<id>` and the per-run stamp, and leaves the
+   seam for gift cards step 5.2 (Refunds). (2026-12-16: items 3, 4, 6
+   and 7 named no removals.)
 8. **giftcard-issue,** optional for this release.
 
 ## Jobs outside this release
@@ -2038,26 +2420,39 @@ health counters.
 
 ## Open choices
 
+Answered by James on 2026-12-15, in the body of #1044 (Resumable jobs
+follow-ups). (2026-12-16: A, B and C were asked here, and D was the
+coordinator's.)
+
+- **A. Work cut short finishes itself:** yes. The farm hears only when
+  it cannot finish, and no customer is told a new story about a retry.
+- **B. The customer's lines for a deletion:** his final message for a
+  deletion the site holds unfinished, exactly as written, and "Your
+  account is already being deleted." for a second request.
+- **C. A new refund while one is unfinished:** an error, nothing
+  happens, and the farm handles it by hand until per-item refunds
+  ship.
+- **D. Checkout steps back at once:** overtaken by phase 5, which
+  keeps today's wait.
+
 For the owner:
 
-- **A. Work cut short finishes itself.** An email change, rename,
-  merge, deletion or refund cut short is finished by the site within
-  15 minutes, and the farm hears only when it cannot finish. (a) Yes,
-  (b) no, it waits for the farm. Recommended: (a).
-- **B. Two customer lines, drafts.** For a deletion the farm must
-  finish (no code secret): "We couldn't delete your account just now.
-  The farm has been told and will be in touch." For a second click
-  while a deletion runs: "Your account is already being deleted."
-  Approve: yes or no.
-- **C. A second refund while the first is unfinished.** Refused,
-  naming the command that finishes the first: the build proceeds on
-  this, and the owner's answer is still to come. Confirm: yes or no.
+- **H. The deletion email his final message promises.** A deletion
+  with no gift card money sends no email today. When one cut short is
+  finished later, the job sends: subject "Your North Foster Farm
+  account was deleted", body "We deleted your account, as you asked.
+  If you have questions, get in touch." (a) Approve this wording, (b)
+  give other wording. Recommended: (a).
+- **I. An email change cut short after the new address is reserved.**
+  The jobs finish it within 15 minutes, but today's answer, "We
+  couldn't change your email address. Continue using your current
+  email address...", would tell the customer the opposite. (a) Answer
+  as changed once the new record is written, (b) keep today's words.
+  Recommended: (a), since every later step resumes and the account
+  page shows the new address.
 
 For the coordinator:
 
-- **D. Checkout steps back at once.** A busy claim answers 503 at once
-  and the page retries, rather than the request polling within its
-  budget. Recommended: yes.
 - **E. The card sale this release.** Phase 8 closes nothing new.
   (a) Build it now, (b) list it for later. Recommended: (b) if the
   release is waiting, else (a).
