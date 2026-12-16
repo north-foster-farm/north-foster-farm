@@ -24,7 +24,7 @@ import { test } from "node:test";
 
 import { mergeCustomer } from "../netlify/functions/lib/admin.mjs";
 import {
-  creditKey, getLedger, mergeLedger,
+  creditKey, getLedger,
 } from "../netlify/functions/lib/credit.mjs";
 import { forgetCustomer } from "../netlify/functions/lib/forget.mjs";
 import { runJob } from "../netlify/functions/lib/job-base.mjs";
@@ -40,6 +40,7 @@ import {
 } from "./job-rename-kit.mjs";
 import { cutAt, stepsDone, takenOverAt } from "./job-steps.mjs";
 import { gate } from "./job-toy.mjs";
+import { landedMove } from "./ledger-move.mjs";
 
 const NONE = { credit: 0, giftCard: 0 };
 
@@ -358,7 +359,9 @@ test("8. A rename and a merge of the same address, or a deletion landing " +
         }),
     };
 
-    await settle(mergeLedger(racing, OLD, OTHER, { now: NOW }));
+    await settle(mergeCustomer(racing, OLD, OTHER, {
+      apply: true, env: ENV, now: NOW,
+    }));
     assert.ok(renamed, "the rename ran once the merge froze the ledger");
     assert.ok(renamed.error
       || recordOf(w.stores)?.parked?.reason === "move-refused",
@@ -439,7 +442,7 @@ test("9. A freeze refused after `record` parks `move-refused` with one " +
   }
 
   // The other move finished, then the farm's rerun.
-  await mergeLedger(w.stores, OLD, OTHER, { now: later(HOUR) });
+  await landedMove(w.stores, OLD, OTHER, { now: later(HOUR) });
 
   const { error } = await asFarm(w, {
     resume: true, mail: w.box.mail, when: later(HOUR + MINUTE),

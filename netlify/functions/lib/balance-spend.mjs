@@ -7,11 +7,12 @@
 // The order record names the ledger it spends as `creditFrom`, the
 // signed-in account's address, never the email typed on the form.
 
+import { liveAt } from "./address-key.mjs";
 import { movingInto } from "./closed-address.mjs";
 import { alert } from "./health.mjs";
 import {
   CREDIT, GIFT_CARD, LedgerMoving, balanceOf, getLedger, heldBy,
-  restoreCredit, spendCredit, taggedAs,
+  resolveLedger, restoreCredit, spendCredit, taggedAs,
 } from "./credit.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
@@ -185,8 +186,11 @@ export const releaseHolds = (stores, email, { id, now }) =>
 const giveBackOne = async (stores, order, { id, kind, amount, now }) => {
   try {
     // A deletion waits for this give-back, so it may meet the ledger
-    // closed (lib/giftcard-reissue.mjs).
-    const { restored } = await restoreCredit(stores, order.creditFrom, {
+    // closed (lib/giftcard-reissue.mjs). The ledger is the one that
+    // holds the spend (resolveLedger), wherever a move has taken it.
+    const ledger = await resolveLedger(stores, { ...order, id })
+      || order.creditFrom;
+    const { restored } = await restoreCredit(stores, ledger, {
       orderId: id, amount, now, kind, closing: true,
     });
 
@@ -216,7 +220,7 @@ export const giveBackBalances = async (stores, order, { id, now }) => {
 // A hold under another tag, or none, is another record's or the
 // sweep's (sweepStrandedCredit). -> how much went back.
 export const giveBackTagged = async (stores, hash, { id, tag, now }) => {
-  const ledger = hash ? await stores.customers.get(`credit/${hash}`) : null;
+  const ledger = hash ? await liveAt(stores.customers, `credit/${hash}`) : null;
 
   if (!ledger || !Array.isArray(ledger.entries) || await getOrder(stores, id)) {
     return 0;

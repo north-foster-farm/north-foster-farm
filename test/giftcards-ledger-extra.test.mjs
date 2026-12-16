@@ -203,7 +203,8 @@ const crashOnce = (stores, method, key) => {
   let crashed = false;
 
   store[method] = async (at, ...rest) => {
-    if (!crashed && at === key) {
+    if (!crashed && at === key
+      && (method !== "swap" || rest[0]?.tombstone === true)) {
       crashed = true;
       throw new Error("store down");
     }
@@ -284,7 +285,7 @@ describe("a move cut short", () => {
 
       await saveCustomer(stores, { email: PAT, name: "Pat" });
       await seed(stores);
-      crashOnce(stores, "delete", credit.creditKey(PAT));
+      crashOnce(stores, "swap", credit.creditKey(PAT));
 
       await assert.rejects(rename(stores), /store down/);
       await frozenAt(stores);
@@ -333,8 +334,9 @@ describe("a move cut short", () => {
           amount: 1_000, card: "GC-8T3V-6H1P", now: NOW,
         }),
         void: () => credit.voidCredit(stores, PAT, { now: NOW }),
-        elsewhere: () => credit.mergeLedger(stores, PAT,
-          "pat.other@example.com"),
+        elsewhere: () => credit.freezeLedger(stores, PAT,
+          "pat.other@example.com", { movingBy: "merge",
+            movingRun: "another-run", now: NOW }),
       };
 
       for (const [name, write] of Object.entries(writes)) {
@@ -400,7 +402,7 @@ describe("a rename run again", () => {
 
     await saveCustomer(stores, { email: PAT, name: "Pat" });
     await seed(stores);
-    crashOnce(stores, "delete", `customer/${addressHash(PAT)}`);
+    crashOnce(stores, "swap", `customer/${addressHash(PAT)}`);
     await assert.rejects(rename(stores), /store down/);
     // 2026-12-16: the rename's job record holds a rename cut short, so
     // the new record is never marked (docs/resumable-jobs.md, "Email

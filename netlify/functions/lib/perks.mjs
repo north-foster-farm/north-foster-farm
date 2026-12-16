@@ -65,7 +65,7 @@ export const addPerk = async (stores, email, type, {
 
   if (!validEmail(address)) throw new Error("Give an email address.");
   // A rename's closed address takes no perk (#1044 criterion 35).
-  await refuseClosed(stores, address);
+  await refuseClosed(stores, address, { now });
   checkType(type);
   checkDay(start, "--start");
   checkDay(end, "--end");
@@ -114,7 +114,7 @@ export const removePerk = async (stores, email, type, {
 } = {}) => {
   const address = normalizeEmail(email);
 
-  await refuseClosed(stores, address);
+  await refuseClosed(stores, address, { now });
   checkType(type);
 
   const customer = await getCustomer(stores, address);

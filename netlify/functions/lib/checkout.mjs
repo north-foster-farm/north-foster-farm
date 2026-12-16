@@ -19,6 +19,8 @@
 // finds what the first one made. A new attempt, after a decline, is
 // a new set of keys.
 
+import { currentAddress } from "./closed-address.mjs";
+import { resolveLedger } from "./credit.mjs";
 import { createHash } from "node:crypto";
 
 import { retry } from "./http.mjs";
@@ -107,8 +109,20 @@ export const completeOrder = async (stores, order, { square, payment }, {
   }
 
   const at = now.toISOString();
+  // An address closed since the order was priced is recorded as the
+  // one it moves to (lib/closed-address.mjs): a move whose `orders`
+  // step ran already never sees this order (#1044, the merge's 17).
+  // So is one a move finished meanwhile: the ledger that holds the
+  // order's spend now (resolveLedger) names where its account went.
+  const held = order.creditFrom ? await resolveLedger(stores, order) : null;
+  const creditFrom = order.creditFrom
+    && (held || await currentAddress(stores, order.creditFrom));
+  const typed = await currentAddress(stores, order.customer.email);
+  const email = held && typed === order.creditFrom ? held : typed;
   const saved = await saveOrder(stores, {
     ...order,
+    customer: { ...order.customer, email },
+    ...(creditFrom ? { creditFrom } : {}),
     status: "paid",
     paidAt: at,
     square,

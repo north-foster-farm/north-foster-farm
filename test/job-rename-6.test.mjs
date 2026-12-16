@@ -65,9 +65,9 @@ import {
 import { faultyStore } from "./job-kit.mjs";
 import {
   ENV, HELD, HOUR, MINUTE, NEW, NOW, OLD, ORDER, OTHER, THIRD, accountAt,
-  addressed, alertsOf, asFarm, balances, bandOf, closedNow, holdsNone,
-  inEachWindow, jobsAt, keyOf, later, markedBefore, orderAt, pathOf,
-  placeAt, realCommands, recordOf, textOf, world,
+  addressed, alertsOf, asFarm, balances, bandOf, closedNow, endLost,
+  holdsNone, inEachWindow, jobsAt, keyOf, later, markedBefore, orderAt,
+  pathOf, placeAt, realCommands, recordOf, textOf, tombstoneAt, world,
 } from "./job-rename-kit.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
 
@@ -498,8 +498,8 @@ test("31. Venmo, gift cards and the cart in the window: a Venmo payment " +
 
       assert.deepEqual([cart?.payload, cart?.savedAt], [null, 1],
         `${where}: the account's cart at NEW`);
-      assert.equal(await w.stores.customers.get(`cart/${addressHash(OLD)}`),
-        null, `${where}: none at OLD`);
+      tombstoneAt(w.stores.customers, `cart/${addressHash(OLD)}`, "rename",
+        `${where}: none at OLD, a tombstone`);
     }));
 });
 
@@ -613,11 +613,9 @@ async (t) => {
     quiet(s);
 
     const w = await world(s);
-    const customers = faultyStore(w.stores.customers, (method, key) =>
-      (method === "delete" && key === customerKey(OLD) ? "lose" : null));
 
-    await asFarm(w, { stores: { ...w.stores, customers } });
-    assert.equal(await getCustomer(w.stores, OLD), null, "the delete landed");
+    await asFarm(w, { stores: endLost(w) });
+    assert.equal(await getCustomer(w.stores, OLD), null, "the end landed");
 
     const was = await getCustomer(w.stores, NEW);
     const stranger = later(20 * MINUTE).toISOString();
@@ -797,6 +795,7 @@ test("10 and 16, guard R11. A rerun of `freeze` leaves the freeze as it " +
     [NEW, NOW.toISOString()], "still frozen, from NOW");
   assert.equal((await asFarm(w, { when: later(2 * HOUR) })).error,
     undefined, "the rerun finishes");
-  assert.equal(frozen(), undefined, "copied and deleted");
+  tombstoneAt(w.stores.customers, creditKey(OLD), "rename",
+    "copied and ended");
   assert.deepEqual(await balances(w.stores, NEW), HELD, "NEW to the cent");
 });

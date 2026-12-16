@@ -75,8 +75,8 @@ import { SKU, STOCK } from "./job-checkout-kit.mjs";
 import { faultyStore } from "./job-kit.mjs";
 import {
   ENV, HOUR, MINUTE, NEW, NOW, OLD, OTHER, accountAt, alertsOf, asFarm,
-  balances, bandOf, closedNow, inEachWindow, jobsAt, later, markedBefore,
-  orderAt, pathOf, recordOf, world,
+  balances, bandOf, closedNow, inEachWindow, isTombstone, jobsAt, later,
+  markedBefore, orderAt, pathOf, recordOf, tombstoneAt, world,
 } from "./job-rename-kit.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
 import { SCHEDULE } from "./schedule-fixture.mjs";
@@ -570,11 +570,13 @@ const outWins = async (t, writes) => {
   let ran = 0;
 
   await inEachWindow(t, onTheList, async (w, where) => {
-    if (!w.stores.customers.data.has(customerKey(OLD))) return;
+    const old = w.stores.customers.data.get(customerKey(OLD));
+
+    if (!old || isTombstone(old)) return;
     ran += 1;
     await writes(w, where);
     await finish(w);
-    assert.equal(w.stores.customers.data.has(customerKey(OLD)), false,
+    tombstoneAt(w.stores.customers, customerKey(OLD), "rename",
       `${where}: the carry-over ran`);
     assert.equal((await getCustomer(w.stores, NEW))?.marketing, false,
       `${where}: opted out at NEW`);

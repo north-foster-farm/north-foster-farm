@@ -21,13 +21,14 @@ import {
 import { putAuth } from "../netlify/functions/lib/auth-records.mjs";
 import {
   GIFT_CARD, creditBalance, creditKey, getLedger, grantCredit,
-  grantGiftCard, markTold, mergeLedger, spendCredit,
+  grantGiftCard, markTold, spendCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import { refOf } from "../netlify/functions/lib/group-log.mjs";
 import { runJobs } from "../netlify/functions/lib/jobs.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
 import {
-  deleteByEmail, getCustomer, getOrder, ordersFor, saveCustomer, saveOrder,
+  customerKey, deleteByEmail, getCustomer, getOrder, ordersFor, saveCustomer,
+  saveOrder,
 } from "../netlify/functions/lib/records.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 import { TODAY, TZ, at } from "./giftcard-world.mjs";
@@ -37,6 +38,7 @@ import {
 } from "./job-checkout-kit.mjs";
 import { mailbox, snapshot } from "./job-kit.mjs";
 import { counted, cutWrite, heldClock } from "./job-steps.mjs";
+import { movedBeforeBase } from "./ledger-move.mjs";
 
 export const OLD = "pat.moving@example.com";
 export const NEW = "pat.moved@example.com";
@@ -184,16 +186,33 @@ export const askLink = (w, email, when = NOW) => {
 export const cookieId = (answer) =>
   (String(answer.cookie).match(/nff_session=([^;,]+)/) || [])[1] || null;
 
+// A value a job ended (base property 38, 2026-12-16): read as absent.
+export const isTombstone = (value) => value?.tombstone === true;
+
+// The record under `key` in `store` a tombstone of exactly the form base
+// property 38 gives, `{ tombstone: true, at, by }`, `at` an ISO time and
+// `by` the job's name, and nothing more.
+export const tombstoneAt = (store, key, by, where) => {
+  const value = store.data.get(key);
+
+  assert.deepEqual(Object.keys(value ?? {}).sort(), ["at", "by", "tombstone"],
+    `${where}: a tombstone, nothing more`);
+  assert.deepEqual([value.tombstone, value.by], [true, by],
+    `${where}: ended by the ${by}`);
+  assert.equal(Number.isNaN(Date.parse(value.at)) ? null
+    : new Date(value.at).toISOString(), value.at, `${where}: at an ISO time`);
+};
+
 // Where the move stands (criterion 30): "moving" from `freeze` until
 // `drop-ledger`, "before" with the old ledger standing unfrozen, and
-// "after" once it is gone.
+// "after" once it is gone or ended.
 export const bandOf = (w) => {
   const old = w.stores.customers.data.get(creditKey(OLD));
   const fresh = w.stores.customers.data.get(creditKey(NEW));
 
   if (old?.movingTo || fresh?.movingFrom) return "moving";
 
-  return old ? "before" : "after";
+  return old && !isTombstone(old) ? "before" : "after";
 };
 
 // Whether OLD is closed (criterion 23): a live rename record keyed on
@@ -225,6 +244,32 @@ export const asFarm = (w, { when = NOW, env = ENV, resume = false,
     ...services,
     ...(resume ? { resume: true } : {}),
   }).then((value) => ({ value }), (error) => ({ error }));
+};
+
+// `w`'s stores with the old record's end landed and its answer lost,
+// its delete or its swap to a tombstone, and every write after it, in
+// any store, refused: a rename cut between ending the old record and
+// clearing the new record's tag (criterion 28).
+export const endLost = (w) => {
+  let ended = false;
+  const wrap = (store) => Object.fromEntries(["set", "create", "swap",
+    "delete"].map((method) => [method, async (key, value, ...rest) => {
+    if (ended) throw new Error(`${method} ${key}: refused`);
+
+    const answer = await store[method](key, value, ...rest);
+
+    if (key === customerKey(OLD) && (method === "delete"
+      || (isTombstone(value) && answer !== false))) {
+      ended = true;
+      throw new Error(`${method} ${key}: answer lost`);
+    }
+
+    return answer;
+  }]));
+
+  return Object.fromEntries(Object.entries(w.stores).map(([name, store]) => [
+    name, store?.data instanceof Map ? { ...store, ...wrap(store) } : store,
+  ]));
 };
 
 // The jobs run at `when`.
@@ -260,8 +305,22 @@ export const moved = async (w, where, { notices = null } = {}) => {
     `${where}: the balance at NEW`);
   assert.deepEqual(await balances(stores, OLD), NONE,
     `${where}: none left at OLD`);
-  assert.equal(stores.customers.data.get(creditKey(OLD)), undefined,
-    `${where}: no ledger at OLD`);
+  // A tombstone replaces only a ledger that stood (base property 38):
+  // none in an empty account, nor where a rename before the base moved
+  // the ledger away (`ledgerGone`).
+  if (w.empty || w.ledgerGone) {
+    assert.equal(stores.customers.data.get(creditKey(OLD)), undefined,
+      `${where}: no ledger at OLD, none written`);
+  } else {
+    tombstoneAt(stores.customers, creditKey(OLD), "rename",
+      `${where}: the ledger at OLD`);
+  }
+  tombstoneAt(stores.customers, customerKey(OLD), "rename",
+    `${where}: the record at OLD`);
+  // The cart at OLD ends as a tombstone too, never a delete and never an
+  // empty cart (base property 38, rename step 10, 2026-12-16).
+  tombstoneAt(stores.customers, `cart/${addressHash(OLD)}`, "rename",
+    `${where}: the cart at OLD`);
   assert.equal(ledger.entries.length, w.empty ? 0 : 2,
     `${where}: every grant once`);
   assert.deepEqual((await ordersFor(stores, NEW)).map((o) => o.id), [ORDER],
@@ -421,7 +480,8 @@ export const markedBefore = async (w, how) => {
   if (how === "same") {
     const order = await getOrder(stores, ORDER);
 
-    await mergeLedger(stores, OLD, NEW, { now: NOW });
+    await movedBeforeBase(stores, OLD, NEW, { now: NOW });
+    w.ledgerGone = true;
     await saveOrder(stores, {
       ...order, creditFrom: NEW, customer: { ...order.customer, email: NEW },
     }, NOW);

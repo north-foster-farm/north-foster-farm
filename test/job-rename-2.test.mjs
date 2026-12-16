@@ -13,7 +13,7 @@ import { test } from "node:test";
 
 import { addressHash } from "../netlify/functions/lib/address-key.mjs";
 import {
-  creditKey, getLedger, mergeLedger,
+  creditKey, getLedger,
 } from "../netlify/functions/lib/credit.mjs";
 import { forgetCustomer } from "../netlify/functions/lib/forget.mjs";
 import { refOf } from "../netlify/functions/lib/group-log.mjs";
@@ -23,11 +23,12 @@ import {
 import { logsOf, quiet } from "./giftcard-sales.mjs";
 import { faultyStore, snapshot, watched } from "./job-kit.mjs";
 import {
-  ENV, HOUR, MINUTE, NEW, NOW, OLD, ORDER, OTHER, alertsOf,
-  asFarm, askChange, change, follow, holdsNone, jobsAt, later, lettersTo,
-  moved, pathOf, recordOf, textOf, unreachable, world,
+  ENV, HOUR, MINUTE, NEW, NOW, OLD, ORDER, OTHER, alertsOf, asFarm, askChange,
+  change, follow, holdsNone, jobsAt, later, lettersTo, moved, pathOf,
+  recordOf, textOf, tombstoneAt, unreachable, world,
 } from "./job-rename-kit.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
+import { landedMove, movedBeforeBase } from "./ledger-move.mjs";
 
 // `store` with its first write that `pick(key)` picks refused, once.
 const failingOnce = (store, pick) => {
@@ -176,7 +177,10 @@ const renamedBefore = async (t) => {
   const w = await world(t);
   const order = await getOrder(w.stores, ORDER);
 
-  await mergeLedger(w.stores, OLD, NEW, { now: NOW });
+  await movedBeforeBase(w.stores, OLD, NEW, { now: NOW });
+  // Before the base, the move deleted the old ledger: nothing stands
+  // there for the adopted rename to end.
+  w.ledgerGone = true;
   await saveOrder(w.stores, {
     ...order, customer: { ...order.customer, email: NEW }, creditFrom: NEW,
   }, NOW);
@@ -266,8 +270,8 @@ test("17. `landMoves` finishes a move frozen into or out of an address " +
     assert.equal(recordOf(w.stores)?.end?.status, "done",
       "the rename finished through its own job");
     assert.equal(await getCustomer(w.stores, OLD), null, "no record at OLD");
-    assert.equal(w.stores.customers.data.get(creditKey(OLD)), undefined,
-      "no ledger at OLD");
+    tombstoneAt(w.stores.customers, creditKey(OLD), "rename",
+      "the ledger at OLD");
   });
 
   await t.test("the farm's deletion of the address it is frozen out of: " +
@@ -308,7 +312,7 @@ test("18. No record, log line or alert of the job holds an address.",
           movingSince: NOW.toISOString(),
         });
       }) });
-    await mergeLedger(w.stores, OLD, OTHER, { now: later(HOUR) });
+    await landedMove(w.stores, OLD, OTHER, { now: later(HOUR) });
     await asFarm(w, { resume: true, when: later(HOUR + MINUTE) });
 
     // And a customer's change, notice and all.

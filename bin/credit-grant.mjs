@@ -6,13 +6,15 @@
 // `--reason-text "..."`. One of the two is required. bin/confirm.mjs
 // asks on production.
 
-import { currentAddress } from "../netlify/functions/lib/closed-address.mjs";
+import { addressHash } from "../netlify/functions/lib/address-key.mjs";
+import { closedBy } from "../netlify/functions/lib/closed-address.mjs";
 import { dollars, toCents } from "../assets/scripts/order/lib/totals.mjs";
 import {
-  grantCredit, heldBalance, refuseMoving,
+  getLedger, grantCredit, heldBalance, refuseMoving,
 } from "../netlify/functions/lib/credit.mjs";
 import { tellGrants } from "../netlify/functions/lib/credit-notice.mjs";
 import { log } from "../netlify/functions/lib/log.mjs";
+import { refuseMergedAway } from "../netlify/functions/lib/merge-job.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
 import { CREDIT_REASONS } from "../netlify/functions/lib/templates.mjs";
 
@@ -59,13 +61,25 @@ const centsOf = (flags) => {
  */
 export const grantCommand = async (rest, { stores, flags = {}, out }) => {
   if (!rest[0]) throw new Error(USAGE);
+  // A merge's source left with no account (the merge's criterion 29).
+  await refuseMergedAway(stores, rest[0], {
+    newAddress: Boolean(flags["new-address"])
+      && flags["new-address"] !== "false",
+  });
 
   // A grant to an address a rename closes is granted at the address it
-  // moves to (lib/closed-address.mjs, #1044 criterion 26).
-  const email = await currentAddress(stores, rest[0]);
+  // moves to (lib/closed-address.mjs, #1044: the rename's criterion 26).
+  // A merge's source goes there once its own ledger has, and while that
+  // ledger is frozen the grant is refused in its words (the merge's 24).
+  const closed = await closedBy(stores, rest[0]);
+  const frozen = closed?.job === "merge"
+    && (await getLedger(stores, rest[0])).movingTo;
+  const email = closed && !frozen ? closed.to : rest[0];
 
   const amount = centsOf(flags);
-  const from = fromOf(flags);
+  const named = fromOf(flags);
+  const from = email === rest[0] ? named
+    : { ...named, via: addressHash(rest[0]) };
   const now = new Date();
 
   // Refused while a move holds the ledger, and logged in true amounts

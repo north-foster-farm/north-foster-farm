@@ -60,15 +60,17 @@ const endOf = (job, record, input, { resume }) => {
 };
 
 // The input rebuilt for a claimed record. `recall` is told whether the
-// farm resumes it (`{ resume }`). -> { input } to run on (null for
-// none), { end } for a record to end, { mismatch: true } for one that
-// is not the record's, which parks the job, or { error } for a
-// `recall` that threw, a try.
+// farm resumes it (`{ resume }`), and is given the run's `env`, `mail`
+// and `clock` for a notice of its own (`noticeOf`). -> { input } to
+// run on (null for none), { end } for a record to end, { mismatch:
+// true } for one that is not the record's, which parks the job, or
+// { error } for a `recall` that threw, a try.
 export const recallFor = async (stores, job, record, {
-  resume = false,
+  resume = false, env, mail, clock,
 } = {}) => {
   const got = await Promise.resolve()
-    .then(() => job.recall(stores, copyOf(record), { resume }))
+    .then(() => job.recall(stores, copyOf(record), { resume, env, mail,
+      clock }))
     .then((input) => ({ input: input || null }), (error) => ({ error }));
 
   if ("error" in got || !got.input) return got;
@@ -86,8 +88,9 @@ export const onRecord = (held) => ride(held, "recall", null, async (run) => {
   if (held.record.ending) return finish(run);
   if (!held.job.recall) return null;
 
+  const { env, mail, clock } = held.opts;
   const got = await recallFor(held.stores, held.job, held.record,
-    { resume: held.opts.resume === true });
+    { resume: held.opts.resume === true, env, mail, clock });
 
   if ("error" in got) return fail(run, got.error);
   if ("end" in got) {

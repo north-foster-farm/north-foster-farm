@@ -8,15 +8,15 @@
 // `{ from, to }`, and finds its own work done when it runs again.
 
 import {
-  addressHash, deleteAddressed, listAddressed,
+  addressHash, endAddressed, listAddressed,
 } from "./address-key.mjs";
 import { normalizeEmail } from "./auth.mjs";
 import {
-  authRecordsFor, deleteAuth, putAuth,
+  authRecordsFor, deleteAuth, deleteStaleIndex, putAuth,
 } from "./auth-records.mjs";
 import {
-  LedgerMoving, copyLedger, dropMovedLedger, freezeLedger, getLedger,
-  mergeLedger,
+  LedgerMoving, copyLedger, dropMovedLedger, finishMove, freezeLedger,
+  getLedger,
 } from "./credit.mjs";
 import { refOf } from "./group-log.mjs";
 import { Park, readJob, runJob } from "./job-base.mjs";
@@ -72,6 +72,10 @@ const spentOn = async (stores, from, into) => {
     .flatMap((e) => (e.spent || []).map((x) => x.orderId));
 };
 
+// Whether `order` names `email` as its customer.
+const names = (order, email) => Boolean(order) && normalizeEmail(
+  order.customer && order.customer.email) === email;
+
 // Every order that names `from`, as its customer or as whose credit it
 // spent, re-addressed to `to`, its index under `from` gone. Each is
 // changed once, whatever is run twice, and indexed under `to` on
@@ -89,11 +93,16 @@ export const readdressOrders = async (stores, from, to, {
 
     const order = await getOrder(stores, id);
 
-    if (order && normalizeEmail(order.customer && order.customer.email)
-      === to) {
+    if (names(order, to)) {
       await stores.orders.set(byEmailKey(to, id), {
         id, at: order.submittedAt,
       });
+      // A stale run's index write can land after a takeover, or a
+      // deletion that followed it, scrubbed the order: read again, and
+      // an order that no longer names `to` keeps no entry under it.
+      if (!names(await getOrder(stores, id), to)) {
+        await deleteByEmail(stores, to, id);
+      }
     }
     await deleteByEmail(stores, from, id);
   }
@@ -152,11 +161,12 @@ export const moveAuth = async (stores, auth, email, { spent = [] } = {}) => {
 export const ledgerSteps = (movingBy, ends) => [
   {
     name: "freeze",
-    run: async ({ stores, input, now }) => {
+    run: async ({ stores, input, now, record }) => {
       const { from, to } = ends(input);
 
       try {
-        await freezeLedger(stores, from, to, { movingBy, now });
+        await freezeLedger(stores, from, to,
+          { movingBy, movingRun: record.createdAt, now });
       } catch (error) {
         if (error instanceof LedgerMoving) throw new Park("move-refused");
         throw error;
@@ -167,20 +177,21 @@ export const ledgerSteps = (movingBy, ends) => [
   },
   {
     name: "copy",
-    run: async ({ stores, input, now, by }) => {
+    run: async ({ stores, input, now, by, record }) => {
       const { from, to } = ends(input);
 
       return { out: { moved: await copyLedger(stores, from, to, {
-        by, now,
+        by, now, movingRun: record.createdAt,
       }) } };
     },
   },
   {
     name: "drop-ledger",
-    run: async ({ stores, input }) => {
+    run: async ({ stores, input, record, now }) => {
       const { from, to } = ends(input);
 
-      await dropMovedLedger(stores, from, to);
+      await dropMovedLedger(stores, from, to,
+        { movingRun: record.createdAt, by: record.name, now });
 
       return {};
     },
@@ -233,9 +244,14 @@ export const authStep = (ends, { spent = [] } = {}) => ({
   name: "auth",
   run: async ({ stores, input }) => {
     const { from, to } = ends(input);
-    const auth = await authRecordsFor(stores, from);
+    // An index key a cut run left behind, its record already moved or
+    // gone, goes too, so a rerun leaves what an uncut run does.
+    const left = [];
+    const auth = await authRecordsFor(stores, from,
+      { stale: (key) => left.push(key) });
 
     await moveAuth(stores, auth, to, { spent });
+    await deleteStaleIndex(stores, left);
 
     return { out: authCounts(auth) };
   },
@@ -267,16 +283,18 @@ export const moveLateAuth = async (stores, from, to, until) => {
 };
 
 // The old address's cart at the new one, unless the new has its own.
-export const cartOnce = async (stores, from, to) => {
+export const cartOnce = async (stores, from, to, { by, now }) => {
   const cart = await getCartOf(stores, from);
 
   if (cart && !await getCartOf(stores, to)) {
     await stores.customers.set(cartKey(to), cart);
   }
-  // Then the old cart goes, before the record it belongs to, so a lost
-  // answer after the record's delete leaves no cart behind (#1044
-  // criterion 31): a rerun finds no record and does not come back.
-  if (cart) await deleteAddressed(stores.customers, "cart", from);
+  // Then the old cart ends, before the record it belongs to, so a lost
+  // answer after the record's end leaves no cart behind (#1044
+  // criterion 31): a rerun finds no record and does not come back. It
+  // ends as a tombstone by a swap, never a delete, so a stale run never
+  // takes a cart a new account saved there since (base property 38).
+  if (cart) await endAddressed(stores.customers, "cart", from, { by, now });
 };
 
 // The old address's cart copied to the new one, when `wanted` says so.
@@ -315,33 +333,39 @@ export const outsideStep = (name, call) => ({
   },
 });
 
-// A ledger frozen by a job (`movingBy`), landed for a deletion
-// (lib/giftcard-reissue.mjs landMoves) by running that job on from its
-// record, so its freeze is never undone and nothing moves twice. A
-// freeze from before the base, or one whose job cannot rebuild its
-// input, lands through today's mergeLedger. Throws while another run
-// holds the job, or when it stops short.
+const underWay = (address) => new LedgerMoving(`A move of the credit ` +
+  `of ${maskEmail(address)} is under way. Nothing changed. Try again ` +
+  "in a minute.");
+
+// A frozen ledger landed for a deletion (lib/giftcard-reissue.mjs
+// landMoves), never copied or deleted outside the guarded paths (the
+// merge's criterion 38). A live job (`movingBy`, its record standing
+// with no end under `movingRun`) runs on from its record, so its
+// freeze is never undone and nothing moves twice. A job that is over,
+// or a freeze from before the base, is finished from the ledgers by
+// lib/credit.mjs `finishMove`: healed where nothing was copied,
+// otherwise the rest copied and the source ended as a tombstone of the
+// deletion. Throws while another run holds the job, or when it stops
+// short.
 export const landMove = async (stores, ledger, jobs, {
   now, by, env, mail,
 }) => {
+  const finished = await finishMove(stores, ledger.email,
+    { by, end: "deletion", now });
+
+  if (finished.status === "changed") throw underWay(ledger.email);
+  if (finished.status !== "live") return;
+
   const job = jobs.find((j) => j.name === ledger.movingBy);
   const record = job ? await readJob(stores, job.name,
     addressHash(ledger.email)).catch(() => null) : null;
   const input = record ? await job.recall(stores, record) : null;
 
-  if (!input) {
-    await mergeLedger(stores, ledger.email, ledger.movingTo, { by, now });
-
-    return;
-  }
+  if (!input) throw underWay(ledger.email);
 
   const result = await runJob(stores, job, input, {
     runner: "jobs", by, env, mail, now: () => now,
   });
 
-  if (result.status !== "done") {
-    throw new LedgerMoving(`A move of the credit of ${maskEmail(
-      ledger.email)} is ` +
-      "under way. Nothing changed. Try again in a minute.");
-  }
+  if (result.status !== "done") throw underWay(ledger.email);
 };

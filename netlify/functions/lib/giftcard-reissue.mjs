@@ -45,6 +45,7 @@ import { sendBalance, sendKept } from "./giftcard-emails.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { getCustomer } from "./records.mjs";
+import { MERGE } from "./merge-job.mjs";
 import { RENAME } from "./rename-job.mjs";
 
 // A closing undone and made again keys new cards: its date differs.
@@ -67,7 +68,7 @@ const pieces = (amount) => {
 };
 
 // The jobs that freeze a ledger to move it (`movingBy`).
-const MOVERS = [RENAME];
+const MOVERS = [RENAME, MERGE];
 
 // Every move into `email` still under way, landed, and one out of it
 // taken where it was going: the money is the account's either way. A

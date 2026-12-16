@@ -271,7 +271,7 @@ export const forgetCustomer = async (stores, rawEmail, {
 } = {}) => {
   const email = normalizeEmail(rawEmail);
 
-  await refuseClosed(stores, email);
+  await refuseClosed(stores, email, { now });
 
   const customer = await getCustomer(stores, email);
   const orders = await ordersFor(stores, email);

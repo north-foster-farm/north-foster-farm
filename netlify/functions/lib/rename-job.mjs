@@ -10,7 +10,10 @@
 
 import { createHash } from "node:crypto";
 
-import { addressHash, listLatest } from "./address-key.mjs";
+import { moveCards, sameAs } from "./account-cards.mjs";
+import {
+  addressHash, listLatest, liveAt, liveTagged,
+} from "./address-key.mjs";
 import {
   cartOnce, cartStep, authStep, ledgerSteps, ordersStep,
   outsideStep, refuseVenmo, supportStep,
@@ -19,20 +22,20 @@ import { putAuth } from "./auth-records.mjs";
 import { sessionKey, sessionRef } from "./auth.mjs";
 import { closedBy } from "./closed-address.mjs";
 import { checkFreeze, creditKey } from "./credit.mjs";
-import { NUMBER, swapCard } from "./giftcard-records.mjs";
 import { audit, auditLog, refOf } from "./group-log.mjs";
 import { GROUPS, getGroupRecord, setGroupHost } from "./groups.mjs";
 import { alert } from "./health.mjs";
 import {
-  End, Park, Refuse, defineJob, readJob, runJob,
+  End, Park, Refuse, defineJob, noticeOf, readJob, runJob,
 } from "./job-base.mjs";
 import { log } from "./log.mjs";
-import { partyOf } from "./move-party.mjs";
+import { freeParty, partyOf, underParty } from "./move-party.mjs";
 import { sendMail } from "./mail.mjs";
 import { maskEmail, maskText } from "./mask.mjs";
 import * as newsApi from "./news.mjs";
 import {
-  createCustomer, customerKey, deleteCustomer, getCustomer, ordersFor,
+  birthOf, createCustomer, customerKey, endCustomer, getCustomer,
+  ordersFor,
   saveCustomer,
 } from "./records.mjs";
 import { mailLinks } from "./site.mjs";
@@ -123,35 +126,17 @@ const RECORD = {
   },
 };
 
-// Each gift card naming the old address, as its buyer or its
-// recipient, names the new one, so it is emailed to the new inbox and
-// nothing is left at the old address (criterion 26). A card bought in
-// the window names the new one from its sale (netlify/functions/
+// Each gift card naming the old address, as its buyer, its recipient
+// or its claimer, and each pass tied to it, names the new one, so it is
+// emailed to the new inbox and nothing is left at the old address
+// (criteria 26 and 39, lib/account-cards.mjs). A card bought in the
+// window names the new one from its sale (netlify/functions/
 // orders.mjs). Each is a swap, and a rerun finds none left.
-const named = (part, email) => Boolean(part && part.email
-  && part.email.trim().toLowerCase() === email);
-const readdressCard = (from, to) => (card) => {
-  if (!named(card.buyer, from) && !named(card.recipient, from)) return null;
-
-  return {
-    ...card,
-    ...(named(card.buyer, from) ? { buyer: { ...card.buyer, email: to } }
-      : {}),
-    ...(named(card.recipient, from)
-      ? { recipient: { ...card.recipient, email: to } } : {}),
-  };
-};
-
 const CARDS = {
   name: "cards",
   run: async ({ stores, input }) => {
-    for (const { key } of await stores.orders.list("giftcard/")) {
-      const number = key.slice("giftcard/".length);
-
-      if (NUMBER.test(number)) {
-        await swapCard(stores, number, readdressCard(input.from, input.to));
-      }
-    }
+    await moveCards(stores, sameAs(input.from), input.to,
+      { recipient: true });
 
     return {};
   },
@@ -192,7 +177,11 @@ const HOSTS = {
       }
       await audit(stores, { group: key, by: { role: "farm" },
         action: "host.set", target: input.to,
-        before: { host: input.from }, after: { host: input.to }, now });
+        before: { host: input.from }, after: { host: input.to }, now,
+        // Keyed on the job, so a stale run's line and its takeover's are
+        // one (lib/group-log.mjs audit's `once`).
+        once: { at: record.createdAt, seed: [record.key, record.createdAt,
+          key, "host.set"].join("/") } });
     }
 
     return {};
@@ -268,13 +257,19 @@ const settled = async (write, landed) => {
   }
 };
 
-// The old record's delete. One that fails with the record still there
+// The old record's end: swapped to a tombstone on the etag this step
+// read it with (`own`), never deleted (base property 38). One that
+// fails with the record still there, or whose swap another write won,
 // takes `renamedEtag` off the new record first, so the rerun reads
 // whatever has landed on the old one since as Pat's. One whose answer
 // was lost stops the step all the same, for `recall` (criterion 28).
-const dropOld = async (stores, { from, to }, record) => {
+const dropOld = async (stores, { from, to }, record, { own, now }) => {
   try {
-    await deleteCustomer(stores, from);
+    if (!await endCustomer(stores, from, { by: "rename", found: own,
+      now })) {
+      throw new Error("The old record changed while the rename ended it. " +
+        "Nothing changed. The jobs try again.");
+    }
   } catch (error) {
     if (await getCustomer(stores, from)) {
       const rest = { ...record };
@@ -288,7 +283,7 @@ const dropOld = async (stores, { from, to }, record) => {
 
 // The record at `email` saved without its marks, `renamedFrom`,
 // `renamedBy`, `renamedJob` or `renamedEtag`.
-const unmark = async (stores, record) => {
+const unmarkedOf = (record) => {
   const rest = { ...record };
 
   delete rest.renamedFrom;
@@ -296,7 +291,22 @@ const unmark = async (stores, record) => {
   delete rest.renamedJob;
   delete rest.renamedEtag;
   delete rest.renamedBase;
-  await saveCustomer(stores, rest);
+
+  return rest;
+};
+
+const unmark = (stores, record) => saveCustomer(stores, unmarkedOf(record));
+
+// The job's own tag cleared off the new record by a swap on the etag it
+// was read with, only while it is still this job's (criterion 28), so a
+// write landed since is never undone.
+const untag = async (stores, record) => {
+  const key = `customer/${record.subject.to}`;
+  const found = await liveTagged(stores.customers, key);
+
+  if (found?.value?.renamedBy !== record.createdAt
+    || found.value.renamedJob !== record.key) return;
+  await stores.customers.swap(key, unmarkedOf(found.value), found.etag);
 };
 
 // Whether a record still carries a rename's mark.
@@ -399,10 +409,6 @@ const carriedOver = (old, there, base = null) => {
 // first consent event. A write in flight writes the record it read, so
 // it keeps them; a stranger's sign-up has its own. -> a hash, or null
 // for a record that holds neither
-const birthOf = (record) => (record.createdAt || record.consent?.length
-  ? hashOf([record.createdAt ?? null, record.consent?.[0] ?? null])
-  : null);
-
 // Whether the record at the old address is Pat's, by the new record
 // copied from it.
 const pats = (old, there) => Boolean(birthOf(there))
@@ -415,7 +421,7 @@ const pats = (old, there) => Boolean(birthOf(there))
 // known to have failed: one with another etag is Pat's only when a
 // write in flight made it, by its birth. -> the old record, or null
 const ownOld = async (stores, from, there) => {
-  const found = await stores.customers.getTagged(customerKey(from));
+  const found = await liveTagged(stores.customers, customerKey(from));
   const old = found ? found.value : await getCustomer(stores, from);
   const etag = found ? found.etag : null;
 
@@ -430,7 +436,7 @@ const ownOld = async (stores, from, there) => {
 
 // The old record made again by a write in flight after the delete:
 // Pat's by its birth, else a stranger's, left alone.
-const strayOld = async (stores, { from, to }, there) => {
+const strayOld = async (stores, { from, to }, there, now) => {
   const old = await getCustomer(stores, from);
 
   if (!old || !pats(old, there)) return;
@@ -444,7 +450,8 @@ const strayOld = async (stores, { from, to }, there) => {
     log.info({ event: "rename.carried", by: "job", record: maskEmail(to),
       fields: carried });
   }
-  await deleteCustomer(stores, from);
+  await endCustomer(stores, from, { by: "rename", now, still: (stood) =>
+    pats(stood, there) });
 };
 
 // 13. The old record goes, its member-id index with it, once what a
@@ -459,7 +466,7 @@ const strayOld = async (stores, { from, to }, there) => {
 const DROP_RECORD = {
   name: "drop-record",
   outside: true,
-  run: async ({ stores, input, again }) => {
+  run: async ({ stores, input, again, now }) => {
     const there = await getCustomer(stores, input.to);
 
     if (!there) return {};
@@ -468,7 +475,7 @@ const DROP_RECORD = {
     // delete: Pat's, made when the new record's copy was, its
     // withdrawal carried and the record deleted again (criterion 34).
     if (again && !marked(there)) {
-      await strayOld(stores, input, there);
+      await strayOld(stores, input, there, now);
 
       return {};
     }
@@ -479,7 +486,8 @@ const DROP_RECORD = {
       const { record, carried } = carriedOver(own.old, there,
         there.renamedBase);
 
-      await cartOnce(stores, input.from, input.to);
+      await cartOnce(stores, input.from, input.to,
+        { by: "rename", now });
       await settled(() => saveCustomer(stores,
         { ...record, renamedEtag: own.etag }), async () =>
         (await getCustomer(stores, input.to))?.renamedEtag === own.etag);
@@ -487,7 +495,8 @@ const DROP_RECORD = {
         log.info({ event: "rename.carried", by: "job",
           record: maskEmail(input.to), fields: carried });
       }
-      await dropOld(stores, input, record);
+      await dropOld(stores, input, record, { now,
+        own: own.etag ? { value: own.old, etag: own.etag } : null });
       await settled(() => unmark(stores, record), async () =>
         !marked(await getCustomer(stores, input.to)));
     } else {
@@ -498,10 +507,35 @@ const DROP_RECORD = {
   },
 };
 
+// A party to another live move, met by the lock or the read: `closing`
+// for a deletion, `taken` at the new address and `running` at the old
+// (the merge's matrix, criterion 27).
+const refuseParty = (party) => {
+  if (party?.job === "deletion") {
+    throw new Refuse("closing", { side: party.side });
+  }
+  if (party) {
+    throw party.side ? new Refuse("taken")
+      : new Refuse("running", { job: party.job });
+  }
+};
+
+// The last step, then the party lock let go (criterion 27).
+const freedAfter = (step) => ({
+  ...step,
+  run: async (ctx) => {
+    const answer = await step.run(ctx);
+
+    await freeParty(ctx.stores, ctx.record);
+
+    return answer;
+  },
+});
+
 // Whether a ledger or an order stands at `email`: made there since a
 // rename from it finished, so a rerun is no longer that rename.
 const heldAt = async (stores, email) => Boolean(
-  (await stores.customers.get(creditKey(email)))
+  (await liveAt(stores.customers, creditKey(email)))
   || (await ordersFor(stores, email)).length);
 
 // Today's refusals, read only, before anything moves. The caller's
@@ -515,8 +549,12 @@ const heldAt = async (stores, email) => Boolean(
 // (criterion 37, lib/move-party.mjs). A new address another rename
 // holds is that rename's record or closed, so taken above, or not
 // yet written: then `record`'s create decides between the two
-// (criterion 21).
-const start = async ({ stores, input, record }) => {
+// (criterion 21). Under its record, `start` first takes the party lock
+// on both addresses, as the merge's does (its criterion 27): from then
+// no other move can change what the rest reads. Read ahead with no
+// record (admin.refuseRenameAhead), it is not taken. A refusal or an
+// end lets go of the lock (`release`).
+const readAhead = async ({ stores, input, record }) => {
   const old = await getCustomer(stores, input.from);
   const there = await getCustomer(stores, input.to);
 
@@ -527,16 +565,8 @@ const start = async ({ stores, input, record }) => {
   // A closed address (lib/closed-address.mjs) is taken (criterion 27).
   if (there || await closedBy(stores, input.to)) throw new Refuse("taken");
 
-  const party = await partyOf(stores, [input.from,
-    [input.to, { jobs: ["merge", "deletion"] }]], { self: record });
-
-  if (party?.job === "deletion") {
-    throw new Refuse("closing", { side: party.side });
-  }
-  if (party) {
-    throw party.side ? new Refuse("taken")
-      : new Refuse("running", { job: party.job });
-  }
+  refuseParty(await partyOf(stores, [input.from,
+    [input.to, { jobs: ["merge", "deletion"] }]], { self: record ?? null }));
   await refuseVenmo(stores, input.from).catch(() => {
     throw new Refuse("venmo");
   });
@@ -551,6 +581,11 @@ const start = async ({ stores, input, record }) => {
     ...input.session ? { session: sessionRef(input.session) } : {},
   } };
 };
+const start = (ctx) => (ctx.record
+  ? underParty(ctx.stores, ctx.record, [[ctx.input.from, "from"],
+    [ctx.input.to, "to"]], { refuse: refuseParty,
+    read: () => readAhead(ctx), clock: ctx.clock })
+  : readAhead(ctx));
 
 // A rename cut short under today's order (ledger, orders, record): its
 // new record marked with the old address's hash. It is taken on only
@@ -581,16 +616,22 @@ const RECALL_AFTER = 10 * 60_000;
 // `drop-record` started, its old record gone and its new one standing,
 // lost the delete's answer: everything has moved, and it ends
 // `finished` with nothing more done (criterion 28).
-const recall = async (stores, record, { resume } = {}) => {
+const recalled = async (stores, record, { resume } = {}) => {
   const [old, next] = await Promise.all([
-    stores.customers.get(`customer/${record.key}`),
-    stores.customers.get(`customer/${record.subject.to}`),
+    liveAt(stores.customers, `customer/${record.key}`),
+    liveAt(stores.customers, `customer/${record.subject.to}`),
   ]);
 
   if (old && next) {
     return { from: old.email, to: next.email, notify: record.terms.notify };
   }
   if (!old && next && record.steps["drop-record"]?.startedAt) {
+    // A run cut between the old record's end and its mark's clear left
+    // the new record tagged. The jobs run and the farm's resume alike
+    // clear the job's own tag by a guarded swap, as that run would
+    // have, and do nothing more (criterion 28).
+    await untag(stores, record);
+
     return { end: "finished" };
   }
   // The old record gone before `drop-record`: nothing on record names
@@ -604,20 +645,50 @@ const recall = async (stores, record, { resume } = {}) => {
   return record.steps.record?.doneAt ? null : { end: "unstarted" };
 };
 
+// Any end `recall` gives lets go of the party lock first, as the
+// merge's does (criterion 27), so a lock never outlives its job.
+const recall = async (stores, record, opts = {}) => {
+  const input = await recalled(stores, record, opts);
+
+  if (input && Object.hasOwn(input, "end")) await freeParty(stores, record);
+
+  return input;
+};
+
 // What every park's alert names: the two addresses, masked, where a
 // record still holds each.
 const facts = async (stores, record) => {
   const [old, next] = await Promise.all([
-    stores.customers.get(`customer/${record.key}`),
-    stores.customers.get(`customer/${record.subject.to}`),
+    liveAt(stores.customers, `customer/${record.key}`),
+    liveAt(stores.customers, `customer/${record.subject.to}`),
   ]);
 
   return { from: old ? maskEmail(old.email) : null,
     to: next ? maskEmail(next.email) : null };
 };
 
+// Whether the rename has written outside its record: its tagged new
+// record stands, or a step after `record` has begun or been marked
+// done. A start mark on `record` alone, its `create` not landed, is a
+// clean drop (criterion 38, base property 37).
+const pastRecord = async (record, stores) => {
+  const { record: first, ...rest } = record.steps ?? {};
+
+  if (first?.doneAt || Object.values(rest)
+    .some((s) => s?.startedAt || s?.doneAt)) return true;
+  if (!first?.startedAt) return false;
+
+  const there = await liveAt(stores.customers, `customer/${record.subject.to}`)
+    .catch(() => null);
+
+  return Boolean(there && there.renamedBy === record.createdAt
+    && there.renamedJob === record.key);
+};
+
 export const RENAME = defineJob({
   name: "rename",
+  // Its steps' writes and calls pass the fence (base property 38).
+  fence: true,
   key: ({ from }) => addressHash(from),
   subject: ({ from, to }) => ({ from: addressHash(from), to: addressHash(to) }),
   terms: ({ notify }) => ({ notify: notify === true }),
@@ -630,9 +701,11 @@ export const RENAME = defineJob({
     RECORD, ...ledgerSteps("rename", ends),
     ordersStep(ends, "email changed"), CARDS, HOSTS, supportStep(ends),
     authStep(ends, { spent: ["news/"] }),
-    LIMITS, cartStep(ends), RESEND, SQUARE, NOTIFY, DROP_RECORD,
+    LIMITS, cartStep(ends), RESEND, SQUARE, NOTIFY, freedAfter(DROP_RECORD),
   ],
   recall,
+  // A refusal or an end lets go of the party lock (criterion 27).
+  release: ({ stores, record }) => freeParty(stores, record),
   recallAfter: RECALL_AFTER,
   parks: ["move-refused", "stale-mark"],
   facts,
@@ -641,6 +714,11 @@ export const RENAME = defineJob({
   // nothing is left to move, so its alert offers no rerun.
   rerun: "bin/nff jobs resume rename <key>",
   reruns: { "stale-mark": null },
+  undroppable: async (record, stores) => (!record.end
+    && await pastRecord(record, stores)
+    ? "This rename has started moving the account, and dropping it would " +
+      "leave it half moved. Nothing changed. Run bin/nff jobs resume " +
+      `rename ${record.key} to finish it.` : null),
 });
 
 // The address's rename, unfinished, toward `to`: the record, or null.
@@ -666,16 +744,62 @@ const staleMark = async (stores, record, opts) => {
     heldFor: "for this account" });
 };
 
+// Whether a tagged new record has no job behind it: its rename's
+// record gone, ended, or another's, while an account stands at the old
+// address (criterion 38). A finished rename moved the old one away.
+const orphaned = async (stores, record) => {
+  if (record.renamedFrom || !record.renamedBy || !record.renamedJob
+    || !await liveAt(stores.customers, `customer/${record.renamedJob}`)) {
+    return false;
+  }
+
+  const job = await stores.jobs.get(`job/rename/${record.renamedJob}`);
+
+  // A rename that ended `finished` after a lost answer leaves its tag
+  // on purpose (criterion 28): its job is behind it.
+  if (job?.end?.reason === "finished"
+    && job.createdAt === record.renamedBy) return false;
+
+  return !job || Boolean(job.end) || job.createdAt !== record.renamedBy;
+};
+
+// A tagged new record a stale run's `create` landed after the farm
+// dropped its rename (criterion 38): told as a stale mark, the tag
+// cleared by a swap, and nothing else written. It is neither finished,
+// since the farm dropped it, nor deleted, since the new address may be
+// someone's account now.
+const staleTag = async (stores, record, opts) => {
+  const key = customerKey(record.email);
+  const found = await liveTagged(stores.customers, key);
+
+  if (found?.value?.renamedBy !== record.renamedBy) return;
+
+  const rest = { ...found.value };
+
+  delete rest.renamedBy;
+  if (!await stores.customers.swap(key, rest, found.etag)) return;
+
+  const { detail, options } = await noticeOf({ job: RENAME, stores,
+    record: { key: record.renamedJob,
+      subject: { to: addressHash(record.email) } }, opts }, "stale-mark");
+
+  await alert(stores, "job.rename.stale-mark", detail, options);
+};
+
 // For the jobs: each rename cut short under today's order before the
 // base, its new record marked `renamedFrom` while its old one stands,
 // finished through the job (Records already written), which takes it
 // on only for the marked copy. Farm or customer, it sends no notice.
-// A mark with no old record is cleared. -> how many ran
+// A mark with no old record is cleared. A tagged record with no job
+// behind it is told as a stale mark (criterion 38). -> how many ran
 export const adoptRenames = async (stores, opts) => {
   const records = (await listLatest(stores.customers, "customer"))
     .map(({ value }) => value).filter(Boolean);
   const marked = records.filter((r) => r.renamedFrom);
 
+  for (const record of records) {
+    if (await orphaned(stores, record)) await staleTag(stores, record, opts);
+  }
   if (!marked.length) return 0;
 
   const byRef = new Map(records.map((r) => [refOf(r.email), r.email]));

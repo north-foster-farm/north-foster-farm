@@ -32,6 +32,11 @@
 //   store, `token/<sha-256 of its token>`, just before it is
 //   followed. The words are the sign-in page's for the reason the
 //   verify answer gives (assets/scripts/login/main.js).
+// - Criterion 28 stands as ruled on 2026-12-16 in round 5 of #1081
+//   (docs/resumable-jobs.md, Changes): the recall clears the rename's
+//   own tag. The farm's `jobs resume` is the bin/nff command
+//   (job-cardsend-kit `jobsCli`), and the stale-mark alert is "Site
+//   alert: job.rename.stale-mark".
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -62,14 +67,15 @@ import {
 import { setCount } from "../netlify/functions/lib/stock.mjs";
 import { cardMails, quiet } from "./giftcard-sales.mjs";
 import { emailed } from "./giftcard-world.mjs";
+import { jobsCli } from "./job-cardsend-kit.mjs";
 import { ENV as SHOP, SKU, STOCK } from "./job-checkout-kit.mjs";
 import { faultyStore, snapshot } from "./job-kit.mjs";
 import {
   ENV, HELD, HOUR, MINUTE, NEW, NOW, OLD, OTHER, accountAt, addressed,
-  alertsOf, askChange, askLink, asFarm, balances, bandOf, closedNow,
-  cookieId,
-  follow, inEachWindow, jobsAt, later, mailTo, orderAt, pathOf,
-  recordOf, sessionAt, standing, textOf, tokenTo, world,
+  alertsOf, asFarm, askChange, askLink, balances, bandOf, closedNow, cookieId,
+  endLost, follow, inEachWindow, isTombstone, jobsAt, keyOf, later, mailTo,
+  orderAt, pathOf, recordOf, sessionAt, standing, textOf, tokenTo,
+  tombstoneAt, world,
 } from "./job-rename-kit.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
 
@@ -327,7 +333,8 @@ test("26. Every lookup that names a closed address resolves to the " +
   }, async (w, where, _answer, { card }) => {
     const when = later(MINUTE);
     // Moved already: the balance can be spent at NEW.
-    const ledgerMoved = !w.stores.customers.data.get(creditKey(OLD));
+    const oldLedger = w.stores.customers.data.get(creditKey(OLD));
+    const ledgerMoved = !oldLedger || isTombstone(oldLedger);
     // From `freeze` until `drop-ledger` a claim gets criterion 30's MOVING
     // words (2026-12-16) and lands nowhere. Elsewhere it lands at NEW.
     const moving = bandOf(w) === "moving";
@@ -419,8 +426,8 @@ test("26. Every lookup that names a closed address resolves to the " +
     }, `${where}: NEW to the cent, the card claimed there but moving`);
     assert.deepEqual(await balances(w.stores, OLD), NONE,
       `${where}: OLD to the cent`);
-    assert.equal(w.stores.customers.data.get(creditKey(OLD)), undefined,
-      `${where}: no ledger at OLD`);
+    tombstoneAt(w.stores.customers, creditKey(OLD), "rename",
+      `${where}: the ledger at OLD`);
   });
 });
 
@@ -562,50 +569,85 @@ async (t) => {
     }));
 });
 
-// Pat's rename with the old record's delete landed and its answer lost.
+// Pat's rename with the old record's end landed and its answer lost,
+// cut before the new record's tag is cleared.
 const deleteLost = async (w) => {
-  const customers = faultyStore(w.stores.customers, (method, key) =>
-    (method === "delete" && key === customerKey(OLD) ? "lose" : null));
-
-  await asFarm(w, { stores: { ...w.stores, customers } });
-  assert.equal(await getCustomer(w.stores, OLD), null, "the delete landed");
+  await asFarm(w, { stores: endLost(w) });
+  assert.equal(await getCustomer(w.stores, OLD), null, "the end landed");
   assert.equal(recordOf(w.stores)?.end ?? null, null, "the job open");
 };
 
+// The rename's marks on the new record, which `drop-record` clears
+// with the tag (docs/resumable-jobs.md, `record` and `drop-record`).
+const MARKS = ["renamedFrom", "renamedBy", "renamedJob", "renamedEtag",
+  "renamedBase"];
+
+// A snapshot of `stored` with the marks left off the new record: what
+// the recall may change and nothing more.
+const unmarked = (shot) => JSON.stringify(JSON.parse(shot)
+  .map(([name, entries]) => [name, entries.map(([key, value]) => [key,
+    key === customerKey(NEW) ? Object.fromEntries(Object.entries(value)
+      .filter(([field]) => !MARKS.includes(field))) : value])]));
+
+// The two ways the rename is taken up after the lost answer.
+const RECALLS = {
+  "the jobs run": (w, when) => jobsAt(w, when),
+  "the farm's `jobs resume`": (w, when) => jobsCli(w, "resume",
+    ["rename", keyOf()], { when, envOf: ENV }),
+};
+
 test("28. A rename whose old record's delete landed with its answer lost " +
-  "is ended by the next jobs run with nothing more done, `finished`, so " +
-  "no record made at the old address is ever deleted by the job.",
+  "is ended `finished` by the next jobs run, or by the farm's `jobs " +
+  "resume`, which first clears the job's own tag from the new record and " +
+  "does nothing more, so no record made at the old address is ever " +
+  "deleted by the job and no stale-mark alert is ever raised for it.",
 async (t) => {
   quiet(t);
 
-  const w = await world(t);
+  for (const [name, recall] of Object.entries(RECALLS)) {
+    await t.test(name, async (s) => {
+      const w = await world(s);
 
-  await deleteLost(w);
+      await deleteLost(w);
+      assert.equal((await getCustomer(w.stores, NEW))?.renamedBy ?? null,
+        recordOf(w.stores).createdAt, "the new record tagged by the job");
 
-  const before = stored(w);
+      const before = stored(w);
 
-  await jobsAt(w, later(15 * MINUTE));
-  assert.deepEqual([recordOf(w.stores)?.end?.status,
-    recordOf(w.stores)?.end?.reason], ["ended", "finished"]);
-  assert.equal(stored(w), before, "nothing more done");
+      await recall(w, later(15 * MINUTE));
+      assert.deepEqual([recordOf(w.stores)?.end?.status,
+        recordOf(w.stores)?.end?.reason], ["ended", "finished"]);
 
-  // A stranger takes the old address, then the jobs and the farm try
-  // again.
-  const theirs = await accountAt(w, OLD, "Alex Newcomer");
-  const hash = addressHash(OLD);
-  const left = stored(w);
+      const next = await getCustomer(w.stores, NEW);
 
-  await jobsAt(w, later(HOUR));
-  await asFarm(w, { when: later(HOUR + MINUTE), resume: true });
-  await jobsAt(w, later(2 * HOUR));
-  assert.equal(stored(w), left, "the stranger's record, session and help " +
-    "message untouched");
-  assert.equal((await sessionAt(w.stores, theirs.id))?.email, OLD);
-  assert.ok(w.stores.customers.data.get(`support/${hash}/m9`));
-  assert.deepEqual([...w.stores.customers.data.keys()]
-    .filter((k) => k.startsWith(`support/${addressHash(NEW)}/`)),
-  [`support/${addressHash(NEW)}/m1`], "nothing of theirs at NEW");
-  assert.deepEqual(await balances(w.stores, NEW), HELD, "NEW to the cent");
+      assert.deepEqual(MARKS.filter((field) => next?.[field] !== undefined),
+        [], "the tag cleared, with the marks");
+      assert.equal(stored(w), unmarked(before), "nothing more done");
+
+      // A stranger takes the old address, then the jobs and the farm
+      // try again, past the end mark's hour and a day on.
+      const theirs = await accountAt(w, OLD, "Alex Newcomer");
+      const hash = addressHash(OLD);
+      const left = stored(w);
+
+      await jobsAt(w, later(HOUR));
+      await asFarm(w, { when: later(HOUR + MINUTE), resume: true });
+      for (const hours of [2, 3, 26, 27]) {
+        await jobsAt(w, later(hours * HOUR));
+      }
+      assert.equal(alertsOf(w, "job.rename.stale-mark").length, 0,
+        "no stale-mark alert");
+      assert.equal(stored(w), left, "the stranger's record, session and " +
+        "help message untouched");
+      assert.equal((await sessionAt(w.stores, theirs.id))?.email, OLD);
+      assert.ok(w.stores.customers.data.get(`support/${hash}/m9`));
+      assert.deepEqual([...w.stores.customers.data.keys()]
+        .filter((k) => k.startsWith(`support/${addressHash(NEW)}/`)),
+      [`support/${addressHash(NEW)}/m1`], "nothing of theirs at NEW");
+      assert.deepEqual(await balances(w.stores, NEW), HELD,
+        "NEW to the cent");
+    });
+  }
 });
 
 test("29. Once the job ends, the old address is an ordinary free address: " +

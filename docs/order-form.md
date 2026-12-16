@@ -931,12 +931,14 @@ oldest grant first. Each ledger function takes a `kind`, store credit
 by default, and touches that kind alone. A void takes store credit
 only, and a refund or the stranded sweep puts each kind back where it
 came from. `/api/me` reports `giftCard` beside `credit`. A rename, an
-email change or a merge moves the ledger to the new address
-(`mergeLedger`, logged as `credit.moved`): it freezes the old ledger
-with `movingTo` and `movingSince`, so every other write to it is
-refused and it reads as empty, copies it, then deletes it. A failed
-write to the new address leaves it frozen, and a rerun finishes a
-move cut short (2026-12-16: a failed write unfroze it). A rename or an
+email change or a merge moves the ledger to the new address (logged
+as `credit.moved`): it freezes the old ledger with `movingTo` and
+`movingSince`, so every other write to it is refused and it reads as
+empty, copies it, then ends it as a tombstone. A failed write to the
+new address leaves it frozen, and a rerun finishes a move cut short.
+A freeze no job can finish is finished from the two ledgers by
+lib/credit.mjs `finishMove` (2026-12-16: a failed write unfroze it,
+and `mergeLedger` moved a ledger outside a job and deleted it). A rename or an
 email change is the `rename` job (lib/rename-job.mjs,
 docs/resumable-jobs.md), whose freeze names it (`movingBy`) and whose
 steps the customer's next link, the farm's rerun or the jobs finish.

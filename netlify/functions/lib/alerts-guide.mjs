@@ -320,10 +320,55 @@ export const GUIDE = {
         "names. It moves the rest of the account to the new address.",
     ],
   },
+  "job.merge.move-refused": {
+    means: "A merge from the CLI stopped before moving the source's " +
+      "credit: another move or a deletion holds one of the two ledgers. " +
+      "Both accounts are as they were. Nothing is lost.",
+    action: "Finish the other move first, then resume the merge. The " +
+      "losing address stays closed to sign-in until this merge ends.",
+    steps: [
+      "Run bin/nff jobs stuck and finish the other job it lists for " +
+        "either address.",
+      "Run bin/nff jobs resume merge <key>, with the key this alert " +
+        "names. It moves the source's account onto the target.",
+    ],
+  },
+  "job.merge.tries": {
+    means: "A merge from the CLI failed on every try the site allows it, " +
+      "so the site stopped trying. What its earlier steps did stays " +
+      "done, and the losing address stays closed to sign-in until the " +
+      "merge ends. Once it has frozen both ledgers it cannot be dropped, " +
+      "only finished.",
+    action: "Fix the cause, then run it again.",
+    steps: [
+      "Run bin/nff jobs stuck to see the step and its last error.",
+      "Fix the cause the error names: a service down, or a record in a " +
+        "state the step did not expect.",
+      "Run bin/nff jobs resume merge <key>, with the key this alert " +
+        "names. It goes on from that step.",
+    ],
+  },
+  "job.merge.source-missing": {
+    means: "The account at a merge's source was removed outside the " +
+      "merge while it ran. The merge has ended: finished at the target " +
+      "if it had begun, or with nothing moved if it had not. The note " +
+      "says which, and what was not carried.",
+    action: "Nothing more to run, and nothing waits on the farm.",
+    steps: [
+      "A Resend contact not carried stays as its person left it, and a " +
+        "withdrawal there already holds at the target.",
+      "A Square customer not carried keeps its payments, so a refund of " +
+        "an order now at the target still finds its payment. When the " +
+        "note names the source's Square customer, merging it into the " +
+        "target's in Square is optional.",
+    ],
+  },
   "job.rename.stale-mark": {
     means: "A rename cut short before the base left its new account " +
       "marked, and the old address now holds another account or none. " +
-      "Nothing was moved, and the mark is cleared. The old address's " +
+      "Or a stopped run of a rename the farm dropped wrote the new " +
+      "account as it was dropped, and both addresses hold one. Nothing " +
+      "was moved, and the mark is cleared. The old address's " +
       "newsletter contact and Square customer were never moved.",
     action: "Check whose the old address is now, and finish the rename " +
       "by hand only for the same person.",
@@ -335,8 +380,9 @@ export const GUIDE = {
         "with bin/nff customers merge <old> <new> --apply.",
       "Change the old address to the new one in Resend and in Square " +
         "only where the contact is this person's.",
-      "Run bin/nff jobs drop rename <key>, with the key this alert " +
-        "names.",
+      "If bin/nff jobs stuck still lists a rename under the key this " +
+        "alert names, run bin/nff jobs drop rename <key>. A rename the " +
+        "farm dropped already needs nothing more.",
     ],
   },
   "rename.mark_cleared": {
@@ -451,16 +497,20 @@ export const GUIDE = {
   },
   "credit.moving_stuck": {
     means: "A customer's store credit and gift card money have been " +
-      "frozen for more than an hour, partway through a merge cut short, " +
-      "or a move frozen before the resumable jobs base. An email change " +
-      "or a rename finishes itself on the base and raises its own " +
-      "job.rename.* alerts instead. Nothing is lost, but the customer " +
-      "cannot spend it. The alert names both addresses, masked, once per " +
-      "move.",
-    action: "bin/nff groups credit <email> shows the ledger as moving. " +
-      "Run the move again: customers merge for a merge, or bin/nff " +
-      "customers rename <old> <new> --apply for a freeze from before the " +
-      "base.",
+      "frozen for more than an hour: a move that stopped after its " +
+      "credit was copied, named by its job and key, or a move frozen " +
+      "before the resumable jobs base. A merge, an email change or a " +
+      "rename otherwise finishes itself on the base and raises its own " +
+      "job.merge.* or job.rename.* alerts. Nothing is lost, but the " +
+      "customer cannot spend it. Once per move, the alert names the " +
+      "target, masked, with the job and the key for a copied move, " +
+      "or both addresses, masked, for one frozen before the base.",
+    action: "For an alert that names a job and a key, run bin/nff jobs " +
+      "heal <job> <key>, which finishes the move from the two ledgers " +
+      "alone. For one that names neither, bin/nff groups credit <email> " +
+      "shows the ledger as moving: run the move again, bin/nff " +
+      "customers merge <from> <into> --apply for a merge or bin/nff " +
+      "customers rename <old> <new> --apply for a rename.",
   },
   "credit.unspent": {
     means: "A buying group member's order (#471) was recorded with a " +

@@ -39,8 +39,8 @@ import { quiet } from "./giftcard-sales.mjs";
 import { SKU, STOCK } from "./job-checkout-kit.mjs";
 import { faultyStore, snapshot } from "./job-kit.mjs";
 import {
-  ENV, HELD, MINUTE, NEW, NOW, OLD, OTHER, THIRD, accountAt, asFarm,
-  balances, inEachWindow, jobsAt, later, pathOf, recordOf, world,
+  ENV, HELD, MINUTE, NEW, NOW, OLD, OTHER, THIRD, accountAt, asFarm, balances,
+  inEachWindow, isTombstone, jobsAt, later, pathOf, recordOf, world,
 } from "./job-rename-kit.mjs";
 import { cutAt, takenOverAt } from "./job-steps.mjs";
 
@@ -271,7 +271,7 @@ test("34, `resendLeftAt` alone. A withdrawal the old record holds only " +
     const old = w.stores.customers.data.get(customerKey(OLD));
 
     // Only a window where the old record still stands takes the write.
-    if (!old) return;
+    if (!old || isTombstone(old)) return;
     landed += 1;
 
     const left = later(MINUTE).toISOString();

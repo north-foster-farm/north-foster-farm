@@ -20,7 +20,7 @@
 
 import { randomInt } from "node:crypto";
 
-import { dropOldForms } from "./address-key.mjs";
+import { dropOldForms, isTombstone } from "./address-key.mjs";
 import { closedBy, currentAddress } from "./closed-address.mjs";
 import { audit } from "./group-log.mjs";
 import { memberKeyOf } from "./groups.mjs";
@@ -76,7 +76,9 @@ export const ensureMemberId = async (stores, email, {
   by, now = new Date(), pick = randomInt, apply = true,
 }) => {
   for (let n = 0; n < MAX_DRAWS; n++) {
-    const found = await stores.customers.getTagged(customerKey(email));
+    const tagged = await stores.customers.getTagged(customerKey(email));
+    // A tombstone a job left (base property 38) is no record.
+    const found = isTombstone(tagged?.value) ? null : tagged;
     const customer = found ? found.value : await getCustomer(stores, email);
 
     if (!customer) return null;
@@ -219,6 +221,14 @@ const queuedMember = async (stores, { id, email }) => {
   return customer && customer.memberId === id ? customer : null;
 };
 
+// Whether the record holding a queued code is a live merge's closed
+// source.
+const mergingAway = async (stores, { id, email }) => {
+  const held = await customerByMemberId(stores, id);
+
+  return (await closedBy(stores, held ? held.email : email))?.job === "merge";
+};
+
 // The jobs run's step: each code due set in Square, one at a time, the
 // longest waiting first, at most `max` of them and none started after
 // `ms` of real time (`clock`, for tests). -> { done, left }, done
@@ -245,6 +255,11 @@ export const drainSquareQueue = async (stores, {
     const key = squareQueueKey(entry.id);
     const by = entry.by && entry.by.role ? entry.by : { role: "member" };
     const tries = entry.tries + 1;
+
+    // A code held by a merge's closed source waits for the merge to
+    // end: the source's code then goes with its record, and the entry
+    // is dropped (#1044, the merge's criterion 26).
+    if (await mergingAway(stores, entry)) continue;
 
     try {
       const customer = await queuedMember(stores, entry);

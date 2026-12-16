@@ -171,6 +171,7 @@ const writesOf = async (t) => {
         "delete"].map((method) => [method, (key, value, ...rest) => {
         writes.push({
           method, at: `${name} ${key}`, ended: Boolean(value?.end),
+          tombstone: value?.tombstone === true,
         });
 
         return store[method](key, value, ...rest);
@@ -183,7 +184,8 @@ const writesOf = async (t) => {
   const marks = {
     record: find((x) => x.method === "create"
       && x.at === `customers ${customerKey(NEW)}`),
-    drop: find((x) => x.method === "delete"
+    // The old record's end: its swap to a tombstone (base property 38).
+    drop: find((x) => x.method === "swap" && x.tombstone
       && x.at === `customers ${customerKey(OLD)}`),
     end: find((x) => x.at === `jobs ${pathOf(OLD)}` && x.ended),
   };

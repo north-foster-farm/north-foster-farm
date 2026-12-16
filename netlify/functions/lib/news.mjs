@@ -464,7 +464,9 @@ export const importSubscribers = async (stores, rows, {
 
   // A row naming an address a rename closes stops the import before
   // anything is written (#1044 criterion 35).
-  for (const row of rows) await refuseClosed(stores, normalizeEmail(row.email));
+  for (const row of rows) {
+    await refuseClosed(stores, normalizeEmail(row.email), { now });
+  }
 
   for (const row of rows) {
     const address = normalizeEmail(row.email);
@@ -677,7 +679,7 @@ export const removeImported = async (stores, email, {
 } = {}) => {
   const address = normalizeEmail(email);
 
-  await refuseClosed(stores, address);
+  await refuseClosed(stores, address, { now });
 
   const customer = await getCustomer(stores, address);
   const report = { email: address, outcome: "none", cleared: [], dryRun };
@@ -996,6 +998,7 @@ export const moveContact = async (from, to, {
   env = process.env,
   fetchImpl = globalThis.fetch,
   apply = false,
+  left = null,
 } = {}) => {
   if (!audienceConfigured(env)) return "unconfigured";
 
@@ -1007,14 +1010,23 @@ export const moveContact = async (from, to, {
 
   if (!old) return "none";
   if (apply) {
-    if (!find(to)) {
+    const kept = find(to);
+
+    if (!kept) {
       await resend(env, fetchImpl, "POST", `/audiences/${id}/contacts`, {
         email: to,
         first_name: old.first_name || "",
         last_name: old.last_name || "",
         unsubscribed: !!old.unsubscribed,
       });
+    } else if (old.unsubscribed && !kept.unsubscribed) {
+      // Opted out wins (#1044, the merge's criterion 25).
+      await resend(env, fetchImpl, "PATCH", `/audiences/${id}/contacts/${
+        encodeURIComponent(to)}`, { unsubscribed: true });
     }
+    // The caller's record for `to` follows the contact it keeps, before
+    // the old contact goes, so a cut leaves the old one to say so again.
+    if (old.unsubscribed && left) await left();
     await resend(env, fetchImpl, "DELETE",
       `/audiences/${id}/contacts/${encodeURIComponent(from)}`);
   }

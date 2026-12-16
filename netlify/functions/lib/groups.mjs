@@ -123,7 +123,7 @@ export const setGroupHost = async (stores, key, email, {
   now = new Date(),
 } = {}) => {
   if (!groupOf(key)) throw new Error(`Unknown group "${key}".`);
-  if (email) await refuseClosed(stores, normalizeEmail(email));
+  if (email) await refuseClosed(stores, normalizeEmail(email), { now });
 
   const stored = (await getGroupRecord(stores, key)) || {
     key, code: null, codeSetAt: null, previous: [], host: null,
