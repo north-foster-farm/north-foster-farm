@@ -56,7 +56,6 @@ import { createHash } from "node:crypto";
 
 import terms from "../../../data/delivery.json" with { type: "json" };
 import aliases from "../../../data/skuAliases.json" with { type: "json" };
-import signatures from "../../../data/signatures.json" with { type: "json" };
 import {
   current, linesByCurrent,
 } from "../../../assets/scripts/order/lib/catalog.mjs";
@@ -66,7 +65,6 @@ import {
   addDays, label, parts, today,
 } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { METHODS } from "./checkout.mjs";
-import { company } from "./company.mjs";
 import {
   methodName, packetCounts, packingGroup, packingKind, placeOf, shortDay,
 } from "./describe.mjs";
@@ -84,7 +82,11 @@ import {
 } from "./records.mjs";
 import { resendAllowed } from "./resend-guard.mjs";
 import { mailLinks } from "./site.mjs";
-import { mark, wordmark } from "./slip-assets.mjs";
+import {
+  ALLER, CENTER, FIELD_ROWS, GREEN, INK, ITEM_WIDTH, LINE, M, RIGHT,
+  SLIP_THANKS, badge, column, itemRow, ledger, slipAddress, slipContacts,
+  slipHead, tableHead,
+} from "./slip-parts.mjs";
 import {
   farmChangedAfterPrint, farmPackingSlips,
 } from "./templates.mjs";
@@ -458,32 +460,14 @@ export const pickList = (entries) => {
 // sheet is the farm's alone: plain Helvetica in black and white, under
 // a black FARM COPY band, so none can go in a bag by mistake.
 
-const M = 54;
-const RIGHT = 612 - M;
-const CENTER = 306;
 const BOTTOM = 792 - 54;
-const LINE = 15;
-// The most lines one field or item name takes; past that it ends
-// in an ellipsis, so a long note can't run on for pages.
-export const FIELD_ROWS = 12;
 const LABEL_ROWS = 4;
 
 export const FARM_COPY = "FARM COPY · DON'T PACK";
 
-// The slip's colours: the site's $primary, which the logo, the emails
-// and the gate use; its body text; $gray-600; the green, faint, for
-// rules. The green prints as a dark gray in black and white.
-const GREEN = "#186243";
-const INK = "#212529";
-const MUTED = "#5e5e5f";
-const RULE = "#c5d6cc";
-const ALLER = { font: "aller" };
-
 // The slip's body ends here; its footer sits below, clear of the half
 // inch a printer may crop.
 const SLIP_BOTTOM = 664;
-// The Price column's right edge; Amount ends at the table's.
-const PRICE_X = RIGHT - 90;
 
 const stamp = (now) => new Intl.DateTimeFormat("en-US", {
   timeZone: tz, weekday: "short", month: "short", day: "numeric",
@@ -627,61 +611,14 @@ export const dueLines = (order, state, env) => [
     ? "cards" : w))])}.`,
 ];
 
-export const SLIP_THANKS = "Thank you for supporting local farms.";
-
-// The farm's address as it goes on an envelope, one line each.
-export const slipAddress = () => [
-  company.name, company.address.street,
-  `${company.address.city}, ${company.address.state} ${
-    company.address.zip}`,
-];
-
-// The phone, the sales address, the website and the Instagram handle,
-// from the site's data. The website is the sales address's domain.
-export const slipContacts = () => [
-  company.phone.display,
-  company.email,
-  company.email.split("@")[1],
-  `@${new URL(signatures.shared.instagram.url).pathname.replace(/\//g, "")}`,
-].join("  ·  ");
-
-const slipFooter = (doc) => {
-  doc.line(M, 680, RIGHT, 680, { width: 0.75, color: GREEN });
-  doc.text(SLIP_THANKS, CENTER, 698, {
-    ...ALLER, size: 11, bold: true, color: GREEN, align: "center",
-  });
-  doc.text(slipContacts(), CENTER, 714, {
-    ...ALLER, size: 9, color: INK, align: "center",
-  });
-  slipAddress().forEach((row, i) => doc.text(row, CENTER, 729 + i * 10.5, {
-    ...ALLER, size: 8, color: MUTED, align: "center",
-  }));
-};
-
 // The header on each page of a slip: the hen and wordmark, the order
 // number, the green stripe the site's header has.
 const slipSheet = (doc, { id }) => {
   let n = 0;
 
   return flow(() => {
-    doc.page();
     n += 1;
-
-    const w = doc.art(mark, M, 44, { height: 44, color: GREEN });
-
-    // The header's proportions (_header.scss, lg): the wordmark 20/48
-    // the hen's height, centered on it, 12/48 of it away.
-    doc.art(wordmark, M + w + 11, 66 - 44 * 20 / 96, {
-      height: 44 * 20 / 48, color: GREEN,
-    });
-    doc.text("Order", RIGHT, 60, {
-      ...ALLER, size: 9, color: MUTED, align: "right",
-    });
-    doc.text(id, RIGHT, 79, {
-      ...ALLER, size: 16, bold: true, color: GREEN, align: "right",
-    });
-    doc.rect(M, 98, RIGHT - M, 1.5, { fill: GREEN, stroke: 0 });
-    slipFooter(doc);
+    slipHead(doc, "Order", id);
     if (n === 1) return 104;
 
     doc.text("Your order (continued)", M, 130, {
@@ -694,20 +631,9 @@ const slipSheet = (doc, { id }) => {
 
 // PAID solid green, UNPAID an outline: apart at a glance, in colour
 // and in gray.
-const payBadge = (doc, state, x, top, w, h) => {
-  const color = state.paid ? 1 : GREEN;
-
-  // The outline drawn inside the box, so both line up with the stripe.
-  if (state.paid) doc.rect(x, top, w, h, { fill: GREEN, stroke: 0 });
-  else {
-    doc.rect(x + 1.25, top + 1.25, w - 2.5, h - 2.5, {
-      stroke: 2.5, color: GREEN,
-    });
-  }
-  doc.text(paidWord(state), x + w / 2, top + h / 2 + 8, {
-    ...ALLER, size: 22, bold: true, color, align: "center",
-  });
-};
+const payBadge = (doc, state, box) => badge(doc, {
+  word: paidWord(state), solid: state.paid,
+}, box);
 
 // An address as lines that never wrap or leave a ZIP alone: split at
 // the commas, the state and ZIP kept with their town.
@@ -721,29 +647,6 @@ export const addressLines = (place) => {
   return last.length ? [...parts, last.join(", ")] : parts;
 };
 
-// A column of the slip's details: a small label, then lines of text.
-// -> the y below it.
-const column = (doc, x, top, width, label, lines) => {
-  let y = top;
-
-  doc.text(label.toUpperCase(), x, y, {
-    ...ALLER, size: 8, bold: true, color: MUTED,
-  });
-  y += 16;
-  for (const [text, bold] of lines) {
-    for (const row of wrap(text, width, {
-      ...ALLER, size: bold ? 12 : 10.5, bold, rows: FIELD_ROWS,
-    })) {
-      doc.text(row, x, y, {
-        ...ALLER, size: bold ? 12 : 10.5, bold, color: INK,
-      });
-      y += bold ? 16 : 14;
-    }
-  }
-
-  return y;
-};
-
 const slipPage = (doc, order, env) => {
   const at = slipSheet(doc, { id: order.id });
   const where = placeOf(order);
@@ -754,7 +657,7 @@ const slipPage = (doc, order, env) => {
   doc.text("Your order", M, 146, {
     ...ALLER, size: 26, bold: true, color: GREEN,
   });
-  payBadge(doc, state, RIGHT - 150, 118, 150, 40);
+  payBadge(doc, state, [RIGHT - 150, 118, 150, 40]);
 
   let y = 178;
 
@@ -771,10 +674,10 @@ const slipPage = (doc, order, env) => {
   }
 
   const top = y + 30;
-  const left = column(doc, M, top, 220, "Customer", [
+  const left = column(doc, [M, top, 220], "Customer", [
     [c.name || "", true], [c.phone || ""], [c.email || ""],
   ].filter(([text]) => text));
-  const right = column(doc, M + 260, top, RIGHT - M - 260, where.name, [
+  const right = column(doc, [M + 260, top, RIGHT - M - 260], where.name, [
     [label(order.fulfilment.date), true],
     ...(where.window ? [[where.window]] : []),
     ...addressLines(where.place).map((row) => [row]),
@@ -786,39 +689,21 @@ const slipPage = (doc, order, env) => {
   // The items: a slim green header row, then each line's quantity,
   // name, unit price and amount.
   at.room(15 + LINE * 3);
-  doc.rect(M, at.y, RIGHT - M, 15, { fill: GREEN, stroke: 0 });
-  for (const [text, x, align] of [
-    ["Qty", M + 36, "right"], ["Item", M + 50, "left"],
-    ["Price", PRICE_X, "right"], ["Amount", RIGHT - 8, "right"],
-  ]) {
-    doc.text(text, x, at.y + 10.5, {
-      ...ALLER, size: 9, bold: true, color: 1, align,
-    });
-  }
+  tableHead(doc, at.y);
   at.y += 33;
 
   for (const l of order.lines) {
-    const rows = wrap(l.label, PRICE_X - 70 - M - 50, {
+    const rows = wrap(l.label, ITEM_WIDTH, {
       ...ALLER, size: 11, rows: LABEL_ROWS,
     });
     const each = l.unitPrice ?? l.lineTotal / l.qty;
 
     at.room(rows.length * LINE + 10);
-    doc.text(String(l.qty), M + 36, at.y, {
-      ...ALLER, size: 11, bold: true, color: INK, align: "right",
+    at.y = itemRow(doc, at.y, {
+      qty: String(l.qty), rows,
+      price: dollars(Math.round(each * 100)),
+      amount: dollars(Math.round(l.lineTotal * 100)),
     });
-    rows.forEach((row, i) => doc.text(row, M + 50, at.y + i * LINE, {
-      ...ALLER, size: 11, color: INK,
-    }));
-    doc.text(dollars(Math.round(each * 100)), PRICE_X, at.y, {
-      ...ALLER, size: 11, color: INK, align: "right",
-    });
-    doc.text(dollars(Math.round(l.lineTotal * 100)), RIGHT - 8, at.y, {
-      ...ALLER, size: 11, color: INK, align: "right",
-    });
-    at.y += rows.length * LINE - 4;
-    doc.line(M, at.y, RIGHT, at.y, { width: 0.5, color: RULE });
-    at.y += 18;
   }
 
   // The totals as one right-aligned ledger (James, 2026-10-24, round
@@ -838,24 +723,7 @@ const slipPage = (doc, order, env) => {
   }
   if (t.deliveryFee) lines.push(["Delivery fee", dollars(t.deliveryFee)]);
 
-  const LABEL_X = RIGHT - 70;
-  const row = (name, value, bold) => {
-    const size = bold ? 12 : 11;
-
-    doc.text(name, LABEL_X, at.y, {
-      ...ALLER, size, bold, color: INK, align: "right",
-    });
-    doc.text(value, RIGHT - 8, at.y, {
-      ...ALLER, size, bold, color: INK, align: "right",
-    });
-    at.y += LINE;
-  };
-  const RULE_X = LABEL_X
-    - widthOf("Total", { ...ALLER, size: 12, bold: true });
-  const gap = () => {
-    doc.line(RULE_X, at.y, RIGHT, at.y, { width: 0.5, color: RULE });
-    at.y += 21;
-  };
+  const { row, gap } = ledger(doc, at);
 
   at.room((lines.length + paid.length + 4) * LINE + 40);
   for (const [name, value] of lines) row(name, value);
@@ -1557,3 +1425,7 @@ export const changedAfterPrint = async (stores, {
 
   return sent;
 };
+
+// The words and limits the slip's parts hold, as this module has
+// always exported them.
+export { FIELD_ROWS, SLIP_THANKS, slipAddress, slipContacts };

@@ -1,23 +1,21 @@
 // A gift card's numbered receipt (#1029, docs/gift-cards.md, "What
-// goes out"), drawn with the packing slips' writer (lib/pdf.mjs) in
-// their look: the receipt number, the card's number, its value, the
-// date and state of the sale, how it was paid, and the no-expiry line.
-// Every sale gets one, which covers Rhode Island's rule for cards over
-// $50.
+// goes out"), on the customer's packing slip's page (James,
+// 2026-12-16: the receipt "should match" the slips), drawn from the
+// slip's own parts (lib/slip-parts.mjs): its header and footer, a
+// PAID badge, the card and its sale in two columns, the card as the
+// one item, and the totals. It carries the receipt number, the card's
+// number, its value, the date and state of the sale, how it was paid,
+// and the no-expiry line, and it names nobody. Every sale gets one,
+// which covers Rhode Island's rule for cards over $50.
 
 import terms from "../../../data/delivery.json" with { type: "json" };
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
-import { company } from "./company.mjs";
 import { NO_EXPIRY } from "./giftcard-mail.mjs";
-import { LETTER, pdf, wrap } from "./pdf.mjs";
-import { wordmark } from "./slip-assets.mjs";
-
-const GREEN = "#186243";
-const INK = "#212529";
-const MUTED = "#5e5e5f";
-const ALLER = { font: "aller" };
-const LEFT = 72;
-const WIDTH = LETTER.width - LEFT * 2;
+import { pdf, wrap } from "./pdf.mjs";
+import {
+  ALLER, GREEN, INK, ITEM_WIDTH, M, MUTED, RIGHT, badge, column, itemRow,
+  ledger, slipHead, tableHead,
+} from "./slip-parts.mjs";
 
 const STATES = { RI: "Rhode Island" };
 
@@ -40,43 +38,67 @@ export const paidBy = (payment) => {
     : "Card";
 };
 
-// The receipt's rows, label and value.
-const rowsOf = (card) => [
-  ["Receipt number", card.receipt],
-  ["Gift card number", card.number],
-  ["Value", dollars(card.amount)],
-  ["Date of sale", saleDay(card.soldAt)],
-  ["State of sale", STATES[card.state] || card.state],
-  ["Paid by", paidBy(card.payment)],
-];
+// The card and its sale, side by side. -> the y below the taller.
+const details = (doc, card, top) => Math.max(
+  column(doc, [M, top, 220], "Gift card", [
+    [`No. ${card.number}`, true], [`Value: ${dollars(card.amount)}`],
+  ]),
+  column(doc, [M + 260, top, RIGHT - M - 260], "Sale", [
+    [`Sold ${saleDay(card.soldAt)}`, true],
+    [`State of sale: ${STATES[card.state] || card.state}`],
+  ]),
+);
+
+// The card as the table's one item. -> the y below it.
+const item = (doc, card, top) => {
+  const value = dollars(card.amount);
+
+  tableHead(doc, top);
+
+  return itemRow(doc, top + 33, {
+    qty: "1", price: value, amount: value,
+    rows: wrap(`Gift card No. ${card.number}`, ITEM_WIDTH, {
+      ...ALLER, size: 11,
+    }),
+  });
+};
+
+// What was owed, what was paid and how. -> the y below it.
+const totals = (doc, card, top) => {
+  const at = { y: top };
+  const { row, gap } = ledger(doc, at);
+  const value = dollars(card.amount);
+
+  row("Subtotal", value);
+  gap();
+  row("Total", value, true);
+  row(`Paid by ${paidBy(card.payment)}`, `-${value}`);
+  gap();
+  row("Due", dollars(0), true);
+
+  return at.y;
+};
 
 // One card's receipt, on a page of its own. -> the PDF's bytes.
 export const receiptPdf = (card) => {
   const doc = pdf({ title: `Receipt ${card.receipt}` });
-  let top = 72;
 
-  doc.page();
-  doc.art(wordmark, LEFT, top, { height: 14, color: GREEN });
-  top += 48;
-  doc.text("Gift card receipt", LEFT, top, {
-    ...ALLER, size: 20, bold: true, color: GREEN,
+  slipHead(doc, "Receipt", card.receipt);
+  doc.text("Gift card receipt", M, 146, {
+    ...ALLER, size: 24, bold: true, color: GREEN,
   });
-  top += 36;
-  for (const [name, value] of rowsOf(card)) {
-    doc.text(name, LEFT, top, { ...ALLER, size: 11, color: MUTED });
-    doc.text(value, LEFT + 160, top, { ...ALLER, size: 11, bold: true,
-      color: INK });
-    top += 22;
+  badge(doc, { word: "PAID", solid: true }, [RIGHT - 150, 118, 150, 40]);
+  doc.text(`Paid by ${paidBy(card.payment)}. Thank you!`, M, 178, {
+    ...ALLER, size: 12, color: INK,
+  });
+
+  let y = totals(doc, card, item(doc, card, details(doc, card, 208) + 14))
+    + 20;
+
+  for (const line of wrap(NO_EXPIRY, RIGHT - M, { ...ALLER, size: 10 })) {
+    doc.text(line, M, y, { ...ALLER, size: 10, color: MUTED });
+    y += 14;
   }
-  top += 14;
-  for (const line of wrap(NO_EXPIRY, WIDTH, { size: 11, ...ALLER })) {
-    doc.text(line, LEFT, top, { ...ALLER, size: 11, color: INK });
-    top += 16;
-  }
-  top += 20;
-  doc.text(`${company.name}, ${company.address.street}, ${
-    company.address.city}, ${company.address.state} ${company.address.zip}`,
-  LEFT, top, { ...ALLER, size: 9, color: MUTED });
 
   return doc.bytes();
 };
