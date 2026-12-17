@@ -588,8 +588,11 @@ const beforeBalances = (order) => order.totals.total
   + (order.totals.credit || 0) + (order.totals.giftCard || 0);
 
 // What the account's credit paid (#1029, the copy deck's A6): an
-// order it covers says so, then one row, "Credit", both kinds together
-// (2026-12-15: a row for each kind, gift card first).
+// order it covers says so, then the order's total before the credit,
+// the credit, both kinds together, and what was paid in money, so the
+// three add up (James, 2026-12-16: a lone "Credit: $25" left the
+// amount unclear. 2026-12-15: a row for each kind, gift card first).
+// He approved the words that day.
 const balancesPaid = (order) => {
   const t = order.totals;
   const used = (t.giftCard || 0) + (t.credit || 0);
@@ -598,7 +601,11 @@ const balancesPaid = (order) => {
 
   return [
     ...(t.total ? [] : [p(balanceNote(used, 0))]),
-    list([`Credit: ${dollars(used)}`]),
+    list([
+      `Order total: ${dollars(beforeBalances(order))}`,
+      `Credit: −${dollars(used)}`,
+      ...(t.total ? [`Paid: ${dollars(t.total)}`] : []),
+    ]),
   ];
 };
 
@@ -2767,9 +2774,18 @@ export const summaryLine = (order) =>
   `${order.fulfilment.date} ` +
   `${order.customer.email}`;
 
+// A paragraph with one link in it: `before`, the link's `words`, then
+// `after`. A site address written in an email is a link (James,
+// 2026-12-16), and the plain text reads the same words.
+const pLinked = (before, words, url, after = "") => ({
+  text: `${before}${words}${after}`,
+  html: `<p>${inline(before)}<a href="${escape(url)}" style="color:${
+    GREEN}">${escape(words)}</a>${inline(after)}</p>`,
+});
+
 // The blocks every email here is made of, for the emails kept in a
 // module of their own (lib/mail-kit.mjs, #1029).
 Object.assign(kit, {
-  p, heading, button, list, mono, row, render, firstName, contactUrl,
-  customerFooter, quoted,
+  p, pLinked, heading, button, list, mono, row, render, firstName,
+  contactUrl, customerFooter, quoted,
 });

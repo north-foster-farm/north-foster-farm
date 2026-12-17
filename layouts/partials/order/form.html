@@ -141,6 +141,13 @@
       <h3 class="order-result-label">Order summary</h3>
       <ul class="order-result-list">
         <li><span>Order number:</span> <strong data-out="orderId"></strong></li>
+        {{- /* Only for an order credit paid toward (James,
+             2026-12-16: the credit went unsaid): its total before the
+             credit, then the credit, so the payment under them adds
+             up. form/result.js fillCredit. He approved the words that
+             day. */}}
+        <li data-out="beforeRow" hidden><span>Order total:</span> <strong data-out="before"></strong></li>
+        <li data-out="creditRow" hidden><span>Credit:</span> <strong data-out="credit"></strong></li>
         <li>
           <span>Payment details:</span> <strong data-out="total"></strong>
           <span>paid with</span> <strong data-out="how"></strong>

@@ -767,10 +767,14 @@ async () => {
   // $20 by card, $25 of gift card money and $10 of store credit.
   const part = await placed({ owned: 1_000, gift: 2_500, claimedTotal: 2_000 });
 
+  // (2026-12-16, P2: the total before the credit, the credit and what
+  // was paid, in place of a lone "Credit: $35".)
   holds("confirmation", part.confirmation, [
     "Thanks, Pat. Your payment of $20 came through and your order is " +
       "confirmed.",
-    "Credit: $35",
+    "Order total: $55",
+    "Credit: −$35",
+    "Paid: $20",
   ]);
   holds("farm notice", part.notice, [
     "Store credit −$10", "Gift card −$25", "Total $20",
@@ -789,8 +793,13 @@ async () => {
   holds("confirmation", whole.confirmation, [
     "Thanks, Pat. Your order is confirmed.",
     "Your credit covers this order: $55, nothing to pay.",
-    "Credit: $55",
+    "Order total: $55",
+    "Credit: −$55",
   ]);
+  for (const [body, lines] of bodies(whole.confirmation)) {
+    assert.ok(!lines.some((line) => /^Paid:/.test(line)),
+      `covered whole, no Paid line (${body})`);
+  }
   holds("farm notice", whole.notice, [
     "Store credit −$20", "Gift card −$35", "Total $0",
   ]);

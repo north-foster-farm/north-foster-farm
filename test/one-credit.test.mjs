@@ -564,7 +564,11 @@ test("7. The customer's order email and the account's order view show " +
     && /^New order/.test(m.subject));
 
   assert.ok(confirmation, "the confirmation went");
-  shows("confirmation", confirmation, "Credit: $35");
+  // The total before it, the credit and the rest paid (2026-12-16, P2;
+  // this was a lone "Credit: $35").
+  shows("confirmation", confirmation, "Order total: $60");
+  shows("confirmation", confirmation, "Credit: −$35");
+  shows("confirmation", confirmation, "Paid: $25");
   lacks("confirmation", confirmation, /^(?:Store credit|Gift card)\b/);
 
   const changed = mailTemplates.orderChanged(run.order, {

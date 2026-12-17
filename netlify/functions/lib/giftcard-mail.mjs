@@ -14,7 +14,8 @@ import { subjectOf, typed } from "./typed-text.mjs";
 import "./templates.mjs";
 
 const {
-  p, heading, button, list, mono, row, render, firstName, contactUrl,
+  p, pLinked, heading, button, list, mono, row, render, firstName,
+  contactUrl,
   customerFooter, quoted,
 } = kit;
 
@@ -56,10 +57,24 @@ export const giverOf = (card) => {
   return (card.buyer && card.buyer.name) || "";
 };
 
-// What a card with no message says in its place. Draft.
-export const receivedLine = (site) => `You've received a ${company.name} ` +
-  `gift card. Add it to your account at ${shortSite(site)}/gift-cards/` +
-  "redeem with the code below.";
+// What a card with no message says in its place, around the redeem
+// page's address. Draft.
+const RECEIVED = [
+  `You've received a ${company.name} gift card. Add it to your account at `,
+  " with the code below.",
+];
+
+// The redeem page as an email writes it: "northfosterfarm.com/
+// gift-cards/redeem".
+const redeemShown = (site) => `${shortSite(site)}/gift-cards/redeem`;
+
+export const receivedLine = (site) =>
+  `${RECEIVED[0]}${redeemShown(site)}${RECEIVED[1]}`;
+
+// The same line as a block, its address a link to the page (James,
+// 2026-12-16: it was plain text).
+const received = (site) => pLinked(RECEIVED[0], redeemShown(site),
+  `${site}/gift-cards/redeem/`, RECEIVED[1]);
 
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -111,7 +126,7 @@ export const giftCard = (card, code, { links = {} } = {}) => {
   ];
 
   blocks.push(...(card.message ? said(giver, typed(card.message))
-    : [p(receivedLine(links.site))]), p(NEVER_ACTIVATED));
+    : [received(links.site)]), p(NEVER_ACTIVATED));
   blocks.push(
     button("Add this gift card to your account", redeemUrl(links.site, code)),
     p("Your email address is your account with us. Sign in any time with a " +

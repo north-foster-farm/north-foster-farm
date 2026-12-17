@@ -55,6 +55,15 @@
 //   and the credit covers the products, never the card.
 // K, L and O sign in with canned answers (support/account-page.mjs),
 // and the order each sends is held in the browser with a refusal.
+// - P1. The order-placed panel of an order credit paid toward shows
+//   "Order total" ([data-out='before']) and "Credit: −$N"
+//   ([data-out='credit']) above the payment line, adding up to it.
+//   Covered whole, the two rows and the payment line as before. No
+//   credit: neither row. Signed in with canned answers, the order is
+//   placed for real against the fake payment drivers without `use`
+//   (the canned credit is not the server's), and its answer is given
+//   the credit the page took: the server's own answer, its totals
+//   alone moved.
 
 import { readFileSync } from "node:fs";
 
@@ -67,6 +76,7 @@ import {
 import {
   OrderPage, expect, paymentFakes, test, uniqueEmail,
 } from "./support/order.mjs";
+import { orderLimitHeaders } from "./support/staging.mjs";
 
 const PHONE = { width: 390, height: 844 };
 const WHAT = "[data-gift-what]";
@@ -87,6 +97,11 @@ const CREDIT_ROW = "[data-cart-credit]";
 const BALANCES_NOTE = "[data-balances-note]";
 // O's words, a draft for the owner.
 const NO_CARDS_BY_CREDIT = "Credit can't be used to buy gift cards.";
+// P1's row labels, drafts for the owner.
+const P1 = { before: "Order total:", credit: "Credit:" };
+
+// 2500 -> "$25", 1250 -> "$12.50".
+const usd = (n) => `$${n % 100 ? (n / 100).toFixed(2) : n / 100}`;
 
 // Signed in, with `credit` cents of credit. -> the canned answers'
 // state (set `me` to change what /api/me answers next)
@@ -709,5 +724,106 @@ test.describe("gift cards in the cart, the owner's sign-off", () => {
     await expect(page.locator("#onfarm-date")).toBeEnabled();
     await expect(page.locator(GIFT.line)).toHaveCount(1);
     await expect(note).toBeHidden();
+  });
+
+  test("P1. Everything looks okay, except I think the usage of credit and " +
+    "the amount of credit used is still unclear.", async ({
+    page, context, baseURL, request,
+  }) => {
+    test.skip(!(await paymentFakes(request)).square,
+      "places an order against the fake payment drivers");
+
+    const USED = 500;
+    const state = await withCredit(page, { context, baseURL }, USED);
+    const order = new OrderPage(page);
+    const out = (name) => order.result.locator(`[data-out='${name}']`);
+    let real = null;
+
+    // The page's order, sent on without the credit it chose, as one
+    // paid in full by card; its answer, given that credit back.
+    await page.route("**/api/orders", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+
+      const { use, ...sent } = route.request().postDataJSON();
+      const answer = await route.fetch({
+        headers: { ...route.request().headers(), ...orderLimitHeaders() },
+        postData: JSON.stringify({ ...sent,
+          claimedTotal: sent.claimedTotal + (use ? USED : 0) }),
+      });
+
+      real = await answer.json();
+      expect(answer.status(), JSON.stringify(real)).toBe(200);
+
+      return route.fulfill({ response: answer, json: { ...real, totals: {
+        ...real.totals, credit: USED, total: real.totals.total - USED,
+      } } });
+    });
+    await order.open({ eggs: 2 });
+    await order.contact({ email: uniqueEmail("signoff-p") });
+    await order.firstDate("onfarm");
+    await expect(page.locator(CREDIT_BOX)).toBeChecked();
+    await order.openCard();
+    await order.card();
+    await order.submit.click();
+    await expect(order.result).toBeVisible();
+
+    // Toward: total, credit, then the payment, which add up.
+    const whole = real.totals.total;
+
+    await expect(out("beforeRow")).toBeVisible();
+    await expect(out("beforeRow")).toContainText(P1.before);
+    await expect(out("before")).toHaveText(usd(whole));
+    await expect(out("creditRow")).toBeVisible();
+    await expect(out("creditRow")).toContainText(P1.credit);
+    await expect(out("credit")).toHaveText(`−${usd(USED)}`);
+    await expect(out("total")).toHaveText(usd(whole - USED));
+
+    const at = await out("orderId").evaluate((id) => {
+      const rows = [...id.closest("ul").children];
+      const find = (name) => rows.findIndex((li) => li.matches(
+        `[data-out='${name}']`) || !!li.querySelector(`[data-out='${name}']`));
+
+      return [find("beforeRow"), find("creditRow"), find("total")];
+    });
+
+    expect(at[0] < at[1] && at[1] < at[2], `in order: ${at}`).toBe(true);
+
+    // Covered whole: the two rows, the payment line as it was.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    state.me = { signedIn: true, customer: CUSTOMER, credit: 100_000 };
+    await openAccount(page, { context, baseURL }, { me: state.me });
+    await page.route("**/api/orders", (route) => (route.request().method()
+      === "POST" ? route.fulfill({ json: { ...real,
+        totals: { ...real.totals, credit: whole, total: 0 },
+        payment: { via: "credit", method: "credit", brand: null,
+          last4: null, wallet: null, receiptUrl: null } } })
+      : route.fallback()));
+    await order.open({ eggs: 2 });
+    await order.contact({ email: uniqueEmail("signoff-p") });
+    await order.firstDate("onfarm");
+    await expect(order.total).toHaveText("$0");
+    await order.submit.click();
+    await expect(order.result).toBeVisible();
+    await expect(out("before")).toHaveText(usd(whole));
+    await expect(out("credit")).toHaveText(`−${usd(whole)}`);
+    await expect(out("total")).toBeVisible();
+
+    // No credit used: neither row.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await openAccount(page, { context, baseURL }, {
+      me: { signedIn: true, customer: CUSTOMER },
+    });
+    await page.route("**/api/orders", (route) => (route.request().method()
+      === "POST" ? route.fulfill({ json: real }) : route.fallback()));
+    await order.open({ eggs: 2 });
+    await order.contact({ email: uniqueEmail("signoff-p") });
+    await order.firstDate("onfarm");
+    await order.openCard();
+    await order.card();
+    await order.submit.click();
+    await expect(order.result).toBeVisible();
+    await expect(out("beforeRow")).toBeHidden();
+    await expect(out("creditRow")).toBeHidden();
+    await expect(out("total")).toHaveText(usd(whole));
   });
 });

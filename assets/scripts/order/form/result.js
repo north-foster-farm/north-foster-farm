@@ -100,6 +100,22 @@ const fillCards = (node, view, data) => {
   block.hidden = false;
 };
 
+// The credit an order used, both kinds as one (James, 2026-12-16):
+// the order's total before it and the credit, above the payment.
+// Neither row shows for an order that used none.
+const fillCredit = (node, totals, fill) => {
+  const used = (totals.credit || 0) + (totals.giftCard || 0);
+
+  for (const name of ["beforeRow", "creditRow"]) {
+    const row = qs(node, `[data-out='${name}']`);
+
+    if (row) row.hidden = !used;
+  }
+  if (!used) return;
+  fill("before", dollars(totals.total + used));
+  fill("credit", `−${dollars(used)}`);
+};
+
 // How the order is received: its type, where and when. Emailed gift
 // cards alone have none of the three (James, 2026-12-16: the rows
 // stood blank), so the section goes and the Gift cards list says
@@ -119,6 +135,7 @@ const fillPlaced = (node, view, data, fill) => {
   fill("name", data.customer.firstName || data.customer.name);
   fill("email", data.customer.email);
   fill("total", dollars(data.totals.total));
+  fillCredit(node, data.totals, fill);
   fill("orderId", data.orderId);
   fill("how", paidWith(data.payment));
   fillReceiving(node, view, data.fulfilment, fill);
