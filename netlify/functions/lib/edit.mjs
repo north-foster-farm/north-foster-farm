@@ -48,6 +48,7 @@ import {
   applyChange, canChange, knownLines, planChange, publicOrder,
 } from "./account.mjs";
 import { refundOrder } from "./admin.mjs";
+import { nameParts } from "./auth.mjs";
 import { attemptKey, CheckoutError, METHODS } from "./checkout.mjs";
 import {
   buyingFor, lockGroupOf, memberTerms, retag,
@@ -106,10 +107,8 @@ export const payloadFor = (order, body = {}) => {
   return {
     customer: {
       ...order.customer,
-      firstName: order.customer.firstName
-        || order.customer.name.split(/\s+/)[0],
-      lastName: order.customer.lastName
-        || order.customer.name.split(/\s+/).slice(1).join(" "),
+      firstName: nameParts(order.customer)[0],
+      lastName: nameParts(order.customer)[1],
       phone: c.phone || order.customer.phone,
       contact: c.contact || order.customer.contact,
     },

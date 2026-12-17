@@ -351,8 +351,8 @@ describe("the welcome's greeting", () => {
     assert.equal(hi({ lastName: "Sample", name: "Sample" }), "Hi,");
   });
 
-  it("takes the first word of name only when there is neither", () => {
-    assert.equal(hi({ name: "Pat Example" }), "Hi Pat,");
+  it("greets by the whole name when there is neither", () => {
+    assert.equal(hi({ name: "Pat Example" }), "Hi Pat Example,");
     assert.equal(hi({ firstName: "", lastName: "", name: "" }), "Hi,");
   });
 });

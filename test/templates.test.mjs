@@ -208,8 +208,8 @@ describe("the greeting", () => {
     o.customer.firstName = "Mary Ann";
     o.customer.name = "Mary Ann Smith";
     assert.match(orderConfirmed(o).html, /Thanks, Mary Ann\./);
-    assert.match(orderConfirmed(order()).html, /Thanks, Pat\./,
-      "an order from before the split still greets by the first word");
+    assert.match(orderConfirmed(order()).html, /Thanks, Pat Example\./,
+      "an order from before the split greets by its name as typed");
   });
 
   it("escapes what the customer typed", () => {
@@ -228,15 +228,16 @@ describe("order confirmed", () => {
     const m = orderConfirmed(order(), { orderUrl: url, links });
 
     assert.equal(m.subject, "Your order is confirmed");
-    has(m.text, "Thanks, Pat. Your payment of $67 came through and your " +
-      "order is confirmed.");
+    has(m.text, "Thanks, Pat Example. Your payment of $67 came through " +
+      "and your order is confirmed.");
     assert.match(m.text, new RegExp(`View or edit this order: ${url}`));
   });
 
   it("tells a pickup its time is set, with its window's times", () => {
     const m = orderConfirmed(order("onfarm"), { orderUrl: url, links });
 
-    has(m.text, "Thanks, Pat. We received your payment of $62, and your " +
+    has(m.text, "Thanks, Pat Example. We received your payment of $62, " +
+      "and your " +
       "pick-up time is set. Your order is confirmed.");
     assert.match(m.text,
       /- When: Thursday, October 8, 9:00 AM – 12:00 PM\n/);
@@ -654,7 +655,7 @@ describe("order changed and canceled", () => {
     const m = orderChanged(o, { orderUrl: url, links });
 
     assert.equal(m.subject, "Your order is updated");
-    assert.match(m.text, /Pat, your order has been updated\./);
+    assert.match(m.text, /Pat Example, your order has been updated\./);
     assert.match(m.text, /Order number: NFF-2610-ABCD\n/);
     assert.doesNotMatch(m.text, /\nOrder details\n/, "no heading here");
     has(m.text, "Where will we find your cooler? Side porch\n");
