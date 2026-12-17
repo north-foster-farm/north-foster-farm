@@ -95,7 +95,7 @@ const art = (name) => {
 };
 
 // A long string as lines that keep to 80 columns.
-const pieces = (s) => {
+export const pieces = (s) => {
   const out = [];
 
   for (let i = 0; i < s.length; i += 72) out.push(`  "${s.slice(i, i + 72)}",`);

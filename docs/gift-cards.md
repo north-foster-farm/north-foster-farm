@@ -317,6 +317,25 @@ card is attached, with the same link as a QR code. A card with no
 message, anonymous or not, says in its place that a North Foster Farm
 gift card was received and how to add it (2026-12-15).
 
+**How the PDFs look** (James, 2026-12-16). The card's page opens with
+the certificate the farm issued by hand as No. 2026-001, redrawn: the
+hen in its arc, the wordmark, the heading in Montserrat Black Italic,
+"REDEEMABLE FOR:", the value in green, the rule for a signature and
+"NO. <number>". Each part sits where it sat on that certificate
+(`lib/giftcard-pdf.mjs`). Under it are who the card is for, the
+message, the code, where to add it, the QR code and the no-expiry
+line, in a panel joined to the certificate, so one cut from the
+letter page takes both. The heading says "GIFT CARD", the site's one
+term. The owner's signature is drawn over its rule from
+`assets/images/gift-card-signature.jpg`, which James said to
+include. After changing that file or a font, run
+`node bin/card-assets.mjs`.
+Montserrat is embedded from `static/fonts/montserrat-*.woff`, cut
+down to basic Latin, under the SIL Open Font License
+(`montserrat-license.txt`). The receipt is drawn on the packing
+slip's page, from the slip's own parts (`lib/slip-parts.mjs`). The
+market sheet of blank cards keeps the slips' look for now.
+
 **Across devices.** An account's cart follows its customer to other
 devices, without its gift cards for now: the copy sent up keeps only
 lines with a SKU, so no device gets a card line half-formed, and a

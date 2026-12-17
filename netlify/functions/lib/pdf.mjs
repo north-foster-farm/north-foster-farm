@@ -1,8 +1,10 @@
 // A small PDF writer for the packing slips (#292): US Letter pages of
-// text, rules, boxes and filled vector art. Text is in the two
-// standard Helvetica faces, which every PDF reader carries, or in the
-// site's Aller, regular and bold, embedded whole in the file only
-// when a page uses it. Text is WinAnsi (Windows-1252); a character
+// text, rules, boxes, filled vector art and JPEGs. Text is in the two
+// standard Helvetica faces, which every PDF reader carries, or in an
+// embedded face, each whole in the file only when a page uses it: the
+// site's Aller, regular and bold, and the gift card's Montserrat,
+// SemiBold and Black Italic, cut down to basic Latin (#1029). Text is
+// WinAnsi (Windows-1252); a character
 // outside it prints as "?". A colour is a gray level (0 black, 1
 // white) or "#rrggbb". The output is the same bytes for the same
 // calls.
@@ -17,6 +19,7 @@
 
 import { deflateSync } from "node:zlib";
 
+import * as cardAssets from "./card-assets.mjs";
 import * as assets from "./slip-assets.mjs";
 import { readWoff } from "./ttf.mjs";
 
@@ -86,28 +89,38 @@ const CODE_CHARS = Array.from({ length: 224 }, (_, i) => {
   return Object.keys(HIGH).find((ch) => HIGH[ch] === c) || null;
 });
 
-// Aller, read from its WOFF files the first time a slip needs it.
-let aller = null;
+// The embedded faces and the WOFF file each is read from, the first
+// time a page needs it.
+const EMBEDDED = {
+  F3: () => assets.regular, F4: () => assets.bold,
+  F5: () => cardAssets.semibold, F6: () => cardAssets.blackItalic,
+};
+const loaded = new Map();
 
-const allerFaces = () => {
-  // Each face's file compressed once, as every PDF embeds it the same.
-  const face = (b64) => {
-    const font = readWoff(Buffer.from(b64, "base64"));
+// A face's file compressed once, as every PDF embeds it the same.
+const embedded = (name) => {
+  if (!loaded.has(name)) {
+    const font = readWoff(Buffer.from(EMBEDDED[name](), "base64"));
 
-    return { ...font, packed: deflateSync(font.file).toString("latin1") };
-  };
+    loaded.set(name, {
+      ...font, packed: deflateSync(font.file).toString("latin1"),
+    });
+  }
 
-  aller ||= { regular: face(assets.regular), bold: face(assets.bold) };
-
-  return aller;
+  return loaded.get(name);
 };
 
-// A face: "F1" Helvetica, "F2" its bold, "F3" Aller, "F4" its bold.
-const faceOf = ({ bold = false, font = "helvetica" } = {}) => {
-  if (font === "aller") return bold ? "F4" : "F3";
-  if (font !== "helvetica") throw new Error(`pdf: no font ${font}`);
+// A font's faces, regular then bold: Helvetica, Aller, and Montserrat
+// in the one weight each name has.
+const FACES = {
+  helvetica: ["F1", "F2"], aller: ["F3", "F4"], montserrat: ["F5", "F5"],
+  "montserrat-black-italic": ["F6", "F6"],
+};
 
-  return bold ? "F2" : "F1";
+const faceOf = ({ bold = false, font = "helvetica" } = {}) => {
+  if (!FACES[font]) throw new Error(`pdf: no font ${font}`);
+
+  return FACES[font][bold ? 1 : 0];
 };
 
 // A Helvetica width for a character outside ASCII: its own from WIDE,
@@ -134,8 +147,7 @@ function charWidth(ch, face) {
   const key = `${face}${ch}`;
 
   if (!wideCache.has(key)) {
-    wideCache.set(key, face === "F3" || face === "F4"
-      ? allerFaces()[face === "F4" ? "bold" : "regular"].advance(c)
+    wideCache.set(key, EMBEDDED[face] ? embedded(face).advance(c)
       : helveticaWide(ch, face === "F2"));
   }
 
@@ -146,9 +158,14 @@ function charWidth(ch, face) {
 const measure = (chars, size, face) =>
   chars.reduce((w, ch) => w + charWidth(ch, face), 0) * size / 1000;
 
-// The width of `text` in points.
-export const widthOf = (text, { size = 10, ...font } = {}) =>
-  measure([...printable(text)], size, faceOf(font));
+// The width of `text` in points. With `track`, the space between its
+// characters counts and the space after its last does not.
+export const widthOf = (text, { size = 10, track = 0, ...font } = {}) => {
+  const chars = [...printable(text)];
+
+  return measure(chars, size, faceOf(font))
+    + track * Math.max(chars.length - 1, 0);
+};
 
 export const ELLIPSIS = "…";
 
@@ -255,9 +272,39 @@ const embed = (add, face) => {
   }] /Encoding /WinAnsiEncoding /FontDescriptor ${descriptor} 0 R >>`);
 };
 
+// A JPEG's width, height and colour channels, from its frame header
+// (a start-of-frame marker, FFC0 to FFCF but for C4, C8 and CC).
+const jpegSize = (file) => {
+  let at = 2;
+
+  if (file[0] !== 0xff || file[1] !== 0xd8) throw new Error("pdf: not a JPEG");
+  while (at + 9 < file.length) {
+    const marker = file[at + 1];
+    const frame = marker >= 0xc0 && marker <= 0xcf
+      && ![0xc4, 0xc8, 0xcc].includes(marker);
+
+    if (frame) {
+      return {
+        height: file.readUInt16BE(at + 5), width: file.readUInt16BE(at + 7),
+        channels: file[at + 9],
+      };
+    }
+    at += 2 + file.readUInt16BE(at + 2);
+  }
+  throw new Error("pdf: a JPEG with no frame");
+};
+
+// An embedded JPEG, as the file is: a PDF reader decodes it.
+const picture = (add, { file, width, height, channels }) => add(
+  `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${
+    height} /ColorSpace /${channels === 1 ? "DeviceGray" : "DeviceRGB"
+  } /BitsPerComponent 8 /Filter /DCTDecode /Length ${
+    file.length} >>\nstream\n${file.toString("latin1")}\nendstream`);
+
 export const pdf = ({ title = "", size = LETTER } = {}) => {
   const pages = [];
   const used = new Set();
+  const pictures = new Map();
   let ops = null;
   const y = (top) => size.height - top;
   const need = () => {
@@ -276,21 +323,24 @@ export const pdf = ({ title = "", size = LETTER } = {}) => {
     },
 
     // `align` is left, right (x is the right edge) or center. `shade`
-    // is the older name for a gray `color`.
+    // is the older name for a gray `color`. `track` is points of space
+    // added after each character, as letter spacing.
     text(value, x, top, {
       size: pt = 10, bold = false, font = "helvetica", align = "left",
-      shade = 0, color = shade,
+      shade = 0, color = shade, track = 0,
     } = {}) {
       need();
 
       const face = faceOf({ bold, font });
-      const w = widthOf(value, { size: pt, bold, font });
+      const w = widthOf(value, { size: pt, bold, font, track });
       const left = align === "right" ? x - w : align === "center"
         ? x - w / 2 : x;
 
       used.add(face);
       ops.push(`BT ${paint(color)} /${face} ${num(pt)} Tf ${
-        num(left)} ${num(y(top))} Td ${literal(value)} Tj ET 0 g`);
+        track ? `${num(track)} Tc ` : ""}${num(left)} ${
+        num(y(top))} Td ${literal(value)} Tj${
+        track ? " 0 Tc" : ""} ET 0 g`);
     },
 
     line(x1, top1, x2, top2, { width = 0.75, shade = 0, color = shade } = {}) {
@@ -328,6 +378,26 @@ export const pdf = ({ title = "", size = LETTER } = {}) => {
       return bw * s;
     },
 
+    // A JPEG (a Buffer of the file) drawn `width` points wide from its
+    // top left, its height in proportion. A grayscale or RGB one: a
+    // CMYK file would print inverted. -> its height in points.
+    image(file, x, top, { width }) {
+      need();
+      if (!pictures.has(file)) {
+        pictures.set(file, {
+          file, ...jpegSize(file), name: `Im${pictures.size + 1}`,
+        });
+      }
+
+      const shown = pictures.get(file);
+      const height = width * shown.height / shown.width;
+
+      ops.push(`q ${num(width)} 0 0 ${num(height)} ${num(x)} ${
+        num(y(top + height))} cm /${shown.name} Do Q`);
+
+      return height;
+    },
+
     bytes() {
       if (!pages.length) this.page();
 
@@ -346,11 +416,17 @@ export const pdf = ({ title = "", size = LETTER } = {}) => {
           "/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"),
       };
 
-      if (used.has("F3")) fonts.F3 = embed(add, allerFaces().regular);
-      if (used.has("F4")) fonts.F4 = embed(add, allerFaces().bold);
+      for (const name of Object.keys(EMBEDDED)) {
+        if (used.has(name)) fonts[name] = embed(add, embedded(name));
+      }
 
+      // A document with no picture is byte for byte what it was before
+      // pictures could be drawn.
+      const drawn = [...pictures.values()]
+        .map((shown) => `/${shown.name} ${picture(add, shown)} 0 R`);
       const resources = `<< /Font << ${Object.entries(fonts)
-        .map(([name, id]) => `/${name} ${id} 0 R`).join(" ")} >> >>`;
+        .map(([name, id]) => `/${name} ${id} 0 R`).join(" ")} >>${
+        drawn.length ? ` /XObject << ${drawn.join(" ")} >>` : ""} >>`;
       const kids = [];
 
       for (const page of pages) {

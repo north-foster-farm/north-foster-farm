@@ -1,8 +1,12 @@
 // A gift card as a PDF (#1029, the copy deck's B1), drawn with the
-// packing slips' writer (lib/pdf.mjs) in their look: the hen's
-// wordmark, Aller and the brand green. One card attached to the email
-// that carries its code, or a sheet of blank cards for a market,
-// eight to a page, to print and cut along the lines.
+// packing slips' writer (lib/pdf.mjs). One card on a page of its own,
+// attached to the email that carries its code: the certificate the
+// farm issued by hand as No. 2026-001, redrawn (James, 2026-12-16:
+// "I want that to be how all the gift cards that we mail and print
+// look"), over what its holder needs to use it. Or a sheet of blank
+// cards for a market, eight to a page, to print and cut along the
+// lines, still in the slips' look: the wordmark, Aller and the brand
+// green.
 
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
 import { company } from "./company.mjs";
@@ -10,9 +14,10 @@ import { cardBalance, shownCode } from "./giftcard-records.mjs";
 import {
   NO_EXPIRY, giverOf, redeemUrl, shortSite,
 } from "./giftcard-mail.mjs";
+import { signature } from "./card-assets.mjs";
 import { LETTER, pdf, wrap } from "./pdf.mjs";
 import { qrArt } from "./qr.mjs";
-import { wordmark } from "./slip-assets.mjs";
+import { mark, wordmark } from "./slip-assets.mjs";
 
 const GREEN = "#186243";
 const INK = "#212529";
@@ -121,16 +126,142 @@ const drawCard = (doc, { card, code, site }, { x, top, k }) => {
     top + s(PAD + 6), { ...ALLER, size: s(7), color: MUTED, align: "right" });
 };
 
-// One card on its own page, twice the sheet's size, for the email
-// that carries its code. -> the PDF's bytes.
+// --- The one card: certificate No. 2026-001, redrawn ------------------
+//
+// The certificate was one picture, 2470 by 1008 pixels. Each part is
+// placed by where its ink sat in that picture, so the page matches it:
+// `px` below are its pixels. The type is Montserrat, SemiBold and
+// Black Italic, sized by its capitals' height in the picture and
+// letter-spaced to each line's width there.
+
+const CERT = {
+  x: 54, top: 54, width: LETTER.width - 108, px: 2470, rows: 1008,
+};
+const PT = CERT.width / CERT.px;
+const pt = (px) => px * PT;
+const across = (px) => CERT.x + pt(px);
+const down = (px) => CERT.top + pt(px);
+
+// The certificate's green, its hairline border and the rule its
+// signature sits on, as sampled from the picture.
+const CERT_GREEN = "#1f7b54";
+const HAIR = "#56615d";
+const SIGN_RULE = "#bec2c1";
+const SEMIBOLD = { font: "montserrat" };
+const BLACK_ITALIC = { font: "montserrat-black-italic" };
+
+// The one term the site has for the thing; the certificate of 2026
+// said "GIFT CERTIFICATE".
+const HEADING = "GIFT CARD";
+
+// The owner's signature, when the repository holds it
+// (bin/card-assets.mjs): the card is whole without it.
+const SIGNED = signature ? Buffer.from(signature, "base64") : null;
+
+// The farm's side: the hen in its arc, the wordmark and the address.
+const farmSide = (doc) => {
+  doc.art(mark, across(377), down(139), {
+    height: pt(470), color: CERT_GREEN,
+  });
+  doc.art(wordmark, across(200), down(670), {
+    height: pt(62), color: CERT_GREEN,
+  });
+  doc.text(company.email.split("@")[1].toUpperCase(), across(615.5),
+    down(804), { ...SEMIBOLD, size: 7.87, track: 0.44, align: "center" });
+};
+
+// The card's side: what it is, what it is worth, the signature's
+// rule and the card's number.
+const cardSide = (doc, card) => {
+  doc.text(HEADING, across(1834), down(316), {
+    ...BLACK_ITALIC, size: 18.66, track: 0.29, align: "center",
+  });
+  doc.text("REDEEMABLE FOR:", across(1832), down(494), {
+    ...SEMIBOLD, size: 10.2, track: 0.88, align: "center",
+  });
+  doc.text(dollars(cardBalance(card)), across(1832), down(600), {
+    ...BLACK_ITALIC, size: 17.2, align: "center", color: CERT_GREEN,
+  });
+  doc.line(across(1337), down(820), across(2331), down(820), {
+    width: 0.3, color: SIGN_RULE,
+  });
+  if (SIGNED) doc.image(SIGNED, across(1540), down(725), { width: pt(590) });
+  doc.text(`NO. ${card.number}`, across(2391), down(933), {
+    ...SEMIBOLD, size: 7.29, track: 0.89, align: "right",
+    color: CERT_GREEN,
+  });
+};
+
+// The certificate at the top of the page, inside its hairline border.
+const certificate = (doc, card) => {
+  doc.rect(across(35), down(34), pt(2398), pt(938), {
+    stroke: 0.25, color: HAIR,
+  });
+  farmSide(doc);
+  cardSide(doc, card);
+};
+
+// Under it, what the holder needs, in a panel joined to the
+// certificate so one cut takes both and the code goes with the card
+// (James, 2026-12-16: whoever gets it cuts it out): who it is for,
+// the message, the code, where to add it, a QR that goes there, and
+// the no-expiry line.
+const QR_SIDE = 96;
+const INSET = 18;
+
+// Who the card is for and its message. -> the y below them.
+const greeting = (doc, face, { left, top, width }) => {
+  let at = top;
+
+  if (face.name) {
+    doc.text(face.name, left, at, { ...ALLER, size: 14, color: INK });
+    at += 20;
+  }
+  if (!face.message) return at;
+
+  return lines(doc, face.message, {
+    x: left, top: at, width, gap: 15, size: 11, rows: 4, ...ALLER,
+    bold: true, color: INK,
+  });
+};
+
+const holderPart = (doc, { card, code, site }) => {
+  const edge = down(972);
+  const left = across(35) + INSET;
+  const right = across(2433) - INSET;
+  const width = right - left - QR_SIDE - 24;
+  const top = edge + 32;
+  let at = greeting(doc, faceOf(card), { left, top, width }) + 12;
+
+  doc.art(qrArt(redeemUrl(site, code)), right - QR_SIDE, edge + INSET, {
+    height: QR_SIDE,
+  });
+  doc.text("Gift card code", left, at, { ...ALLER, size: 9, color: MUTED });
+  doc.text(shownCode(code), left, at + 22, {
+    size: 19, bold: true, color: INK,
+  });
+  at = lines(doc, `Add it to your account at ${shortSite(site)}/gift-cards/` +
+    "redeem, or scan the QR code.", {
+    x: left, top: at + 44, width, gap: 14, size: 10.5, rows: 2, ...ALLER,
+    color: INK,
+  });
+  at = lines(doc, NO_EXPIRY, {
+    x: left, top: Math.max(at, edge + INSET + QR_SIDE + 8) + 8,
+    width: right - left, gap: 12, size: 9, rows: 2, ...ALLER, color: MUTED,
+  });
+  doc.rect(across(35), edge, pt(2398), at - edge + 4, {
+    stroke: 0.25, color: HAIR,
+  });
+};
+
+// One card on its own page, for the email that carries its code.
+// -> the PDF's bytes.
 export const cardPdf = (card, code, { site }) => {
   const doc = pdf({ title: `Gift card No. ${card.number}` });
-  const k = 1.75;
 
   doc.page();
-  drawCard(doc, { card, code, site }, {
-    x: (LETTER.width - CARD.w * k) / 2, top: 72, k,
-  });
+  certificate(doc, card);
+  holderPart(doc, { card, code, site });
 
   return doc.bytes();
 };
