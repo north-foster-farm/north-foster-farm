@@ -888,7 +888,8 @@ describe("gift cards, step 3 (#1029)", () => {
       now: new Date("2027-01-02T15:00:00Z"),
     });
 
-    assert.equal(next.card.number, "2027-001", "each year counts from 001");
+    assert.equal(next.card.number, "2027-0001",
+      "each year counts from 0001");
   });
 
   it("2. A code has 16 characters from the passes' alphabet. The card "
@@ -1414,7 +1415,7 @@ describe("gift cards, step 3 (#1029)", () => {
         assert.match(line, dollars(cents), `${row.number}: ${line}`);
       }
     }
-    assert.equal(said.some((l) => l.includes("2027-001")), false,
+    assert.equal(said.some((l) => l.includes("2027-0001")), false,
       "only 2026's cards");
     assert.ok(said.some((l) => dollars(13000).test(l)),
       `the outstanding total: ${said.join("\n")}`);
