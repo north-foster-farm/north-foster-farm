@@ -407,10 +407,11 @@ you've used enough of your credit to make room."
 
 ## Paying with credit
 
-Nothing applies by itself. The order page's Place your order pane
-shows a signed-in customer with credit one checkbox, "Use credit
-($95)", for both kinds together, unchecked at first, and none to a
-customer with no credit. Checked, the cart shows one row, "Credit",
+The order page's Place your order pane shows a signed-in customer
+with credit one checkbox, "Use credit ($95)", for both kinds
+together, checked when it first shows (James, 2026-12-16: it was
+unchecked, "nothing applies by itself"), and none to a customer with
+no credit. The customer's uncheck stays. Checked, the cart shows one row, "Credit",
 above the total, and the request carries `use: { credit: true,
 giftCard: true }`. Unchecked, both are false. (2026-12-15: a box and
 a row for each balance, "Use gift card balance ($50)" and "Use store
@@ -770,8 +771,9 @@ the build, then review by qa and security.
 8. A full refund returns the store credit, then the gift card money,
    then the money payment, each to where it came from. A partial
    refund takes them in that order.
-9. The order page shows one checkbox, "Use credit ($95)", unchecked,
-   for a signed-in customer who holds either kind, with both kinds'
+9. The order page shows one checkbox, "Use credit ($95)", checked at
+   first (James, 2026-12-16: it was unchecked), for a signed-in
+   customer who holds either kind, with both kinds'
    sum and no expiry date. A customer with no credit sees none.
    (2026-12-15: a checkbox for each balance.)
 10. Checking the box redraws the cart with one "Credit" row and a

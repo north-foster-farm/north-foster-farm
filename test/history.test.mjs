@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  fileName, howOf, ordersCsv, receiptsCsv,
+  fileName, howOf, ordersCsv, receiptsCsv, statusOf,
 } from "../assets/scripts/account/lib/history.mjs";
 
 // Every file starts with a byte-order mark, for Excel.
@@ -73,6 +73,25 @@ describe("ordersCsv", () => {
 
     assert.match(row, /,Picked up,On-farm pickup,/);
     assert.match(row, /,8\.00$/);
+  });
+
+  // The owner's sign-off (2026-12-16), M.
+  it("M. a finished order of emailed gift cards says Sent by email, " +
+    "not Picked up", () => {
+    const done = (method) => order({
+      status: "fulfilled", fulfilment: { method },
+    });
+    const [, row] = rows(ordersCsv([done("email")], NY));
+
+    assert.equal(statusOf(done("email")), "Sent by email");
+    assert.match(row, /,Sent by email,/);
+    assert.doesNotMatch(row, /Picked up/);
+    assert.equal(statusOf(done("delivery")), "Delivered");
+    for (const method of ["onfarm", "scheduled", "group"]) {
+      assert.equal(statusOf(done(method)), "Picked up", method);
+    }
+    assert.equal(statusOf(order({ status: "paid",
+      fulfilment: { method: "email" } })), "Paid", "not yet sent");
   });
 
   it("says Canceled with one L", () => {

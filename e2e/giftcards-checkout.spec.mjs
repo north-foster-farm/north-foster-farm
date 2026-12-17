@@ -137,7 +137,7 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     "signed-in customer holds, unchecked, each with its amount and no " +
     "expiry date (2026-12-15: store credit never expires). A customer " +
     "with no balance sees neither. (Later on 2026-12-15: one box for " +
-    "both, \"Use credit ($N)\".)", async ({
+    "both, \"Use credit ($N)\".) (2026-12-16: checked at first.)", async ({
     page, context, browser, baseURL, stockScope,
   }) => {
     await signIn(page, context, holder);
@@ -147,7 +147,9 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
 
     await order.open({ whole: 3 });
     await expect(store).toBeVisible();
-    await expect(store).not.toBeChecked();
+    // Checked when it first shows (the owner's sign-off, 2026-12-16;
+    // this said unchecked).
+    await expect(store).toBeChecked();
     await expect(page.locator(GIFT_BOX)).toBeHidden();
     await expect.poll(() => labelOf(store))
       .toBe(`Use credit (${dollars(HELD)})`);
@@ -181,11 +183,17 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     await order.open({ whole: 3 });
     await unfoldCart(order);
 
-    const before = (await order.total.textContent()).trim();
     const check = page.locator(CREDIT_BOX);
     const line = order.cart.locator("[data-cart-credit]");
 
+    // Checked at first (2026-12-16), so the row is there on load:
+    // unchecked, the total is the whole amount.
+    await expect(line).toBeVisible();
+    await check.uncheck();
     await expect(line).toBeHidden();
+
+    const before = (await order.total.textContent()).trim();
+
     await check.check();
     await expect(line).toBeVisible();
     await expect(line).toHaveText(cartRow("Credit", HELD));
@@ -214,6 +222,10 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     await expect(theirs.feeRow).toBeVisible();
     // The cart redrawn for the delivery, past the markup's placeholder.
     await expect(theirs.fee).not.toHaveText("+$0");
+    // The box starts checked (2026-12-16): unchecked, the total is
+    // what is owed.
+    await fresh.locator(CREDIT_BOX).uncheck();
+    await expect(theirs.cart.locator("[data-cart-credit]")).toBeHidden();
 
     const fee = cents((await theirs.fee.textContent()).trim());
     const owed = cents((await theirs.total.textContent()).trim());
@@ -267,7 +279,8 @@ test.describe("checkout chooses a balance (#1029, step 2)", () => {
     await unfoldCart(order);
     await expect.poll(() => labelOf(box))
       .toBe(`Use credit (${dollars(HELD)})`);
-    await box.check();
+    // Checked when it first shows (2026-12-16): no click.
+    await expect(box).toBeChecked();
     await expect(order.cart.locator("[data-cart-credit]")).toBeVisible();
     await expect(order.cart).not.toContainText(EXPIRY);
     expect(await labelOf(box)).not.toMatch(EXPIRY);

@@ -384,9 +384,11 @@ test("R2-8. On the account page, a card's sent day is the day in the " +
   "farm's time zone (America/New_York), not UTC: sent at 23:30 Eastern " +
   "on 2026-12-15 it shows December 15, and at 00:30 Eastern on " +
   "2026-12-16 it shows December 16.", () => {
-  // 23:30 and 00:30 Eastern Standard Time, UTC-5.
-  const late = cardState(sentLine("2026-12-16T04:30:00.000Z"), TZ);
-  const early = cardState(sentLine("2026-12-16T05:30:00.000Z"), TZ);
+  // 23:30 and 00:30 Eastern Standard Time, UTC-5, read days later: on
+  // the day itself a card reads "sent today" (2026-12-16, N).
+  const later = new Date("2026-12-20T15:00:00.000Z");
+  const late = cardState(sentLine("2026-12-16T04:30:00.000Z"), TZ, later);
+  const early = cardState(sentLine("2026-12-16T05:30:00.000Z"), TZ, later);
 
   assert.ok(late.includes("December 15"), `23:30: ${late}`);
   assert.ok(!late.includes("December 16"), `23:30: ${late}`);

@@ -56,11 +56,16 @@ const cell = (value) => {
 const csv = (rows) => `\uFEFF${rows.map((r) => r.map(cell).join(","))
   .join("\r\n")}\r\n`;
 
-// A finished order was delivered only if it went by delivery; the
-// rest were picked up (copy's #158 review; the wording is a draft).
+// How a finished order that was not delivered ended: emailed gift
+// cards alone were sent (James, 2026-12-16: it said "Picked up"), the
+// rest were picked up.
+const DONE = { email: "Sent by email" };
+
+// A finished order was delivered only if it went by delivery (copy's
+// #158 review; the wording is a draft).
 export const statusOf = (order) => (order.status === "fulfilled"
   && order.fulfilment && order.fulfilment.method !== "delivery"
-  ? "Picked up"
+  ? DONE[order.fulfilment.method] || "Picked up"
   : STATUS[order.status] || order.status);
 
 // "Delivery", "On-farm pickup" or "Pickup days, {place}". The

@@ -1,6 +1,7 @@
 // A member's store credit (#471): signed in, the account page shows
-// the group and the balance; on the order page the credit comes off
-// once the member checks its box (#1029) and, covering the order,
+// the group and the balance; on the order page the credit comes off,
+// its box checked when it first shows (#1029; 2026-12-16), and,
+// covering the order,
 // places it with nothing charged, at a round chosen under Group orders
 // (#749).
 // Runs on the local build with fake payments and on staging against
@@ -80,8 +81,10 @@ test.describe("a member's credit (#471)", () => {
         .not.toContainEqual(expect.stringMatching(`^${SERIES}-`));
       await order.contact({ first: "Credit", email });
 
-      // $55 of credit covers it once chosen: nothing to pay, no card.
-      await page.locator("input[type=checkbox][data-use-credit]").check();
+      // $55 of credit covers it, the box checked when it first shows
+      // (2026-12-16; it took a click): nothing to pay, no card.
+      await expect(page.locator("input[type=checkbox][data-use-credit]"))
+        .toBeChecked();
 
       const note = page.locator("[data-credit-note]");
 

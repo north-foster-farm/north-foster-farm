@@ -6,14 +6,20 @@
 import { cardWhere } from "../../order/lib/gift-lines.mjs";
 import { label, today } from "../../order/lib/zoned.mjs";
 
-export const cardState = (line, timeZone) => {
+// "today" on the day its email went, as the confirmation says "by
+// email today" (James, 2026-12-16), and the day's name after it.
+const sentOn = (sentAt, timeZone, now) => {
+  const day = today(new Date(sentAt), timeZone);
+
+  return day === today(now, timeZone) ? "today" : label(day);
+};
+
+export const cardState = (line, timeZone, now = new Date()) => {
   const g = line.giftCard;
 
   if (line.held && !g.sentAt) return cardWhere(g, "", true);
   if (g.by !== "email") return `printed for ${g.to}`;
-  if (g.sentAt) {
-    return `to ${g.to}, sent ${label(today(new Date(g.sentAt), timeZone))}`;
-  }
+  if (g.sentAt) return `to ${g.to}, sent ${sentOn(g.sentAt, timeZone, now)}`;
 
   return `to ${g.to}, by email on ${label(g.on)}`;
 };

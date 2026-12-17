@@ -1046,13 +1046,17 @@ export class OrderForm {
   }
 
   // The one credit box while the account holds any, none while a paid
-  // order is being changed.
+  // order is being changed or the cart holds gift cards alone.
   renderBalances() {
     const s = this.state;
+
+    // Credit pays for no gift card: alone, they leave it nothing to pay.
+    const any = !!this.gifts && this.gifts.count() > 0;
 
     drawBalances(this.form, {
       held: { credit: s.credit, giftCard: s.giftCard },
       shown: s.signedIn && !s.editing,
+      cards: { any, only: any && this.lines().length === 0 },
     });
   }
 

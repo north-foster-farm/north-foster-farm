@@ -42,6 +42,19 @@
 // - J. Off the order page, a saved cart of gift cards alone shows the
 //   header's cart link [data-cart-link], its badge counting one a
 //   card, named "Your cart, N item(s)"; cards and products add up.
+// - K. For a signed-in customer with credit, "Use credit"
+//   ([data-use-credit]) is checked the first time it shows, so the
+//   cart's "Credit" row ([data-cart-credit]) and the lower total show
+//   on load, and the order posts `use` { credit: true, giftCard: true }.
+//   An uncheck stays through adding a product and changing the way,
+//   and posts both false. No credit: no box and no `use`.
+// - L. Gift cards alone: no box, no "Credit" row and no `use`. A
+//   product brings the box back, as the customer last left it.
+// - O. With a gift card in the cart and credit held, the pane says
+//   "Credit can't be used to buy gift cards." ([data-balances-note]),
+//   and the credit covers the products, never the card.
+// K, L and O sign in with canned answers (support/account-page.mjs),
+// and the order each sends is held in the browser with a refusal.
 
 import { readFileSync } from "node:fs";
 
@@ -67,6 +80,49 @@ const RECEIVING_WORDS =
   /Receiving your order|Order type:|Pick-up address:|Date and time:/;
 // The account head's words on credit, now its info button's tooltip.
 const NO_EXPIRY = "Your credit has no expiration date and carries no fees.";
+// The Place your order pane's credit box, its pane and the cart's row.
+const CREDIT_BOX = "input[type=checkbox][data-use-credit]";
+const BALANCES = "[data-balances]";
+const CREDIT_ROW = "[data-cart-credit]";
+const BALANCES_NOTE = "[data-balances-note]";
+// O's words, a draft for the owner.
+const NO_CARDS_BY_CREDIT = "Credit can't be used to buy gift cards.";
+
+// Signed in, with `credit` cents of credit. -> the canned answers'
+// state (set `me` to change what /api/me answers next)
+const withCredit = (page, { context, baseURL }, credit) => openAccount(page,
+  { context, baseURL }, {
+    me: { signedIn: true, customer: CUSTOMER, ...(credit ? { credit } : {}) },
+  });
+
+// "$12.50" -> 1250.
+const centsIn = async (locator) => Math.round(100 * Number(
+  (await locator.textContent()).replace(/[^\d.]/g, "")));
+
+// Presses Place your order and holds the request with a refusal: ->
+// the body it sent. The server never sees it.
+const sentBody = async (page, order) => {
+  let body = null;
+
+  await page.route("**/api/orders", (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    body = route.request().postDataJSON();
+
+    return route.fulfill({
+      status: 422, json: { errors: { payment: "Held by the test." } },
+    });
+  });
+  await order.submit.click();
+  await expect.poll(() => body).not.toBeNull();
+  await page.unroute("**/api/orders");
+
+  return body;
+};
+
+// One more, or one fewer, of a product, pressed as a tap would.
+const step = (order, name, by) => order.item(name)
+  .locator(by > 0 ? ".order-qty-add" : ".order-qty-step [data-step='-1']")
+  .evaluate((el) => el.click());
 
 // The caps, as the dialog's amount error names them.
 const caps = () => JSON.parse(readFileSync(
@@ -484,5 +540,174 @@ test.describe("gift cards in the cart, the owner's sign-off", () => {
     await page.evaluate(() => localStorage.clear());
     await page.reload();
     await expect(cartLink).toBeHidden();
+  });
+
+  test("K. I believe it should be checked by default if there is credit. " +
+    "Also, the cart tab does not seem to update when that box is " +
+    "checked. I would expect the cart to update its total",
+  async ({ page, context, baseURL }) => {
+    const state = await withCredit(page, { context, baseURL }, 500);
+    const order = new OrderPage(page);
+    const box = page.locator(CREDIT_BOX);
+    const row = order.cart.locator(CREDIT_ROW);
+
+    await order.open({ eggs: 2 });
+    await cartShown(order);
+
+    // Checked as it first shows, and the cart already counts it.
+    await expect(box).toBeVisible();
+    await expect(box).toBeChecked();
+    await expect(row).toBeVisible();
+
+    const first = await centsIn(order.total);
+
+    await order.contact({ first: "Credit" });
+    await order.firstDate("onfarm");
+    await order.openCard();
+    await order.card();
+    expect((await sentBody(page, order)).use, "by default").toEqual({
+      credit: true, giftCard: true,
+    });
+
+    // Unchecked: the row goes and the total is whole again.
+    await box.uncheck();
+    await expect(row).toBeHidden();
+    expect(await centsIn(order.total), "the credit was off the total")
+      .toBe(first + 500);
+
+    // The uncheck stays through another product and another way.
+    await step(order, "eggs", 1);
+    await expect(box).not.toBeChecked();
+    await order.method("delivery");
+    await expect(box).not.toBeChecked();
+    await order.method("onfarm");
+    await order.firstDate("onfarm");
+    await expect(box).not.toBeChecked();
+    await expect(row).toBeHidden();
+    expect((await sentBody(page, order)).use, "unchecked").toEqual({
+      credit: false, giftCard: false,
+    });
+
+    // Checked again: the row is back.
+    await box.check();
+    await expect(row).toBeVisible();
+
+    // No credit: no box, and no `use` posted.
+    state.me = { signedIn: true, customer: CUSTOMER };
+    await page.reload();
+    await expect(page.locator("#onfarm-date")).toBeEnabled();
+    await expect(box).toBeHidden();
+    await expect(row).toBeHidden();
+    await order.firstDate("onfarm");
+    await order.openCard();
+    await order.card();
+    expect(await sentBody(page, order), "no credit").not.toHaveProperty(
+      "use");
+  });
+
+  test("L. I placed an order for another gift card, single gift card " +
+    "here, and I paid $25 with credit. ... The credit doesn't seem to " +
+    "have been deducted from the header and still appears against my " +
+    "account.", async ({ page, context, baseURL }) => {
+    await withCredit(page, { context, baseURL }, 2500);
+
+    const order = new OrderPage(page);
+    const box = page.locator(CREDIT_BOX);
+    const row = order.cart.locator(CREDIT_ROW);
+
+    // An empty cart shows the box, checked.
+    await order.open();
+    await expect(box).toBeVisible();
+    await expect(box).toBeChecked();
+
+    // Gift cards alone: no box, no row, no `use`.
+    await giftAdded(page, ROBIN);
+    await cartShown(order);
+    await expect(box).toBeHidden();
+    await expect(page.locator(BALANCES).locator("[data-balance]"))
+      .toBeHidden();
+    await expect(row).toBeHidden();
+    await expect(order.total).toHaveText("$50");
+    await order.contact({ first: "Credit" });
+    await order.openCard();
+    await order.card();
+    expect(await sentBody(page, order), "cards alone").not.toHaveProperty(
+      "use");
+
+    // A product brings it back, checked; the last one gone hides it.
+    await step(order, "eggs", 1);
+    await expect(box).toBeVisible();
+    await expect(box).toBeChecked();
+    await expect(row).toBeVisible();
+    await step(order, "eggs", -1);
+    await expect(box).toBeHidden();
+    await expect(row).toBeHidden();
+
+    // An uncheck survives the box going and coming back.
+    await step(order, "eggs", 1);
+    await box.uncheck();
+    await step(order, "eggs", -1);
+    await expect(box).toBeHidden();
+    await step(order, "eggs", 1);
+    await expect(box).toBeVisible();
+    await expect(box).not.toBeChecked();
+    await expect(row).toBeHidden();
+  });
+
+  test("O. if the order contained other items other than gift cards, the " +
+    "use credit button the checkbox should be there. And it just needs " +
+    "to be very clear that gift cards can't be used to pay for other " +
+    "gift cards. The UI needs to indicate that somehow.",
+  async ({ page, context, baseURL }) => {
+    const state = await withCredit(page, { context, baseURL }, 10_000);
+    const order = new OrderPage(page);
+    const box = page.locator(CREDIT_BOX);
+    const row = order.cart.locator(CREDIT_ROW);
+    const note = page.locator(BALANCES).locator(BALANCES_NOTE);
+    const CARD = 25;
+
+    // No gift card: no line.
+    await order.open({ eggs: 1 });
+    await cartShown(order);
+    await expect(box).toBeVisible();
+    await expect(note).toBeHidden();
+
+    // A card beside the product: the line, under the box, and the
+    // credit takes the product but never the card.
+    await giftAdded(page, { by: "print", to: "Sam Example",
+      amount: String(CARD) });
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText(NO_CARDS_BY_CREDIT);
+    await expect(box).toBeVisible();
+    expect(await note.evaluate((el, sel) => {
+      const shown = document.querySelector(sel);
+
+      return shown.getBoundingClientRect().bottom
+        <= el.getBoundingClientRect().top + 1;
+    }, CREDIT_BOX), "the line under the box").toBe(true);
+    await expect(box).toBeChecked();
+    await expect(order.total, "the card alone is owed")
+      .toHaveText(`$${CARD}`);
+    await box.uncheck();
+
+    const whole = await centsIn(order.total);
+
+    await box.check();
+    await expect(row).toBeVisible();
+    expect(await centsIn(row), "the credit row, the product alone")
+      .toBe(whole - CARD * 100);
+
+    // Gift cards alone: the line without the box.
+    await step(order, "eggs", -1);
+    await expect(box).toBeHidden();
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText(NO_CARDS_BY_CREDIT);
+
+    // No credit: no line.
+    state.me = { signedIn: true, customer: CUSTOMER };
+    await page.reload();
+    await expect(page.locator("#onfarm-date")).toBeEnabled();
+    await expect(page.locator(GIFT.line)).toHaveCount(1);
+    await expect(note).toBeHidden();
   });
 });

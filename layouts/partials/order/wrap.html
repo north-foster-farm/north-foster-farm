@@ -33,13 +33,17 @@
   <legend class="h2" tabindex="-1"><span class="text-nowrap">Place your order</span></legend>
 <div class="order-pane">
 {{/* The account's credit (#1029): one box for both kinds since
-     2026-12-15 (it was a box for each), unchecked, so nothing applies
-     by itself. form/balances.js fills the label and shows it. */}}
+     2026-12-15 (it was a box for each), checked as it shows (James,
+     2026-12-16; it was unchecked). form/balances.js fills the label
+     and shows it. */}}
 <div class="order-balances mb-3" data-balances hidden>
   <div class="form-check" data-balance="credit" hidden>
     <input class="form-check-input" type="checkbox" id="use-credit" data-use-credit>
     <label class="form-check-label" for="use-credit"></label>
   </div>
+  {{/* While the cart holds a gift card: credit pays for none (James,
+       2026-12-16). The wording is a draft for him. */}}
+  <p class="form-text mb-0" data-balances-note hidden>Credit can't be used to buy gift cards.</p>
 </div>
 <div class="order-submit">
   <div class="alert alert-danger" role="alert" data-form-error hidden></div>

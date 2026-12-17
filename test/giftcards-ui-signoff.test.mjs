@@ -14,6 +14,7 @@ import { describe, it } from "node:test";
 import {
   NO_PICKUP, giftLine, noPickup,
 } from "../assets/scripts/order/lib/gift-lines.mjs";
+import { cardState } from "../assets/scripts/account/lib/card-state.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 import { quiet } from "./giftcard-sales.mjs";
 import { BUYER, body, emailed, outbox, paid, to } from "./giftcard-world.mjs";
@@ -96,5 +97,25 @@ describe("the gift card cart, the owner's sign-off (2026-12-16)", () => {
         assert.doesNotMatch(String(m.text), OLD_EMAIL, `${n}: ${m.subject}`);
       }
     }
+  });
+
+  it("N. The Orders tab's gift card line says \"to NAME, sent today\" on " +
+    "the day the card's email went, in the farm's time zone, and \"to " +
+    "NAME, sent Wednesday, December 16\" on any later day", () => {
+    const TZ = "America/New_York";
+    // Sent at 23:30 Eastern on Wednesday, December 16.
+    const line = { card: "2026-006", giftCard: {
+      amount: 5000, by: "email", to: "Robin Example",
+      email: "robin@example.com", on: "2026-12-16",
+      sentAt: "2026-12-17T04:30:00.000Z",
+    } };
+    const read = (iso) => cardState(line, TZ, new Date(iso));
+
+    assert.equal(read("2026-12-17T04:45:00.000Z"),
+      "to Robin Example, sent today", "23:45 the same evening");
+    assert.equal(read("2026-12-17T05:30:00.000Z"),
+      "to Robin Example, sent Wednesday, December 16", "00:30 the next day");
+    assert.equal(read("2027-01-04T15:00:00.000Z"),
+      "to Robin Example, sent Wednesday, December 16", "weeks on");
   });
 });

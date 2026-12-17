@@ -151,32 +151,40 @@ test.describe("one balance, called credit (2026-12-15)", () => {
 
     const order = await ready(page);
     const box = page.locator(BOX);
+    const row = order.cart.locator("[data-cart-credit]");
+
+    await expect(page.locator(BOXES)).toHaveCount(1);
+    // Checked when it first shows (the owner's sign-off, 2026-12-16;
+    // it was unchecked), so the credit is off the total already.
+    await expect(box).toBeChecked();
+    await expect.poll(() => labelOf(box))
+      .toBe(`Use credit (${money(STORE + GIFT)})`);
+    await expect(row).toBeVisible();
+    await expect(order.total).toHaveText("$0");
+
+    // Unchecked: no row, the whole amount owed, and neither asked for.
+    await box.uncheck();
+    await expect(row).toBeHidden();
+
     const owed = cents((await order.total.textContent()).trim());
 
     expect(owed, "the credit covers the birds").toBeLessThanOrEqual(
       STORE + GIFT);
-    await expect(page.locator(BOXES)).toHaveCount(1);
-    await expect(box).not.toBeChecked();
-    await expect.poll(() => labelOf(box))
-      .toBe(`Use credit (${money(STORE + GIFT)})`);
+    await order.openCard();
+    await order.card();
+    expect(await sentUse(page, order)).toEqual({
+      credit: false, giftCard: false,
+    });
 
-    // Checked: one row, "Credit", and both kinds asked for.
+    // Checked again: one row, "Credit", and both kinds asked for.
     await box.check();
-    await expect(order.cart.locator("[data-cart-credit]")).toHaveText(
+    await expect(row).toHaveText(
       new RegExp(`^\\s*Credit\\s*−\\${money(owed)}\\s*$`));
     await expect(order.cart).not.toContainText(/store credit|gift card/i,
       { useInnerText: true });
     await expect(order.total).toHaveText("$0");
     expect(await sentUse(page, order)).toEqual({
       credit: true, giftCard: true,
-    });
-
-    // Unchecked: neither.
-    await box.uncheck();
-    await order.openCard();
-    await order.card();
-    expect(await sentUse(page, order)).toEqual({
-      credit: false, giftCard: false,
     });
 
     // No credit, no box.
@@ -190,9 +198,16 @@ test.describe("one balance, called credit (2026-12-15)", () => {
     await signIn(page, context, payer);
 
     const order = await ready(page);
-    const owed = cents((await order.total.textContent()).trim());
+    const credit = order.cart.locator("[data-cart-credit]");
 
-    await page.locator(BOX).check();
+    // The box is checked when it first shows (2026-12-16), so the
+    // credit's row already says what it takes: all of the birds.
+    await expect(page.locator(BOX)).toBeChecked();
+    await expect(credit).toBeVisible();
+    await expect(order.total).toHaveText("$0");
+
+    const owed = cents((await credit.textContent())
+      .match(/\$[\d,.]+/)[0]);
 
     const { status, body } = await order.pay();
 
