@@ -20,8 +20,9 @@
 // - C. With #gift-amount focused, the focus ring (box-shadow) is on its
 //   .input-group, as on the footer's sign-up form, and the input has
 //   none of its own.
-// - D. The legend reads "Delivery method", the labels "Recipient name"
-//   and "Recipient email address", and "Send day" stays.
+// - D. The legend reads "Delivery method", the labels "Recipient name
+//   (optional)" and "Recipient email address (optional)" (both
+//   optional since T), and "Send day" stays.
 // - E. One emailed card or several: "All items in your cart will be
 //   sent by email."
 // - F. While the cart holds only emailed cards, the cart's way button
@@ -64,6 +65,15 @@
 //   (the canned credit is not the server's), and its answer is given
 //   the credit the page took: the server's own answer, its totals
 //   alone moved.
+// - T4. Whichever way the card goes, the labels read "Recipient name
+//   (optional)" and "Recipient email address (optional)", and under
+//   the email address the help reads "Leave this empty and we'll email
+//   the card to you." A typed address that is none is refused under
+//   it. An emailed card with neither name nor address, and a printed
+//   one with no name, are added: each line reads "Gift card", its
+//   buttons "Edit gift card" and "Remove gift card from your cart". An
+//   emailed card with an address and no name reads "Gift card, to
+//   robin@example.com".
 
 import { readFileSync } from "node:fs";
 
@@ -99,6 +109,8 @@ const BALANCES_NOTE = "[data-balances-note]";
 const NO_CARDS_BY_CREDIT = "Credit can't be used to buy gift cards.";
 // P1's row labels, drafts for the owner.
 const P1 = { before: "Order total:", credit: "Credit:" };
+// T4's help under the email address.
+const EMAIL_HELP = "Leave this empty and we'll email the card to you.";
 
 // 2500 -> "$25", 1250 -> "$12.50".
 const usd = (n) => `$${n % 100 ? (n / 100).toFixed(2) : n / 100}`;
@@ -265,13 +277,9 @@ test.describe("gift cards in the cart, the owner's sign-off", () => {
     expect(await border(dialog.locator(GIFT.amount)), "drawn invalid")
       .not.toBe(await border(dialog.locator(GIFT.to)));
 
-    // Fixed, the amount is clear, and the next refusal is the name's.
+    // Fixed, the amount is clear, and the next refusal is the
+    // address's (the name is optional since T).
     await dialog.locator(GIFT.amount).fill("50");
-    await dialog.locator(GIFT.to).fill("");
-    await save.click();
-    await refusedAt(page, "gift-to", "Enter the recipient's name.");
-
-    await dialog.locator(GIFT.to).fill("Robin Example");
     await dialog.locator(GIFT.email).fill("robin@");
     await save.click();
     await refusedAt(page, "gift-email");
@@ -357,9 +365,9 @@ test.describe("gift cards in the cart, the owner's sign-off", () => {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("group", { name: "Delivery method" }))
       .toBeVisible();
-    await expect(dialog.getByLabel("Recipient name", { exact: true }))
-      .toHaveAttribute("id", "gift-to");
-    await expect(dialog.getByLabel("Recipient email address",
+    await expect(dialog.getByLabel("Recipient name (optional)",
+      { exact: true })).toHaveAttribute("id", "gift-to");
+    await expect(dialog.getByLabel("Recipient email address (optional)",
       { exact: true })).toHaveAttribute("id", "gift-email");
     await expect(dialog.getByLabel("Send day", { exact: true }))
       .toHaveAttribute("id", "gift-on");
@@ -825,5 +833,69 @@ test.describe("gift cards in the cart, the owner's sign-off", () => {
     await expect(out("beforeRow")).toBeHidden();
     await expect(out("creditRow")).toBeHidden();
     await expect(out("total")).toHaveText(usd(whole));
+  });
+
+  test("T4. it should be possible to omit the recipient name and email " +
+    "address for printed gift cards so that someone is able to " +
+    "essentially send themselves a gift card and then give it to someone " +
+    "with no name on it... So that just needs to be supported in the UI. " +
+    "actually, I changed my mind, emailed cards should also allow " +
+    "name/email to be omitted", async ({ page }) => {
+    const { order } = await orderPage(page);
+    const dialog = page.locator(GIFT.dialog);
+    const by = (way) => dialog.locator(`[data-gift-by][value='${way}']`);
+    const labelled = (words) => dialog.getByLabel(words, { exact: true });
+    const help = dialog.getByText(EMAIL_HELP, { exact: true });
+
+    // The labels say both may be left out, whichever way it goes.
+    await page.locator(GIFT.buy).click();
+    await expect(dialog).toBeVisible();
+    for (const way of ["print", "email"]) {
+      await by(way).check();
+      await expect(labelled("Recipient name (optional)"), way)
+        .toHaveAttribute("id", "gift-to");
+      await expect(labelled("Recipient email address (optional)"), way)
+        .toHaveAttribute("id", "gift-email");
+    }
+
+    // The help, under the email address.
+    await expect(help).toBeVisible();
+    expect(await help.evaluate((el) => {
+      const input = document.getElementById("gift-email");
+      const wrap = input.closest(".mb-3");
+
+      return wrap.contains(el) && el.getBoundingClientRect().top
+        >= input.getBoundingClientRect().bottom - 1;
+    }), "the help under the email address").toBe(true);
+    await dialog.locator("[data-gift-cancel]").click();
+    await expect(dialog).toBeHidden();
+
+    // An address typed that is none: refused under it, as today.
+    await fillGift(page, { ...ROBIN, email: "robin" });
+    await refusedAt(page, "gift-email");
+    await dialog.locator("[data-gift-cancel]").click();
+    await expect(dialog).toBeHidden();
+
+    // Emailed with neither, emailed with an address alone, printed
+    // with no name: each added, with no error.
+    await giftAdded(page, { by: "email", to: "", email: "", amount: "25" });
+    await giftAdded(page, {
+      by: "email", to: "", email: "robin@example.com", amount: "25",
+    });
+    await giftAdded(page, { by: "print", to: "", amount: "25" });
+    await cartShown(order);
+
+    const lines = page.locator(GIFT.line);
+
+    await expect(lines).toHaveCount(3);
+    await expect(lines.locator(WHAT)).toHaveText([
+      "Gift card", "Gift card, to robin@example.com", "Gift card",
+    ]);
+    for (const i of [0, 2]) {
+      await expect(lines.nth(i).locator("[data-gift-edit]"), `line ${i}`)
+        .toHaveAccessibleName("Edit gift card");
+      await expect(lines.nth(i).locator(GIFT_REMOVE), `line ${i}`)
+        .toHaveAccessibleName("Remove gift card from your cart");
+    }
   });
 });

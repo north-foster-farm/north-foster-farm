@@ -18,8 +18,11 @@ export const cardState = (line, timeZone, now = new Date()) => {
   const g = line.giftCard;
 
   if (line.held && !g.sentAt) return cardWhere(g, "", true);
-  if (g.by !== "email") return `printed for ${g.to}`;
-  if (g.sentAt) return `to ${g.to}, sent ${sentOn(g.sentAt, timeZone, now)}`;
+  if (g.by !== "email") return g.to ? `printed for ${g.to}` : "printed";
+  // A card may name nobody (James, 2026-12-16): its address stands in.
+  const whom = g.to || g.email;
 
-  return `to ${g.to}, by email on ${label(g.on)}`;
+  if (g.sentAt) return `to ${whom}, sent ${sentOn(g.sentAt, timeZone, now)}`;
+
+  return `to ${whom}, by email on ${label(g.on)}`;
 };

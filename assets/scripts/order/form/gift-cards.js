@@ -169,8 +169,13 @@ export class GiftCards {
     const card = storedOf(line);
 
     li.dataset.index = String(i);
+    // A card may name nobody (James, 2026-12-16): its address
+    // stands in, and with neither the line says "Gift card" alone.
+    const whom = card.to || card.email || "";
+    const whose = whom ? ` for ${whom}` : "";
+
     qs(li, "[data-gift-what]").textContent = `${line.name
-      || "Gift card"}, to ${card.to}`;
+      || "Gift card"}${whom ? `, to ${whom}` : ""}`;
     qs(li, "[data-gift-value]").textContent = dollars(card.amount);
     const stale = qs(li, "[data-gift-stale]");
 
@@ -178,9 +183,9 @@ export class GiftCards {
       || !(card.by === "email" && card.on && card.on < day);
     stale.textContent = stale.hidden ? "" : STALE;
     qs(li, "[data-gift-edit]").setAttribute("aria-label",
-      `Edit gift card for ${card.to}`);
+      `Edit gift card${whose}`);
     qs(li, "[data-gift-remove]").setAttribute("aria-label",
-      `Remove gift card for ${card.to} from your cart`);
+      `Remove gift card${whose} from your cart`);
     for (const button of all(li, "button")) button.hidden = this.fixed;
 
     return li;

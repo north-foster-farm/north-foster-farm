@@ -157,11 +157,12 @@ const addItem = (order, name) => order.item(name)
 test.describe("gift cards in the cart (#1029, step 4)", () => {
   test("1. The order page offers a gift card. Choosing it opens a dialog " +
     "that takes a whole-dollar amount within the caps, by preset or " +
-    "typed, and how the card travels: by email (a name, an email " +
-    "address, an optional message of 300 characters or fewer, a send day " +
-    "from today to one year out) or printed (a name, an optional " +
-    "message). The send day starts as today, and a card set up without " +
-    "touching it is sent when the order is paid.", async ({ page }) => {
+    "typed, and how the card travels: by email (an optional name and " +
+    "email address, an optional message of 300 characters or fewer, a " +
+    "send day from today to one year out) or printed (an optional name, " +
+    "an optional message). The send day starts as today, and a card set " +
+    "up without touching it is sent when the order is paid.",
+  async ({ page }) => {
     const { max, min, presets } = caps();
     const { order, day } = await openPage(page);
 
@@ -219,17 +220,16 @@ test.describe("gift cards in the cart (#1029, step 4)", () => {
     await taken(page, `the preset ${preset}`);
     for (const each of more) await addCard(page, { by: "print", preset: each });
 
-    // By email: a name, an email address, a message of 300 characters
-    // at most, and a send day from today to a year out.
+    // By email: a name and an email address, each optional (the owner,
+    // 2026-12-16), an address typed that is one, a message of 300
+    // characters at most, and a send day from today to a year out.
     const email = {
       by: "email", to: "Robin Example", email: "robin@example.com",
       amount: "25",
     };
 
-    await fill(await openDialog(page), { ...email, to: "" });
-    await refused(page, "no name");
-    await fill(page.locator(DIALOG), { ...email, email: "" });
-    await refused(page, "no email address");
+    await fill(await openDialog(page), { ...email, email: "robin" });
+    await refused(page, "an email address that is none");
     await fill(page.locator(DIALOG), { ...email, message: "x".repeat(301) });
     await refused(page, "a message of 301 characters");
     await fill(page.locator(DIALOG), {
@@ -241,10 +241,10 @@ test.describe("gift cards in the cart (#1029, step 4)", () => {
     await fill(page.locator(DIALOG), { ...email, on: yearOn(day) });
     await taken(page, "a year out");
 
-    // Printed: a name, and no message needed.
+    // Printed: no name and no message needed (the owner, 2026-12-16).
     await fill(await openDialog(page), { by: "print", to: "", amount: "25" });
-    await refused(page, "a printed card with no name");
-    await fill(page.locator(DIALOG), { by: "print", amount: "25" });
+    await taken(page, "a printed card with no name");
+    await fill(await openDialog(page), { by: "print", amount: "25" });
     await taken(page, "a printed card with no message");
   });
 

@@ -409,11 +409,11 @@ const assertOutsideEveryDiscount = (built, number, what) => {
 
 test("1. The order page offers a gift card. Choosing it opens a dialog " +
   "that takes a whole-dollar amount within the caps, by preset or typed, " +
-  "and how the card travels: by email (a name, an email address, an " +
-  "optional message of 300 characters or fewer, a send day from today to " +
-  "one year out) or printed (a name, an optional message). The send day " +
-  "starts as today, and a card set up without touching it is sent when " +
-  "the order is paid.", async (t) => {
+  "and how the card travels: by email (an optional name and email " +
+  "address, an optional message of 300 characters or fewer, a send day " +
+  "from today to one year out) or printed (an optional name, an optional " +
+  "message). The send day starts as today, and a card set up without " +
+  "touching it is sent when the order is paid.", async (t) => {
   quiet(t);
 
   // The server holds the card line to the dialog's rules: a bad one
@@ -429,10 +429,7 @@ test("1. The order page offers a gift card. Choosing it opens a dialog " +
     "a send day before today": emailed(50, { on: "2026-10-05" }),
     "a send day past a year out": emailed(50, { on: "2027-10-07" }),
     "a send day that is no date": emailed(50, { on: "soon" }),
-    "no name, by email": emailed(50, { to: "" }),
-    "no email address, by email": emailed(50, { email: "" }),
     "an email address that is none": emailed(50, { email: "robin" }),
-    "no name, printed": printed(50, { to: "" }),
     "a way that is neither": emailed(50, { by: "fax" }),
   };
 

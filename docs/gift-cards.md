@@ -146,11 +146,16 @@ more than a quantity:
 - the amount: preset buttons and a typed amount, any whole dollar
   from $1 to $500
 - how it travels: "Email it" or "Print it and pack it with my order"
-- by email: the recipient's name and email address, an optional
-  message, and the day to send it. The day starts as today, so a
+- by email: the recipient's name and email address, both optional,
+  an optional message, and the day to send it. With no address the
+  card goes to the buyer's own, and its email names no giver. With no
+  name the card says who it is for nowhere (James, 2026-12-16: this
+  said both were required). The day starts as today, so a
   buyer who leaves it alone never touches a date picker and the card
   goes out as soon as the order is paid
-- printed: the name to write on it and an optional message
+- printed: an optional name to write on it and an optional message.
+  With no name its buyer can hand it to anyone (James, 2026-12-16:
+  this said the name was required)
 - sent anonymously: a box that changes only who the card is from. It
   goes by email or is printed as any card, and a message stays
   optional. The email and the printed card name the giver "an

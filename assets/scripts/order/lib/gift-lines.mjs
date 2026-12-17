@@ -74,10 +74,15 @@ const refused = (field, error) => ({ field, error });
 
 // The checks that differ by how the card travels. -> { error, field }
 // or the fields they settle.
+// With no address typed the card goes to its buyer, whose address the
+// order's checks put on the line (toBuyer, James, 2026-12-16).
 const byEmail = (card, now, timeZone) => {
-  const email = receivedEmail(card.email);
+  const blank = !trimmed(card.email, 254);
+  const email = blank ? "" : receivedEmail(card.email);
 
-  if (!email) return refused("email", fieldError("email", card.email));
+  if (!blank && !email) {
+    return refused("email", fieldError("email", card.email));
+  }
 
   const day = sendDay(card.on, now, timeZone);
 
@@ -88,12 +93,10 @@ const travel = (card, now, timeZone) => {
   if (!BY.includes(card.by)) {
     return refused("by", "Choose whether to email the card or print it.");
   }
-  if (!trimmed(card.to, NAME_MAX)) {
-    return refused("to", card.by === "email" ? "Enter the recipient's name."
-      : "Enter the name to write on the card.");
-  }
-
-  const named = recipientError(plainText(card.to));
+  // A card may name nobody (James, 2026-12-16): its buyer hands it
+  // on, printed or emailed.
+  const named = trimmed(card.to, NAME_MAX)
+    ? recipientError(plainText(card.to)) : "";
 
   if (named) return refused("to", named);
 
@@ -185,6 +188,12 @@ export const readGiftLines = (lines, { now, timeZone, caps }) => {
 export const totalOf = (lines) => (lines || []).filter(isGiftLine)
   .reduce((sum, line) => sum + line.giftCard.amount, 0);
 
+// The card lines with every emailed card addressed: one with no
+// address goes to its buyer, at `email` (James, 2026-12-16).
+export const toBuyer = (lines, email) => lines.map((line) => (
+  line.giftCard.by === "email" && !line.giftCard.email
+    ? { ...line, giftCard: { ...line.giftCard, email } } : line));
+
 // Whether an order of `lines` holds cards and nothing to hand over:
 // only cards, each by email.
 export const emailOnly = (lines) => {
@@ -231,24 +240,36 @@ const sendLabel = (on, day) => {
     ? `${label(on)}, ${on.slice(0, 4)}` : label(on);
 };
 
+// Whom an emailed card goes to: "Robin Example (robin@example.com)",
+// the address alone for a card that names nobody, and "you" before
+// the order's checks have put the buyer's address on it.
+export const cardWhom = ({ to, email }) => {
+  if (to && email) return `${to} (${email})`;
+
+  return email || (to ? `you, for ${to}` : "you");
+};
+
 // Where a card goes, in words: "to Robin Example (robin@example.com)
-// by email today", "... by email on Friday, October 9", or "printed for
-// Sam Example". `day` is the day the words are read from. A card
+// by email today", "... by email on Friday, October 9", "printed for
+// Sam Example", or "printed" for a printed card that names nobody.
+// `day` is the day the words are read from. A card
 // `held` by its inbox's count (criterion 32) goes after the farm's
 // check, never "today".
 export const cardWhere = (giftCard, day, held = false) => {
   const from = giftCard.anonymous ? `, from ${ANONYMOUS}` : "";
 
-  if (giftCard.by !== "email") return `printed for ${giftCard.to}${from}`;
+  if (giftCard.by !== "email") {
+    return `printed${giftCard.to ? ` for ${giftCard.to}` : ""}${from}`;
+  }
   if (held) {
-    return `to ${giftCard.to} (${giftCard.email})${from}, which we'll ` +
+    return `to ${cardWhom(giftCard)}${from}, which we'll ` +
       "send by email after a quick check";
   }
 
   const when = giftCard.on && giftCard.on !== day
     ? `on ${sendLabel(giftCard.on, day)}` : "today";
 
-  return `to ${giftCard.to} (${giftCard.email}) by email ${when}${from}`;
+  return `to ${cardWhom(giftCard)} by email ${when}${from}`;
 };
 
 // The order's card lines as a change of its items sends them, in the

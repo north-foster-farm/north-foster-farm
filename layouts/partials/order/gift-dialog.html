@@ -43,13 +43,16 @@
     </div>
   </fieldset>
   <div class="mb-3">
-    <label class="form-label" for="gift-to">Recipient name</label>
+    {{- /* A card may name nobody, and an emailed one with no
+         address goes to its buyer (James, 2026-12-16). */}}
+    <label class="form-label" for="gift-to">Recipient name (optional)</label>
     <input class="form-control" type="text" id="gift-to" autocomplete="off" maxlength="80" data-gift-to>
   </div>
   <div data-gift-email-only>
     <div class="mb-3">
-      <label class="form-label" for="gift-email">Recipient email address</label>
+      <label class="form-label" for="gift-email">Recipient email address (optional)</label>
       <input class="form-control" type="email" id="gift-email" autocomplete="off" data-gift-email>
+      <div class="form-text">Leave this empty and we'll email the card to you.</div>
     </div>
     <div class="mb-3">
       <label class="form-label" for="gift-on">Send day</label>

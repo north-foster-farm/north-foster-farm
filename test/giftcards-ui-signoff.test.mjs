@@ -142,8 +142,10 @@ describe("the gift card cart, the owner's sign-off (2026-12-16)", () => {
 
     assert.ok(shown.includes("Delivery method"), shown.join(" / "));
     assert.ok(!shown.includes("How it goes"), shown.join(" / "));
-    assert.equal(labelFor("gift-to"), "Recipient name");
-    assert.equal(labelFor("gift-email"), "Recipient email address");
+    // Both optional since T (the owner, 2026-12-16).
+    assert.equal(labelFor("gift-to"), "Recipient name (optional)");
+    assert.equal(labelFor("gift-email"),
+      "Recipient email address (optional)");
     assert.equal(labelFor("gift-on"), "Send day");
   });
 

@@ -10,7 +10,7 @@ import { legacyOccurrence } from "./events.mjs";
 import { moneyOn } from "./money-on.mjs";
 import { perkEffects } from "./perks.mjs";
 import {
-  emailOnly, isGiftLine, readGiftLines, totalOf,
+  emailOnly, isGiftLine, readGiftLines, toBuyer, totalOf,
 } from "./gift-lines.mjs";
 import { giverError, plainText } from "./gift-plain.mjs";
 import { computeTotals, meetsMinimum } from "./totals.mjs";
@@ -460,7 +460,7 @@ export const validateOrder = (payload, {
         qty,
         lineTotal: qty * item.price,
         squareVariationId: item.squareVariationId || null,
-      })), ...gifts.cards],
+      })), ...toBuyer(gifts.cards, email)],
       totals,
       code: totals.discountCode,
       notes: text(p.notes, 2000),

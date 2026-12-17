@@ -27,7 +27,7 @@ import {
   balanceNote,
 } from "../../../assets/scripts/order/lib/balance-words.mjs";
 import {
-  cardWhere, goesByEmail, isGiftLine,
+  cardWhere, cardWhom, goesByEmail, isGiftLine,
 } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import {
   current, currentSkus, heldOf, indexCatalog,
@@ -369,7 +369,7 @@ const giftCardLine = (l, order, prices) => {
   const giftCard = { ...l.giftCard, to: typed(l.giftCard.to) };
 
   if (prices && l.held) {
-    return `${l.name}, to ${giftCard.to} (${giftCard.email}) by ` +
+    return `${l.name}, to ${cardWhom(giftCard)} by ` +
       `email once you send it (${value})`;
   }
 

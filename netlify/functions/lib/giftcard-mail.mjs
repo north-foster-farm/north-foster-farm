@@ -110,10 +110,15 @@ const details = (code, rows) => [
   p("Your gift card is attached as a PDF, to print or keep."),
 ];
 
+// Whether a card goes to its own buyer, who left its address empty
+// (James, 2026-12-16). Its email names no giver.
+const toSelf = (card) => !!card.buyer && !!card.recipient
+  && !!card.buyer.email && card.buyer.email === card.recipient.email;
+
 // A1, to the recipient on the send day: from the buyer, by name when
 // one was given.
 export const giftCard = (card, code, { links = {} } = {}) => {
-  const giver = typed(giverOf(card));
+  const giver = toSelf(card) ? "" : typed(giverOf(card));
   const value = dollars(card.amount);
   const title = giver
     ? `${capital(giver)} sent you a gift card to ${company.name}`
