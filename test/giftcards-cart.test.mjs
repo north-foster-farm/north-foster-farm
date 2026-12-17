@@ -1166,7 +1166,7 @@ const htmlText = (html) => String(html || "")
 
 // A sentence about a gift card or credit, which gift card money is
 // part of: it names one or a card's number.
-const ABOUT_A_CARD = /gift card|\bcredit\b(?! card)|\b\d{4}-\d{3}\b/i;
+const ABOUT_A_CARD = /gift card|\bcredit\b(?! card)|\b\d{4}-\d{3,}\b/i;
 
 // A page's line about a gift card or credit.
 const ABOUT_A_PAGE = /gift|\bcredit\b(?! card)/i;

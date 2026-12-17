@@ -307,13 +307,15 @@ const USAGE = `Usage:
   bin/nff giftcards issue --amount N --to <email> [--to-name ".."]
                      [--buyer <email>] [--buyer-name ".."]
                      [--message ".."] [--on YYYY-MM-DD]
-                     [--number YYYY-NNN] [--sold YYYY-MM-DD]
+                     [--number YYYY-NNN|YYYY-NNNN] [--sold YYYY-MM-DD]
                      [--paid cash|venmo|check|card]
                      [--square-order <id>] [--no-send] [--dry-run]
                                       a gift card (#1029) of N whole
                                       dollars, emailed now or from 8:00
                                       AM on --on. --number and --sold
-                                      enter a card sold on paper;
+                                      enter a card sold on paper, its
+                                      number YYYY-NNN through 2026 and
+                                      YYYY-NNNN from 2027 (#1106);
                                       --no-send prints its code here
                                       instead. --paid cash, venmo or
                                       check writes the sale to Square;
