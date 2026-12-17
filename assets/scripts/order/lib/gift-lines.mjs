@@ -197,13 +197,24 @@ export const emailOnly = (lines) => {
 // What stands in for Pickup or delivery on an order of emailed cards
 // alone.
 export const NO_PICKUP = {
-  one: "Your gift card goes by email, so there's nothing to pick up.",
-  more: "Your gift cards go by email, so there's nothing to pick up.",
+  one: "All items in your cart will be sent by email.",
+  more: "All items in your cart will be sent by email.",
 };
 
 export const noPickup = (lines) =>
   ((lines || []).filter(isGiftLine).length > 1 ? NO_PICKUP.more
     : NO_PICKUP.one);
+
+// The same fact in the order's emails, which have no cart to speak of:
+// the words the page had until 2026-12-16.
+export const BY_EMAIL = {
+  one: "Your gift card goes by email, so there's nothing to pick up.",
+  more: "Your gift cards go by email, so there's nothing to pick up.",
+};
+
+export const goesByEmail = (lines) =>
+  ((lines || []).filter(isGiftLine).length > 1 ? BY_EMAIL.more
+    : BY_EMAIL.one);
 
 // A send day half a year or more ahead is written with its year, as is
 // one in another year.

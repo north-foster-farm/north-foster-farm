@@ -27,7 +27,7 @@ import {
   balanceNote,
 } from "../../../assets/scripts/order/lib/balance-words.mjs";
 import {
-  cardWhere, isGiftLine, noPickup,
+  cardWhere, goesByEmail, isGiftLine,
 } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import {
   current, currentSkus, heldOf, indexCatalog,
@@ -512,7 +512,7 @@ const orderType = (order) => {
   const f = order.fulfilment;
 
   // Emailed gift cards alone (#1029, step 4): nothing to hand over.
-  if (f.method === "email") return [p(noPickup(order.lines))];
+  if (f.method === "email") return [p(goesByEmail(order.lines))];
   const when = label(f.date);
   const items = f.method === "delivery"
     ? [

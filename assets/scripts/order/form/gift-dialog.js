@@ -94,15 +94,19 @@ export class GiftDialog {
   }
 
   // The dialog's error, tied to the field it is about (`name`, as
-  // readGiftLine names it): marked invalid and described by it. With no
-  // text, every field is clear.
+  // readGiftLine names it): the field is marked invalid, described by
+  // the error, given the focus and scrolled into view, and the error
+  // sits right under it (James, 2026-12-16). A refusal about no one
+  // field stays above the buttons. With no text, every field is clear.
   say(text, name = null) {
     const error = field(this.root, "error");
 
+    this.errorHome ||= { parent: error.parentNode, next: error.nextSibling };
     error.textContent = text;
     error.hidden = !text;
     for (const input of all(this.root, "input, textarea")) {
       input.removeAttribute("aria-invalid");
+      input.classList.remove("is-invalid");
       if (input.getAttribute("aria-describedby") === error.id) {
         input.removeAttribute("aria-describedby");
       }
@@ -110,10 +114,32 @@ export class GiftDialog {
 
     const at = text && name ? this.fieldFor(name) : null;
 
+    this.place(error, at);
     if (at) {
       at.setAttribute("aria-invalid", "true");
       at.setAttribute("aria-describedby", error.id);
+      at.classList.add("is-invalid");
+      at.focus({ preventScroll: true });
+      at.scrollIntoView({ block: "center" });
     }
+  }
+
+  // Puts the error under the field `at` (under its group when it has a
+  // prefix, at the end of the choices for a radio), or back above the
+  // buttons with no field.
+  place(error, at) {
+    const { parent, next } = this.errorHome;
+
+    if (!at) {
+      parent.insertBefore(error, next);
+
+      return;
+    }
+
+    const box = at.closest(".input-group, fieldset") || at;
+
+    if (box.matches("fieldset")) box.append(error);
+    else box.after(error);
   }
 
   // The input a refusal of `name` is about: the first way's radio for

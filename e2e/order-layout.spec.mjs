@@ -236,17 +236,26 @@ for (const width of [375, 390, 576, 768]) {
 
     const bar = page.locator(".order-topbar");
     const filter = page.locator(".order-filter");
+    // Below is measured to the next thing shown after the switcher's
+    // block, whatever it is: since gift cards landed (#1029), the "Buy
+    // a gift card" block sits there, above the first category.
     const gaps = await page.evaluate(() => {
       const header = document.querySelector("body > header, header");
       const filter = document.querySelector(".order-filter")
         .getBoundingClientRect();
-      const title = document
-        .querySelector(".order-cat:not([hidden]) .order-cat-title")
+      const after = [];
+
+      for (let el = document.querySelector(".order-filter")
+        .closest(".order-intro").nextElementSibling; el;
+        el = el.nextElementSibling) after.push(el);
+
+      const next = after.find((el) => el.checkVisibility()
+        && el.getBoundingClientRect().height > 0)
         .getBoundingClientRect();
 
       return {
         above: filter.top - header.getBoundingClientRect().bottom,
-        below: title.top - filter.bottom,
+        below: next.top - filter.bottom,
       };
     });
 

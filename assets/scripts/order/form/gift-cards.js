@@ -7,7 +7,7 @@
 // the server refuses any change to them.
 
 import {
-  CARDS_MAX, cardWhere, emailOnly, giftLinesOf, noPickup,
+  CARDS_MAX, emailOnly, giftLinesOf, noPickup,
 } from "../lib/gift-lines.mjs";
 import { dollars } from "../lib/totals.mjs";
 import { today } from "../lib/zoned.mjs";
@@ -160,15 +160,17 @@ export class GiftCards {
     this.list.hidden = this.cards.length === 0;
   }
 
-  // One card's line: what it is, its value, a send day that has passed
-  // and, unless the order is paid, Edit and Remove named for the card.
+  // One card's line: what it is and who it is for ("Gift card, to
+  // Robin Example": James, 2026-12-16, no address and no way), its
+  // value, a send day that has passed and, unless the order is paid,
+  // Edit and Remove named for the card.
   lineOf(line, i, day) {
     const li = this.template.content.firstElementChild.cloneNode(true);
     const card = storedOf(line);
 
     li.dataset.index = String(i);
     qs(li, "[data-gift-what]").textContent = `${line.name
-      || "Gift card"}, ${cardWhere(card, day)}`;
+      || "Gift card"}, to ${card.to}`;
     qs(li, "[data-gift-value]").textContent = dollars(card.amount);
     const stale = qs(li, "[data-gift-stale]");
 

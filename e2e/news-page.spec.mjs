@@ -1,6 +1,7 @@
-// The news list (#143): posts under a heading per year, a picture or
-// a card with the mark on each, ten a page, the next page appended as the
-// reader nears the end, and the pager for anyone without scripts.
+// The news list (#143): posts under a heading per year, a picture on
+// each (its own or the default one, #914), ten a page, the next page
+// appended as the reader nears the end, and the pager for anyone
+// without scripts.
 // Captions sit plainly under framed photos (83de703).
 // docs/qa-launch.md, "The autumn refresh".
 
@@ -145,25 +146,32 @@ test.describe("news page (#143)", () => {
       await expect(items(page)).toHaveCount(9);
     });
 
-  test("each post has a picture or the mark, the same on every card",
+  // Since #914 (PR #923) a row's thumbnail is its post's own picture or,
+  // for a post with none, the farm's default news picture, whose built
+  // file keeps the name farm-news-default (news/thumb.html). No row
+  // shows the mark any more: only the lead does, for a newest post
+  // with no picture (news/lead.html), which the live page may not have.
+  test("each post has a picture, its own or the default one",
     async ({ page }) => {
       await page.goto("/news/");
       const first = await items(page).evaluateAll((els) => els.map((el) => ({
         href: el.querySelector(".news-item-title a").getAttribute("href"),
-        img: !!el.querySelector(".news-thumb img"),
-        mark: el.querySelector(".news-mark svg")?.outerHTML || null,
+        src: el.querySelector(".news-thumb img")?.getAttribute("src") || "",
       })));
+      const isDefault = (p) => p.src.includes("farm-news-default");
 
       for (const post of first) {
-        expect(post.img || !!post.mark, post.href).toBe(true);
+        expect(post.src, post.href).not.toBe("");
       }
-      expect(first.some((p) => p.img), "some posts have pictures")
-        .toBe(true);
-      const marks = first.filter((p) => p.mark).map((p) => p.mark);
+      expect(first.some((p) => !isDefault(p)),
+        "some posts have their own pictures").toBe(true);
 
-      expect(marks.length, "some posts have the mark").toBeGreaterThan(0);
-      // #222: one mark, never varied from card to card.
-      expect(new Set(marks).size).toBe(1);
+      const defaults = first.filter(isDefault).map((p) => p.src);
+
+      expect(defaults.length, "some posts have the default picture")
+        .toBeGreaterThan(0);
+      // One default picture, never varied from row to row.
+      expect(new Set(defaults).size).toBe(1);
 
       // Pictures are 4:3 and load.
       for (const img of await page.locator(".news-thumb img").all()) {

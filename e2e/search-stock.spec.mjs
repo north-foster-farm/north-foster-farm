@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 
 import { SUITE_STOCK, expect, test } from "./support/order.mjs";
 import { findInSearch } from "./support/search.mjs";
-import { PLENTY } from "./support/stock.mjs";
+import { EDGE_TRY, EDGE_WAIT, PLENTY } from "./support/stock.mjs";
 import { stubStock } from "./support/stock-stub.mjs";
 
 const catalog = JSON.parse(readFileSync(
@@ -78,11 +78,15 @@ test("a hidden product shows in search only while in stock", async ({
   await page.goto("/about/");
   await expect(await find(page, query, HIDDEN)).toHaveCount(0);
 
+  // Pinned again in a scope already read: search is opened afresh until
+  // the edge's 15-second copy of /api/stock has gone.
   await stock.pin({ [HIDDEN]: 4 });
-  await page.goto("/about/");
+  await expect(async () => {
+    await page.goto("/about/");
 
-  const hidden = await find(page, query, HIDDEN);
+    const hidden = await find(page, query, HIDDEN);
 
-  await expect(hidden).toHaveCount(1);
-  await expect(hidden).not.toHaveAttribute("data-stock", "out");
+    await expect(hidden).toHaveCount(1, EDGE_TRY);
+    await expect(hidden).not.toHaveAttribute("data-stock", "out", EDGE_TRY);
+  }).toPass(EDGE_WAIT);
 });

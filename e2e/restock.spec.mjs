@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import {
   OrderPage, SKU, SUITE_STOCK, expect, stockApplied, test,
 } from "./support/order.mjs";
-import { PLENTY } from "./support/stock.mjs";
+import { EDGE_TRY, EDGE_WAIT, PLENTY } from "./support/stock.mjs";
 import { stubStock } from "./support/stock-stub.mjs";
 
 const catalog = JSON.parse(readFileSync(
@@ -527,10 +527,14 @@ test.describe("restock types (#267)", () => {
     }
     await expect.poll(ld).not.toContain(HIDDEN);
 
+    // Pinned again in a scope already read: the page is opened afresh
+    // until the edge's 15-second copy of /api/stock has gone.
     await stock.pin({ [HIDDEN]: 4 });
-    await open(page);
-    await show(page, "In stock");
-    await expect(row(page, HIDDEN)).toBeVisible();
+    await expect(async () => {
+      await open(page);
+      await show(page, "In stock");
+      await expect(row(page, HIDDEN)).toBeVisible(EDGE_TRY);
+    }).toPass(EDGE_WAIT);
     await expect(row(page, HIDDEN).locator(".order-qty-add")).toBeEnabled();
     await expect.poll(ld).toContain(HIDDEN);
   });

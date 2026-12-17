@@ -90,7 +90,7 @@ export const drawWays = (root, method, ways) => {
   const choices = els.map((el) => ({
     way: el.dataset.way, name: el.textContent.trim(),
   }));
-  const { buttons, name } = wayButtons({ method, ways, choices });
+  const { buttons, name, off } = wayButtons({ method, ways, choices });
 
   buttons.forEach(({ pressed, disabled }, i) => {
     els[i].setAttribute("aria-pressed", String(pressed));
@@ -99,6 +99,7 @@ export const drawWays = (root, method, ways) => {
     els[i].disabled = disabled;
   });
   qs(root, "[data-way-name]").textContent = name;
+  qs(root, "[data-way-toggle]").disabled = off;
 };
 
 // The nudge under the foot's buttons, with the rest of the change

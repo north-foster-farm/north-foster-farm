@@ -776,6 +776,12 @@ $cart-nudge-line: $cart-nudge-gap + $cart-nudge-size * $cart-line-height;
     gap: 0.375rem;
   }
 
+  // Off for emailed gift cards alone ("Sent by email"): nothing opens,
+  // so no chevron says one would.
+  .order-cart-way:disabled .order-cart-icon {
+    display: none;
+  }
+
   // The three ways, as one switch; the one the page holds is filled.
   .order-cart-pick {
     flex: 1 1 auto;

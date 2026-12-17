@@ -31,6 +31,16 @@ export const TTL_SECONDS = 15 * 60;
 // A count high enough that no spec meets a cap or a low-stock line.
 export const PLENTY = 99;
 
+// /api/stock is kept at Netlify's edge for 15 seconds, keyed on the
+// pin scope's cookie (netlify/functions/stock.mjs, edgeFor), so a read
+// within 15 seconds of a re-pin in the same scope can be the earlier
+// answer, on any edge node that holds one. A test that pins again in a
+// scope it has already read waits that out: `expect.poll(read,
+// EDGE_WAIT)` or `expect(async () => ...).toPass(EDGE_WAIT)`, reading
+// afresh each try. `EDGE_TRY` bounds one try's own waits inside it.
+export const EDGE_WAIT = { timeout: 25_000, intervals: [1_000, 2_000] };
+export const EDGE_TRY = { timeout: 3_000 };
+
 // -> a scope id for one test: unique per run, project, retry and test,
 // in the cookie's charset, 64 characters at most.
 export const scopeFor = (info) => [

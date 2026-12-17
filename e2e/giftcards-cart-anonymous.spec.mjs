@@ -69,10 +69,11 @@ test.describe("gift cards in the cart (#1029, step 4)", () => {
 
     const lines = page.locator(LINE);
 
-    await expect(lines).toHaveCount(2);
-    for (const line of await lines.all()) {
-      await expect(line).toContainText(/anonymous gifter/i);
-    }
+    // The cart names the recipient alone, anonymous or not (the owner's
+    // sign-off, 2026-12-16).
+    await expect(lines.locator("[data-gift-what]")).toHaveText([
+      "Gift card, to Robin Example", "Gift card, to Lee Example",
+    ]);
 
     // The card lines the page sends, kept and stopped in the browser.
     const sent = [];

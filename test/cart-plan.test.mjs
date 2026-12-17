@@ -36,7 +36,7 @@
 //     ways     the form's: way -> false when it cannot be picked,
 //              and `name` for a way the switch lacks
 //     choices  the switch's buttons, [{ way, name }]
-//     ->       { buttons: [{ way, pressed, disabled }], name }
+//     ->       { buttons: [{ way, pressed, disabled }], off, name }
 //
 //   passedBy({ placement, short, slotBottom })  -> boolean
 //   tierKeys(money)                             -> badge keys
@@ -197,6 +197,33 @@ describe("wayButtons", () => {
 
     assert.deepEqual(pressed(none), []);
     assert.equal(none.name, "Pickup or delivery");
+  });
+
+  // The owner's sign-off (2026-12-16), F.
+  it("F. When there's a gift card sent by email, the toggle button "
+    + "probably should be disabled and read ... sent by email. The page "
+    + "shouldn't start like that.", () => {
+    const choices = [
+      { way: "onfarm", name: "On-farm pickup" },
+      { way: "scheduled", name: "Pick-up days" },
+      { way: "delivery", name: "Delivery" },
+    ];
+    const emailed = wayButtons({ method: "email", ways: {}, choices });
+
+    assert.equal(emailed.off, true);
+    assert.equal(emailed.name, "Sent by email");
+
+    for (const [method, ways, name] of [
+      ["onfarm", {}, "On-farm pickup"],
+      ["delivery", { onfarm: false }, "Delivery"],
+      ["group", { name: "Group orders" }, "Group orders"],
+      ["", {}, "Pickup or delivery"],
+    ]) {
+      const way = wayButtons({ method, ways, choices });
+
+      assert.equal(way.off, false, method);
+      assert.equal(way.name, name, method);
+    }
   });
 });
 

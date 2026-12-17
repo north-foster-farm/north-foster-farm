@@ -50,11 +50,10 @@ const LINE = "[data-cart-gift-line]";
 const EDIT = "[data-gift-edit]";
 const REMOVE = "[data-gift-remove]";
 const NO_PICKUP = "[data-no-pickup]";
-// In place of Pickup or delivery, for one emailed card and for more.
-const ONE_BY_EMAIL = "Your gift card goes by email, so there's nothing " +
-  "to pick up.";
-const MORE_BY_EMAIL = "Your gift cards go by email, so there's nothing " +
-  "to pick up.";
+// In place of Pickup or delivery, for one emailed card and for more
+// (the owner's sign-off, 2026-12-16: one wording for both).
+const ONE_BY_EMAIL = "All items in your cart will be sent by email.";
+const MORE_BY_EMAIL = ONE_BY_EMAIL;
 
 // The caps, read when a test runs: data/gift-cards.json comes with the
 // feature.
@@ -266,7 +265,10 @@ test.describe("gift cards in the cart (#1029, step 4)", () => {
 
     await expect(sam).toHaveCount(1);
     await expect(sam).toContainText(dollars(50));
-    await expect(sam).toContainText(/email/i);
+    // The cart names the recipient alone (the owner's sign-off,
+    // 2026-12-16): no email address and no way it travels.
+    await expect(sam.locator("[data-gift-what]"))
+      .toHaveText("Gift card, to Sam Example");
     await expect(robin).toHaveCount(1);
     await expect(robin).toContainText(dollars(25));
     await expect(robin).not.toContainText(/email/i);

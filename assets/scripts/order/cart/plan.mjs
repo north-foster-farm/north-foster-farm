@@ -50,15 +50,22 @@ export const editMoney = ({ held, kept, keptDate, total }) => {
 // the form says cannot be picked is disabled, and the row's button is
 // named by the pressed way (`choices` holds each button's way and
 // name). The cart never picks one of its own (#203). A way the switch
-// doesn't hold, Group orders (#749), is named by the form.
+// doesn't hold, Group orders (#749), is named by the form. Emailed
+// gift cards alone have no way to pick (James, 2026-12-16): the row's
+// button is off and says how they go.
+export const SENT_BY_EMAIL = "Sent by email";
+
 export const wayButtons = ({ method, ways, choices }) => {
   const held = choices.find(({ way }) => way === method);
+  const off = method === "email";
+  const named = (held && held.name) || ways.name || "Pickup or delivery";
 
   return {
     buttons: choices.map(({ way }) => ({
       way, pressed: way === method, disabled: ways[way] === false,
     })),
-    name: (held && held.name) || ways.name || "Pickup or delivery",
+    off,
+    name: off ? SENT_BY_EMAIL : named,
   };
 };
 

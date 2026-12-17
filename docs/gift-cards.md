@@ -263,10 +263,10 @@ come off the products and the fee only.
 the order needs a pickup or a delivery like any other, and the
 delivery minimum is met by products alone. An order holding only
 emailed cards has nothing to hand over: the Pickup or delivery
-section gives way to one line, "Your gift card goes by email, so
-there's nothing to pick up." ("Your gift cards go by email, ..." for
-more than one; 2026-12-15: the tests' wording, which replaced "Nothing
-to pick up. Your gift card goes by email."), the order is recorded
+section gives way to one line, "All items in your cart will be sent
+by email." (James, 2026-12-16, for one card or several: this said
+"Your gift card goes by email, so there's nothing to pick up."), the
+order is recorded
 with `fulfilment.method: "email"`, and it closes itself once its cards
 are sent. Square's order for it has no fulfillment, so the payment
 completes it. An order
@@ -854,7 +854,12 @@ the build, then review by qa and security.
    message). The send day starts as today, and a card set up without
    touching it is sent when the order is paid.
 2. Each card set up is its own cart line, showing its amount and
-   where it goes, and can be edited and removed.
+   who it is for, and can be edited and removed. The line reads "Gift
+   card, to Robin Example", with no email address and no delivery
+   method (James, 2026-12-16: this said "where it goes"). In the
+   dialog a refused field takes the focus, is outlined and scrolled
+   into view, with the reason under it, and the labels read "Delivery
+   method", "Recipient name" and "Recipient email address".
 3. A card line adds its amount to the total and to nothing else: no
    discount, tier, member price, perk or code applies to it, it does
    not count toward the delivery minimum or free delivery, and it

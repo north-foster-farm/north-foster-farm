@@ -150,7 +150,9 @@ test.describe("gift cards in the cart, the fix round (#1029, step 4)", () => {
     const { order, day } = await orderPage(page, PHONE);
     const on = addDays(day, 40);
 
-    // A long line wraps, and its send day and giver stay whole.
+    // A long line wraps and stays whole. The cart names the recipient
+    // alone, with no send day or giver (the owner's sign-off,
+    // 2026-12-16).
     await giftAdded(page, {
       by: "email", anonymous: true, amount: "50", on,
       to: "Robin Alexandra Example-Longfellow Whitmore",
@@ -160,8 +162,10 @@ test.describe("gift cards in the cart, the fix round (#1029, step 4)", () => {
 
     const long = page.locator(GIFT.line).first();
 
-    await expect(long).toContainText(monthDay(on));
-    await expect(long).toContainText("from an anonymous gifter");
+    await expect(long.locator("[data-gift-what]")).toHaveText(
+      "Gift card, to Robin Alexandra Example-Longfellow Whitmore");
+    await expect(long).not.toContainText(monthDay(on));
+    await expect(long).not.toContainText("from an anonymous gifter");
     expect(await clipped(long), "nothing in the line cut off").toEqual([]);
 
     // Focus after Edit stays on that card; after Remove, on a control.

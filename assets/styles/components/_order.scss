@@ -1181,6 +1181,30 @@
     padding: 1.5rem;
   }
 
+  // The gift card dialog's error, under the field it is about or, when
+  // it is about none, above the buttons (James, 2026-12-16).
+  .order-gift-error {
+    margin: 0.25rem 0 0.5rem;
+    font-size: 0.875em;
+  }
+
+  // A field with a prefix reads as one control, so its focus ring goes
+  // round both, as the Farm News field's does (#226; James,
+  // 2026-12-16): Bootstrap draws it on the field alone.
+  .order-lapsed .input-group:has(> .form-control:focus) {
+    border-radius: $input-border-radius;
+    box-shadow: $input-focus-box-shadow;
+
+    &:has(> .is-invalid) {
+      box-shadow: 0 0 $input-btn-focus-blur $input-btn-focus-width
+        rgba($form-feedback-invalid-color, $input-btn-focus-color-opacity);
+    }
+
+    > .form-control:focus {
+      box-shadow: none;
+    }
+  }
+
   // A dialog's heading and its close control, held at the top of the
   // dialog as its content scrolls, so a phone always shows a way out
   // (#1068). It spans the panel's padding, on the dialog's ground.
