@@ -6,7 +6,7 @@
 // `signedIn`, the offered `group`, and `item(sku)` and `total()` for
 // the summary.
 
-import { qs } from "./dom.js";
+import { all, qs } from "./dom.js";
 import {
   contactHrefs, dateTime, failureBeacon, isRound, paidWith, pickupAddress,
   summaryText,
@@ -100,15 +100,28 @@ const fillCards = (node, view, data) => {
   block.hidden = false;
 };
 
+// How the order is received: its type, where and when. Emailed gift
+// cards alone have none of the three (James, 2026-12-16: the rows
+// stood blank), so the section goes and the Gift cards list says
+// where each card goes.
+const fillReceiving = (node, view, f, fill) => {
+  if (f.method === "email") {
+    for (const part of all(node, "[data-receiving]")) part.remove();
+
+    return;
+  }
+  fill("type", orderType(f, view.group));
+  fill("dateTime", dateTime(f, view.ctx));
+  fillAddress(node, view, f, fill);
+};
+
 const fillPlaced = (node, view, data, fill) => {
   fill("name", data.customer.firstName || data.customer.name);
   fill("email", data.customer.email);
   fill("total", dollars(data.totals.total));
   fill("orderId", data.orderId);
   fill("how", paidWith(data.payment));
-  fill("type", orderType(data.fulfilment, view.group));
-  fill("dateTime", dateTime(data.fulfilment, view.ctx));
-  fillAddress(node, view, data.fulfilment, fill);
+  fillReceiving(node, view, data.fulfilment, fill);
   fillAccount(node, view.signedIn, data.payment);
   fillCards(node, view, data);
 };

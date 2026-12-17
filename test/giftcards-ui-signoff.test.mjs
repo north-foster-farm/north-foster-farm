@@ -14,6 +14,9 @@ import { describe, it } from "node:test";
 import {
   NO_PICKUP, giftLine, noPickup,
 } from "../assets/scripts/order/lib/gift-lines.mjs";
+import { testStores } from "../netlify/functions/lib/store.mjs";
+import { quiet } from "./giftcard-sales.mjs";
+import { BUYER, body, emailed, outbox, paid, to } from "./giftcard-world.mjs";
 
 const DIALOG = readFileSync("layouts/partials/order/gift-dialog.html",
   "utf8");
@@ -36,6 +39,22 @@ const legends = () => [
 ].map((m) => m[1].trim());
 
 const BY_EMAIL = "All items in your cart will be sent by email.";
+const IN_EMAIL = "All items in your order will be sent by email.";
+const OLD_EMAIL = /nothing to pick up|go(?:es)? by email/i;
+
+// An order of `n` emailed cards alone, placed and paid. -> the mail
+// sent, every message
+const emailedOnly = async (t, n) => {
+  quiet(t);
+
+  const stores = testStores();
+  const { sent, mail } = outbox();
+
+  await paid(stores, body(Array.from({ length: n }, () => emailed(10)),
+    n * 1000, { fulfilment: null }), { mail });
+
+  return sent;
+};
 
 describe("the gift card cart, the owner's sign-off (2026-12-16)", () => {
   it("D. In the dialog: the subheading, how it goes, change that to " +
@@ -61,5 +80,21 @@ describe("the gift card cart, the owner's sign-off (2026-12-16)", () => {
     assert.equal(NO_PICKUP.more, BY_EMAIL);
     assert.equal(noPickup([one]), BY_EMAIL);
     assert.equal(noPickup([one, one]), BY_EMAIL);
+  });
+
+  it("I. And yes, it should use consistent language or consistent wording " +
+    "in the email.", async (t) => {
+    for (const n of [1, 2]) {
+      const sent = await emailedOnly(t, n);
+      const confirmation = to(sent, BUYER)
+        .find((m) => /confirmed/i.test(m.subject));
+
+      assert.ok(confirmation, `${n}: the buyer's confirmation`);
+      assert.ok(String(confirmation.text).includes(IN_EMAIL),
+        `${n}: ${confirmation.text}`);
+      for (const m of sent) {
+        assert.doesNotMatch(String(m.text), OLD_EMAIL, `${n}: ${m.subject}`);
+      }
+    }
   });
 });

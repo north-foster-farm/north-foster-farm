@@ -28,13 +28,32 @@
 //   [data-way-toggle] is disabled, its name [data-way-name] reads "Sent
 //   by email", and the switch does not open. An empty cart, a product
 //   or a printed card leaves it enabled and named by the way.
+// - G. The order-placed panel of emailed cards alone has no "Receiving
+//   your order" section ([data-receiving]) and none of its rows; its
+//   Gift cards block lists each card and where it goes. Any other
+//   order keeps the section, no row of it blank. Both orders are paid
+//   against the fake payment drivers (#265), skipped where none are.
+// - H. The account head's credit, above zero, has an info button
+//   (.perk-info in #account-credit-info, "About your credit") whose
+//   tooltip (.tooltip-perk) reads the no-expiry sentence on hover,
+//   focus or tap; the sentence is no line of its own. With no credit,
+//   no button. The account page reads canned answers
+//   (support/account-page.mjs).
+// - J. Off the order page, a saved cart of gift cards alone shows the
+//   header's cart link [data-cart-link], its badge counting one a
+//   card, named "Your cart, N item(s)"; cards and products add up.
 
 import { readFileSync } from "node:fs";
 
 import {
+  CUSTOMER, openAccount, shown,
+} from "./support/account-page.mjs";
+import {
   GIFT, cartShown, fillGift, giftAdded, orderPage,
 } from "./support/gift-cart.mjs";
-import { expect, test } from "./support/order.mjs";
+import {
+  OrderPage, expect, paymentFakes, test, uniqueEmail,
+} from "./support/order.mjs";
 
 const PHONE = { width: 390, height: 844 };
 const WHAT = "[data-gift-what]";
@@ -43,6 +62,11 @@ const BY_EMAIL = "All items in your cart will be sent by email.";
 const WAY_TOGGLE = "[data-way-toggle]";
 const WAY_NAME = "[data-way-name]";
 const GIFT_REMOVE = "[data-gift-remove]";
+// The order-placed panel's "Receiving your order" section and its rows.
+const RECEIVING_WORDS =
+  /Receiving your order|Order type:|Pick-up address:|Date and time:/;
+// The account head's words on credit, now its info button's tooltip.
+const NO_EXPIRY = "Your credit has no expiration date and carries no fees.";
 
 // The caps, as the dialog's amount error names them.
 const caps = () => JSON.parse(readFileSync(
@@ -328,5 +352,137 @@ test.describe("gift cards in the cart, the owner's sign-off", () => {
     await order.item("eggs").locator(".order-qty-add")
       .evaluate((el) => el.click());
     await open("a product beside it");
+  });
+
+  test("G. The confirmation is missing some details as seen in the " +
+    "screenshot.", async ({ page, request }) => {
+    test.skip(!(await paymentFakes(request)).square,
+      "places orders against the fake payment drivers");
+
+    // Emailed cards alone: nothing to receive, so no section for it.
+    const { order } = await orderPage(page);
+
+    await giftAdded(page, ROBIN);
+    await order.contact({ email: uniqueEmail("signoff-g") });
+    await order.openCard();
+    await order.card();
+    expect((await order.pay()).status, "the emailed card's order")
+      .toBe(200);
+    await expect(order.result).toBeVisible();
+    await expect(order.result.locator("[data-receiving]")).toHaveCount(0);
+    await expect(order.result).not.toContainText(RECEIVING_WORDS);
+
+    const cards = order.result.locator("[data-out='cardsBlock']");
+
+    await expect(cards).toBeVisible();
+    await expect(cards.locator("li")).toHaveCount(1);
+    await expect(cards.locator("li")).toContainText("Robin Example");
+    await expect(cards.locator("li")).toContainText("robin@example.com");
+
+    // A printed card and a product, picked up: the section stays,
+    // every row of it filled.
+    const fresh = await page.context().newPage();
+    const other = new OrderPage(fresh);
+
+    await fresh.setViewportSize({ width: 1440, height: 900 });
+    await other.open({ eggs: 1 });
+    await giftAdded(fresh, { by: "print", to: "Sam Example", amount: "25" });
+    await other.method("onfarm");
+    await other.contact({ email: uniqueEmail("signoff-g-pickup") });
+    await other.firstDate("onfarm");
+    await other.openCard();
+    await other.card();
+    expect((await other.pay()).status, "the pickup order").toBe(200);
+    await expect(other.result).toBeVisible();
+    await expect(other.result.getByText("Receiving your order",
+      { exact: true })).toBeVisible();
+
+    const rows = other.result.locator("ul[data-receiving] li");
+
+    await expect(rows.filter({ hasText: "Order type:" })).toHaveCount(1);
+    await expect(rows.filter({ hasText: "Date and time:" })).toHaveCount(1);
+    for (const value of await rows.locator("strong").all()) {
+      await expect(value).not.toBeEmpty();
+    }
+  });
+
+  test("H. that subline that reads, \"Your credit has no expiration date " +
+    "and carries no fees,\" that text should be put into a tooltip, which " +
+    "is visible on hover. ... The same pattern can be used next to credit " +
+    "with a little eye icon next to credit so that the your credit text " +
+    "goes there.", async ({ page, context, baseURL }, testInfo) => {
+    const state = await openAccount(page, { context, baseURL }, {
+      me: { signedIn: true, customer: CUSTOMER, credit: 4500 },
+    });
+
+    await page.goto("/account/");
+    await shown(page);
+    await expect(page.locator("#account-credit")).toHaveText("Credit: $45");
+    await expect(page.locator("#account-credit-note")).toHaveCount(0);
+    await expect(page.getByText(NO_EXPIRY, { exact: true })).toBeHidden();
+
+    const slot = page.locator("#account-credit-info");
+    const info = slot.getByRole("button", { name: "About your credit" });
+    const tip = page.locator(".tooltip-perk:visible");
+
+    await expect(info).toBeVisible();
+    await expect(info).toHaveClass(/(^|\s)perk-info(\s|$)/);
+
+    const ways = [
+      ["hover", () => info.hover()],
+      ["focus", () => info.focus()],
+      ["tap", () => (testInfo.project.use.hasTouch ? info.tap()
+        : info.click())],
+    ];
+
+    for (const [way, open] of ways) {
+      await expect(tip, `shut before the ${way}`).toHaveCount(0);
+      await open();
+      await expect(tip, `open on ${way}`).toHaveText(NO_EXPIRY);
+      // Off the button, and the focus elsewhere, for the next way.
+      await page.mouse.move(0, 0);
+      await info.evaluate((el) => el.blur());
+      await page.keyboard.press("Escape");
+    }
+
+    // With no credit, no button.
+    state.me = { signedIn: true, customer: CUSTOMER, credit: 0 };
+    await page.reload();
+    await shown(page);
+    await expect(slot).toBeHidden();
+    await expect(page.getByText(NO_EXPIRY, { exact: true })).toBeHidden();
+  });
+
+  test("J. gift card, when there's only gift cards in the cart, the button " +
+    "in the header doesn't change to include the cart icon on other " +
+    "pages.", async ({ page }) => {
+    const cartLink = page.locator("[data-cart-link]");
+    const badge = page.locator("header .site-actions [data-cart-badge]");
+    const home = async (count, label) => {
+      await page.goto("/");
+      await expect(cartLink, label).toBeVisible();
+      await expect(badge, label).toHaveText(String(count));
+      await expect(cartLink, label).toHaveAttribute("aria-label",
+        `Your cart, ${label}`);
+    };
+
+    // Cards alone, one and then two.
+    await orderPage(page);
+    await giftAdded(page, ROBIN);
+    await home(1, "1 item");
+    await orderPage(page);
+    await giftAdded(page, { by: "print", to: "Sam Example", amount: "25" });
+    await home(2, "2 items");
+
+    // Two eggs and a card count three.
+    await page.evaluate(() => localStorage.clear());
+    await new OrderPage(page).open({ eggs: 2 });
+    await giftAdded(page, ROBIN);
+    await home(3, "3 items");
+
+    // Nothing saved: no cart link.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await expect(cartLink).toBeHidden();
   });
 });

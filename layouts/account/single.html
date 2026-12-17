@@ -35,10 +35,13 @@
                      2026-12-15, when the gift card money had a line of
                      its own). account/balances-head.js fills it. */}}
                 <span class="account-credit" id="account-credit" data-credit-balance hidden></span>
+                {{/* Beside it, an info button whose tooltip says that
+                     the credit never expires (the copy deck's section
+                     D, call H), as a perk's terms are said in Settings
+                     (James, 2026-12-16: it was a line of its own).
+                     balances-head.js puts the button in. */}}
+                <span class="account-credit account-credit-info" id="account-credit-info" data-tip="Your credit has no expiration date and carries no fees." hidden></span>
               </div>
-              {{/* Under it, that the credit never expires (the copy
-                   deck's section D, call H). */}}
-              <p class="account-credit account-credit-note" id="account-credit-note" hidden>Your credit has no expiration date and carries no fees.</p>
             </div>
           </header>
 

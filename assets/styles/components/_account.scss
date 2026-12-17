@@ -83,11 +83,11 @@
     }
   }
 
-  // That the credit never expires, a line of its own under Sign out's
-  // (#1029).
-  .account-credit-note {
-    margin: 0;
-    white-space: normal;
+  // That the credit never expires (#1029), behind an info button
+  // close beside the credit, as a perk's terms are (James, 2026-12-16:
+  // it was a line of its own under Sign out's).
+  .account-credit-info {
+    margin-left: calc(0.25rem - var(--account-dot-gap));
   }
 
   // Under the address, one line (#608): Sign out, then for an account
@@ -863,6 +863,53 @@
 // same edge rather than centered (#718).
 .login .invite-form {
   margin-inline: 0;
+}
+
+// The gift card redeem page (#1029) is a sibling of the account tabs
+// (James, 2026-12-16): its section carries .account, so it takes the
+// account column, gap and headings. Its parts follow the Membership
+// tab's rhythm (#608), a heading nearer what it introduces than what
+// came before it.
+.gift-cards {
+  .account-group + .account-group {
+    margin-top: map.get($spacers, 5);
+  }
+
+  .account-group-head,
+  .gift-card-shown {
+    margin-bottom: map.get($spacers, 3);
+  }
+
+  // The card from the link heads the part that adds it: its number as
+  // the heading, its balance under it in the body's type.
+  .gift-card-balance {
+    margin: 0.25rem 0 0;
+  }
+
+  // The sign-in form's error is centered for the sign-in page. Here
+  // the form starts at the column's edge, so its error does too.
+  #err-login-email {
+    text-align: start !important;
+  }
+}
+
+// The gift card fields, here and in the account's Gift cards part,
+// start at the column's edge as the account forms' fields do, at the
+// Membership join link's width (.account-membership-link), not
+// centered as the Farm news form is.
+.gift-cards .farm-list-form,
+.account .gift-card-form {
+  max-width: 32rem;
+  margin-inline: 0;
+}
+
+// The answer, then Start an order, under the field.
+.gift-card-result {
+  margin: 0.75rem 0 0;
+}
+
+.gift-card-next {
+  margin: 1rem 0 0;
 }
 
 // A buying group's Membership tab (#495, #602: direction C of the #599

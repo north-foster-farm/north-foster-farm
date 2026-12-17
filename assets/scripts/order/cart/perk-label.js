@@ -136,6 +136,15 @@ const infoButton = (tpl, name, content) => {
   return { button, ...infoTip(button, content, tpl) };
 };
 
+// An info button named `name` whose tooltip says `lines`, for a place
+// that is no perk (the account head's credit). -> { button, tip,
+// stop }, or null on a page without the template.
+export const infoFor = (name, lines) => {
+  const tpl = template();
+
+  return tpl ? infoButton(tpl, name, { lines }) : null;
+};
+
 // A label and its info button, on a line of its own.
 const labelled = (tpl, text, name, content, tips) => {
   const row = part(tpl, "[data-perk-bundle]");

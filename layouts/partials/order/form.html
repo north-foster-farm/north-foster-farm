@@ -149,8 +149,11 @@
           <a data-out="receiptUrl" href="#" target="_blank" rel="noopener">View your receipt</a>
         </li>
       </ul>
-      <h3 class="order-result-label">Receiving your order</h3>
-      <ul class="order-result-list">
+      {{- /* Gone for emailed gift cards alone, which have nothing to
+           receive: the Gift cards list says where each goes
+           (form/result.js fillReceiving). */}}
+      <h3 class="order-result-label" data-receiving>Receiving your order</h3>
+      <ul class="order-result-list" data-receiving>
         <li><span>Order type:</span> <strong data-out="type"></strong></li>
         {{- /* Pickups only; the farm's own address for an on-farm
              pickup, the occurrence's location's otherwise. */}}

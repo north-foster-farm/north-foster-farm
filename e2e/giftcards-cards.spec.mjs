@@ -196,10 +196,16 @@ test.describe("gift cards, step 3 (#1029)", () => {
     await expect.poll(() => giftCardOf(page)).toBe(4500);
 
     // The account's head, on Sign out's line, in the deck's form (its
-    // section D, call G), and the no-expiry line under it (call H).
+    // section D, call G), and the no-expiry words (call H) in the
+    // tooltip of the info button beside it, no longer a line of their
+    // own (the owner's sign-off, 2026-12-16).
     await page.goto("/account/");
     await expect(page.locator("#account-under"))
       .toContainText("Credit: $45");
-    await expect(page.getByText(NO_EXPIRY, { exact: true })).toBeVisible();
+    await expect(page.getByText(NO_EXPIRY, { exact: true })).toBeHidden();
+    await page.locator("#account-credit-info")
+      .getByRole("button", { name: "About your credit" }).focus();
+    await expect(page.locator(".tooltip-perk:visible"))
+      .toHaveText(NO_EXPIRY);
   });
 });

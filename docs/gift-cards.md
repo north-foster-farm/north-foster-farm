@@ -265,8 +265,9 @@ delivery minimum is met by products alone. An order holding only
 emailed cards has nothing to hand over: the Pickup or delivery
 section gives way to one line, "All items in your cart will be sent
 by email." (James, 2026-12-16, for one card or several: this said
-"Your gift card goes by email, so there's nothing to pick up."), the
-order is recorded
+"Your gift card goes by email, so there's nothing to pick up."), and
+the order's emails say "All items in your order will be sent by
+email." The order is recorded
 with `fulfilment.method: "email"`, and it closes itself once its cards
 are sent. Square's order for it has no fulfillment, so the payment
 completes it. An order

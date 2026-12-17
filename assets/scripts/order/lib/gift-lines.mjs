@@ -205,11 +205,13 @@ export const noPickup = (lines) =>
   ((lines || []).filter(isGiftLine).length > 1 ? NO_PICKUP.more
     : NO_PICKUP.one);
 
-// The same fact in the order's emails, which have no cart to speak of:
-// the words the page had until 2026-12-16.
+// The same fact in the order's emails, in the page's words but for the
+// cart, which an email has none of (James, 2026-12-16: consistent
+// wording. This said "Your gift card goes by email, so there's nothing
+// to pick up.").
 export const BY_EMAIL = {
-  one: "Your gift card goes by email, so there's nothing to pick up.",
-  more: "Your gift cards go by email, so there's nothing to pick up.",
+  one: "All items in your order will be sent by email.",
+  more: "All items in your order will be sent by email.",
 };
 
 export const goesByEmail = (lines) =>
