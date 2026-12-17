@@ -60,7 +60,7 @@ export const logsOf = (t) => {
 export const cardMails = (sent) => sent
   .filter((m) => /sent you a gift card/i.test(String(m.subject)));
 export const numbersIn = (mails) => mails.flatMap((m) => (m.attachments || [])
-  .map((a) => (String(a.filename).match(/\d{4}-\d{3}/) || [])[0]))
+  .map((a) => (String(a.filename).match(/\d{4}-\d{3,}/) || [])[0]))
   .filter(Boolean);
 
 export const alertsOf = (sent, kind) => to(sent, DEV)

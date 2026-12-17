@@ -91,6 +91,7 @@ same sale typed again is a new card.
 ```js
 {
   number: "2026-002",            // the card's ID number, YEAR-NNN
+                                 // (YEAR-NNNN from 2027)
   receipt: "GC-2026-002",        // the numbered receipt, and Square's
                                  // reference_id
   amount: 5000,                  // cents, a whole number of dollars
@@ -116,9 +117,14 @@ same sale typed again is a new card.
 A card's balance is `amount` less its `spent`, `claimed` and `voided`
 amounts.
 
-**Numbers** continue the certificates issued by hand: `YEAR-NNN`,
-counted from 001 each year. `2026-001` is the certificate of
-2026-12-12, which the farm enters with `giftcards issue --number`.
+**Numbers** are the year and a count that starts at 1 each year:
+`YEAR-NNN` through 2026 (`2026-001`) and `YEAR-NNNN` from 2027
+(`2027-0001`, #1106). A count past its width only grows longer.
+`giftcards issue --number` enters a card sold on paper under its own
+number, in its year's form. The site's `2026-001` is the first card
+sold on production. The paper certificate of 2026-12-12 with the same
+number stays out of the records and is honored by hand (James,
+2026-12-17. This said the farm enters it with `--number`).
 
 **Codes** are 16 characters from the 31-letter alphabet the passes
 use (no 0, O, 1, I or L), shown as `XXXX-XXXX-XXXX-XXXX`: 79 bits.
@@ -635,7 +641,8 @@ bin/nff giftcards issue --amount N --buyer <email> [--buyer-name ..]
                         [--to <email> --to-name .. --message ..]
                         [--on YYYY-MM-DD]
                         [--paid cash|venmo|check|card]
-                        [--square-order <id>] [--number YYYY-NNN]
+                        [--square-order <id>]
+                        [--number YYYY-NNN|YYYY-NNNN]
                         [--sold YYYY-MM-DD] [--no-send] [--dry-run]
 bin/nff giftcards redeem <number> --amount N [--note ..]
 bin/nff giftcards claim <number> --to <email>

@@ -177,7 +177,19 @@ const countTo = async (stores, year, to) => {
   throw new Error(`The gift card count for ${year} kept changing.`);
 };
 
-const numberOf = (year, n) => `${year}-${String(n).padStart(3, "0")}`;
+// A year's count as its card's number: three digits through 2026,
+// four from 2027 (#1106). A count past its width only grows longer.
+const FOUR_FROM = 2027;
+const numberOf = (year, n) =>
+  `${year}-${String(n).padStart(Number(year) < FOUR_FROM ? 3 : 4, "0")}`;
+
+// Whether a number entered by hand is the one its year's count would
+// make, so no card is filed under two forms (2027-001 and 2027-0001).
+const wellFormed = (number) => {
+  const found = NUMBER.exec(String(number));
+
+  return !!found && numberOf(found[1], Number(found[2])) === found[0];
+};
 
 // A fresh code, or the `fixed` one given, its record made first, so
 // no two cards share one. A fixed code's record already made for this
@@ -379,8 +391,9 @@ export const issueCard = async (stores, {
   anonymous = false,
 } = {}) => {
   checkAmount(amount, { whole: origin !== "reissue" });
-  if (number !== null && !NUMBER.test(String(number))) {
-    throw new Error("A gift card number is YYYY-NNN.");
+  if (number !== null && !wellFormed(number)) {
+    throw new Error("A gift card number is YYYY-NNN through 2026 and " +
+      "YYYY-NNNN from 2027.");
   }
 
   const record = {
