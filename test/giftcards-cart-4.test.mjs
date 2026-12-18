@@ -36,8 +36,8 @@ import { ORDINARY } from "./giftcard-words.mjs";
 const ROBIN = "robin@example.com";
 const cliEnv = { ...env, SITE_CONTEXT: "dev", SQUARE_ENV: "fake" };
 const HOUR_MS = 3_600_000;
-const NUMBERS = /\b\d{4}-\d{3}\b/g;
-const NUMBER = /\b\d{4}-\d{3}\b/;
+const NUMBERS = /\b\d{4}-\d{3,}\b/g;
+const NUMBER = /\b\d{4}-\d{3,}\b/;
 
 const hoursOn = (hours) => new Date(now.getTime() + hours * HOUR_MS);
 

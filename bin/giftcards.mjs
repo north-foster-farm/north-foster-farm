@@ -53,7 +53,7 @@ import {
 
 export const USAGE = "bin/nff giftcards issue --amount N --to EMAIL " +
   "[--to-name NAME] [--buyer EMAIL] [--buyer-name NAME] [--message TEXT] " +
-  "[--on YYYY-MM-DD] [--number YYYY-NNN] [--sold YYYY-MM-DD] " +
+  "[--on YYYY-MM-DD] [--number YYYY-NNN|YYYY-NNNN] [--sold YYYY-MM-DD] " +
   "[--paid cash|venmo|check|card] [--square-order ID] [--no-send] " +
   "[--dry-run] | show <number> | list [--held] | " +
   "redeem <number> --amount N [--note TEXT] | claim <number> --to EMAIL | " +
