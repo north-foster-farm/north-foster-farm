@@ -27,7 +27,11 @@ import { loadScript } from "./pay/scripts.js";
 import { Section } from "./pay/section.js";
 import { Venmo } from "./pay/venmo.js";
 import { Wallets } from "./pay/wallets.js";
-import { crumb, reportUnavailable, sdk } from "./report.js";
+import { crumb, reportError, reportUnavailable, sdk } from "./report.js";
+
+// How long the wallets get to land beside the card before the section
+// goes on without them (#1112).
+const WALLET_GRACE_MS = 3_000;
 
 // The form, narrowed to what the parts may ask of it (docs/refactors/
 // pay.md, section 2), from the eleven members it gives. No part sees
@@ -52,6 +56,9 @@ export class Payment {
     this.form = form;
     this.checkout = checkoutOf(form);
     this.payments = null;
+    // The wallets' grace, once Square's half has started them
+    // (walletsOrGrace). Until then there is nothing to wait for.
+    this.graced = Promise.resolve();
     // The section's DOM state, its error line and its two flags
     // (pay/section.js). The form reads `state`.
     this.section = new Section(root);
@@ -59,8 +66,11 @@ export class Payment {
     const parts = { root, section: this.section, checkout: this.checkout };
     // The card form, its fields' states and its token (pay/card.js).
     this.cardPart = new Card(parts);
-    // The payment request and the three wallets (pay/wallets.js).
-    this.walletsPart = new Wallets(parts);
+    // The payment request and the three wallets (pay/wallets.js),
+    // each of which shows the row of buttons as it arrives.
+    this.walletsPart = new Wallets({
+      ...parts, shown: () => this.showWallets(),
+    });
     // PayPal's Venmo button, its payload and flags (pay/venmo.js).
     this.venmoPart = new Venmo(parts);
     // When the SDKs load, the config and the state the section ends
@@ -69,6 +79,7 @@ export class Payment {
       ...parts,
       square: (cfg) => this.initSquare(cfg).then(() => this.card),
       paypal: (cfg) => this.initVenmo(cfg).then(() => this.venmo),
+      extras: () => this.graced,
     });
   }
 
@@ -138,8 +149,30 @@ export class Payment {
     crumb("square.ready");
 
     await this.cardPart.attach(this.payments);
-    await this.walletsPart.attach(this.payments);
     this.showWallets();
+    // Not waited on here: the card has answered, and the loader must
+    // hear that at once (pay/loader.js).
+    this.graced = this.walletsOrGrace();
+  }
+
+  // The wallets are extras (#1112). They get WALLET_GRACE_MS to land
+  // beside the card, so the buttons are in place before the section is
+  // ready and nothing moves under the customer's finger. A wallet
+  // slower than that, or one that never answers, no longer holds the
+  // card back: it shows its button when it arrives. -> a promise that
+  // always settles, at the wallets' answer or the end of the grace.
+  async walletsOrGrace() {
+    let timer;
+    const grace = new Promise((resolve) => {
+      timer = setTimeout(resolve, WALLET_GRACE_MS);
+    });
+    const wallets = this.walletsPart.attach(this.payments).catch((error) => {
+      console.error(error);
+      reportError("wallets.attach", error);
+    });
+
+    await Promise.race([wallets, grace]);
+    clearTimeout(timer);
   }
 
   // Whether the section needs nothing more (pay/card.js).

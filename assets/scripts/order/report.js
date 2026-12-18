@@ -21,12 +21,18 @@ export const reportError = (where, error) => {
   }
 };
 
-// The page cannot take a payment: an alert.
+// The reporters that have sent `payment.unavailable`: one a page.
+const alerted = new WeakSet();
+
+// The page cannot take a payment, or cannot take a card: an alert,
+// once for a page load (#1112). A second cause is logged beside it.
 export const reportUnavailable = (where, error) => {
   try {
     const r = reporter();
 
-    if (r) r("payment.unavailable", { where, error });
+    if (!r) return;
+    r(alerted.has(r) ? "error" : "payment.unavailable", { where, error });
+    alerted.add(r);
   } catch {
     // As above.
   }

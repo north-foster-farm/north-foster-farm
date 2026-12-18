@@ -84,6 +84,17 @@ describe("pay/loader.js Loader", () => {
   let asked;
   let config;
 
+  // A page load's reporter. A page sends `payment.unavailable` once
+  // (#1112), so a test that loads twice gives each load its own.
+  const reporterOf = () => {
+    const report = (kind, detail) => { reports.push({ kind, ...detail }); };
+
+    report.crumb = () => {};
+    report.sdk = () => {};
+
+    return report;
+  };
+
   beforeEach(() => {
     saved.window = globalThis.window;
     saved.document = globalThis.document;
@@ -93,11 +104,7 @@ describe("pay/loader.js Loader", () => {
     asked = [];
     config = { ok: true, status: 200, body: {} };
 
-    const report = (kind, detail) => { reports.push({ kind, ...detail }); };
-
-    report.crumb = () => {};
-    report.sdk = () => {};
-    globalThis.window = { nffReport: report, addEventListener() {} };
+    globalThis.window = { nffReport: reporterOf(), addEventListener() {} };
     globalThis.document = {
       head: { appendChild: (s) => { scripts.push(s); } },
       createElement: () => element(),
@@ -173,6 +180,7 @@ describe("pay/loader.js Loader", () => {
       config = answer;
       reports.length = 0;
       scripts.length = 0;
+      globalThis.window.nffReport = reporterOf();
 
       const { loader, section, checkout, square, paypal } = await build();
 
@@ -253,4 +261,47 @@ describe("pay/loader.js Loader", () => {
       assert.equal(square.calls.length, 1, "Square is started once");
       assert.equal(paypal.calls.length, 1, "PayPal is started once");
     });
+
+  // The implementer's, for #1112's review: what the criteria tests in
+  // pay-wallets-hang.test.mjs do not reach.
+  const errors = () => reports.filter((r) => r.kind === "error")
+    .map((r) => `${r.where} ${String(r.error)}`);
+
+  it("Loading that throws with the card attached stays ready, and the "
+    + "error is only logged", { todo }, async () => {
+    config.body = { square: SQUARE, paypal: PAYPAL };
+
+    const { loader, section, checkout, square, paypal } = await build();
+    const loading = loader.load();
+
+    await flush();
+    square.resolve(true);
+    await flush();
+    paypal.reject(new Error("Buttons threw"));
+    await loading;
+    assert.equal(section.state, "ready");
+    assert.equal(checkout.readies, 1);
+    assert.deepEqual(unavailable(), [], "nothing alerts");
+    assert.deepEqual(errors(), ["checkout.init Error: Buttons threw"]);
+  });
+
+  it("The backstop's report says the card did not attach when Venmo is "
+    + "the silent one", { todo }, async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    config.body = { square: SQUARE, paypal: PAYPAL };
+
+    const { loader, section, square } = await build();
+
+    loader.load();
+    await flush();
+    square.resolve(false);
+    await flush();
+    mock.timers.tick(20_000);
+    await flush();
+    assert.equal(section.state, "unavailable");
+    assert.deepEqual(reports.map((r) => `${r.kind} ${r.where} ${r.error}`), [
+      "payment.unavailable checkout.init No answer in 20 s from venmo. "
+        + "The card did not attach.",
+    ]);
+  });
 });

@@ -13,11 +13,21 @@ import { crumb, reportError } from "../report.js";
 
 const qs = (root, selector) => root.querySelector(selector);
 
+const METHODS = ["applepay", "googlepay", "cashapp"];
+
+// How long a wallet gets before its silence is logged (#1112).
+const SILENT_AFTER_MS = 20_000;
+
 export class Wallets {
-  constructor({ root, section, checkout }) {
+  constructor({ root, section, checkout, shown = () => {} }) {
     this.root = root;
     this.section = section;
     this.checkout = checkout;
+    // Called as each wallet's button shows, so the row of buttons can
+    // show too.
+    this.shown = shown;
+    // The wallets that have not answered yet.
+    this.waiting = new Set();
     this.payments = null;
     this.request = null;
     // The wallets this browser offers, by method (pay/states.mjs,
@@ -27,17 +37,30 @@ export class Wallets {
 
   // The payment request from `payments` (what Square.payments() gave),
   // and each wallet on it. A wallet the browser lacks keeps its button
-  // hidden.
+  // hidden. Each leaves a crumb as it settles, so the trail of a
+  // report names by its gap the wallet that never answered (#1112).
   async attach(payments) {
     this.payments = payments;
     this.request = payments.paymentRequest(paymentRequestOf(
       this.checkout.amount(), this.checkout.label()
     ));
+    this.waiting = new Set(METHODS);
+
+    const timer = setTimeout(() => this.silent(), SILENT_AFTER_MS);
 
     await Promise.all([
       this.initApplePay(), this.initGooglePay(), this.initCashAppPay(),
     ]);
+    clearTimeout(timer);
     crumb("wallets.ready");
+  }
+
+  // A wallet that has still not answered is logged, never alerted:
+  // the card and Venmo carry the section without it (#1112).
+  silent() {
+    if (!this.waiting.size) return;
+    reportError("wallets.attach", `No answer in ${
+      SILENT_AFTER_MS / 1000} s from ${[...this.waiting].join(", ")}.`);
   }
 
   // A wallet button pays the whole order on its own. The form is
@@ -68,9 +91,24 @@ export class Wallets {
         if (!payload) return;
         this.finish("applepay", applePay.tokenize(), payload);
       });
+      this.arrived("applepay");
     } catch {
       button.hidden = true;
+      this.absent("applepay");
     }
+  }
+
+  // A wallet's button is up.
+  arrived(method) {
+    this.waiting.delete(method);
+    crumb(`${method}.ready`);
+    this.shown();
+  }
+
+  // This browser does not offer the wallet.
+  absent(method) {
+    this.waiting.delete(method);
+    crumb(`${method}.absent`);
   }
 
   async initGooglePay() {
@@ -92,8 +130,10 @@ export class Wallets {
           this.finish("googlepay", googlePay.tokenize(), payload);
         }
       });
+      this.arrived("googlepay");
     } catch {
       container.hidden = true;
+      this.absent("googlepay");
     }
   }
 
@@ -112,8 +152,10 @@ export class Wallets {
       this.wallets.cashapp = cashAppPay;
       container.hidden = false;
       this.guard(container);
+      this.arrived("cashapp");
     } catch {
       container.hidden = true;
+      this.absent("cashapp");
     }
   }
 

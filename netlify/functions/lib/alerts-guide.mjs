@@ -118,13 +118,16 @@ export const GUIDE = {
       "bin/nff orders show <id> shows what the record kept.",
   },
   "client.payment_unavailable": {
-    means: "A customer's order page could not offer any way to pay, so " +
-      "it told them to email the order instead. The where field says " +
-      "why: checkout.config or checkout.init (/api/checkout/config " +
-      "failed or named no processor), square.load (Square's script " +
-      "would not load or start), or sdks.gone (neither the card nor " +
-      "Venmo came up). The square and paypal fields give each one's " +
-      "state and load time.",
+    means: "A customer's order page could not take a card, or could " +
+      "not offer any way to pay and told them to email the order " +
+      "instead. A page load alerts once. The where field says why: " +
+      "checkout.config (/api/checkout/config failed or named no " +
+      "processor), checkout.init (the loading threw, or the card never " +
+      "answered in 20 s: the message names what was silent), square.load " +
+      "(Square's script would not load or start), or sdks.gone " +
+      "(neither the card nor Venmo came up). The square and paypal " +
+      "fields give each one's state and load time. A wallet that " +
+      "never answers is client.error, never this.",
     action: "Open /order/ yourself. If it pays, it was the customer's " +
       "network or a blocker: one alone needs nothing. If it does not, " +
       "check Square status, then the log for the same minute and " +

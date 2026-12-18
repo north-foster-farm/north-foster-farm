@@ -473,15 +473,24 @@ order or message id. Resend an order's email with `bin/nff` or from
 the order page once mail works; for a contact message, write back to
 its sender.
 **`client.payment_unavailable`.** A customer's order page could not
-offer any way to pay, so it told them to email the order instead. The
-`where` field says why: `checkout.config` or `checkout.init`
-(`/api/checkout/config` failed or named no processor), `square.load`
-(Square's script would not load or start), or `sdks.gone` (neither
-the card nor Venmo came up). The `square` and `paypal` fields give
-each one's state and load time. Open `/order/` yourself. If it pays,
-it was the customer's network or a blocker: one alone needs nothing.
-If it does not, check Square status, then the log for the same minute
-and `GET /api/checkout/config`. `bin/nff errors show` maps the stack.
+take a card, or could not offer any way to pay and told them to email
+the order instead. A page load alerts once (2026-12-18, #1112: a
+second cause on the same page is logged as `client.error` beside it.
+Before, each cause alerted). The `where` field says why:
+`checkout.config` (`/api/checkout/config` failed or named no
+processor), `checkout.init` (the loading threw, or the card never
+answered in 20 s: the message names what was silent), `square.load` (Square's
+script would not load or start), or `sdks.gone` (neither the card nor
+Venmo came up). The `square` and `paypal` fields give each one's
+state and load time. A wallet that never answers is `client.error`,
+never this: the crumbs name each wallet that did answer
+(`applepay.ready` or `applepay.absent`, and the same for `googlepay`
+and `cashapp`), so the silent one is the gap, and after 20 s its
+`client.error` at `wallets.attach` names it. Open `/order/` yourself.
+If it pays, it was the customer's network or a blocker: one alone
+needs nothing. If it does not, check Square status, then the log for
+the same minute and `GET /api/checkout/config`. `bin/nff errors show`
+maps the stack.
 
 **`client.error`.** Not an alert: logged at `warn` only, never
 emailed. Something on the order page threw or failed where the
@@ -1187,10 +1196,11 @@ notice. `/api/stock` itself alerts through the crash handler
 answer is not a failure, the page then sells from the store's counts.
 The farm's archived-stock email goes after the answer, never in it.
 
-What fails decides the kind. Config, init, Square's script and both
-ways gone are `client.payment_unavailable`, an alert; everything else
-(the card field, PayPal, a wallet, an uncaught error) is
-`client.error`, logged at `warn`.
+What fails decides the kind. Config, init, Square's script, a card
+that never answers and both ways gone are
+`client.payment_unavailable`, an alert, once for a page load;
+everything else (the card field, PayPal, a wallet that fails or never
+answers, an uncaught error) is `client.error`, logged at `warn`.
 
 **Source maps.** A production build minifies the scripts and writes
 each bundle's map beside it. After the build and before the upload,

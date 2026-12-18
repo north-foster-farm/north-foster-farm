@@ -15,6 +15,8 @@ export const KINDS = ["error", "payment.unavailable"];
 export const CRUMBS = [
   "page.load", "pay.load", "config.ok", "config.failed",
   "square.ready", "square.load_failed", "card.ready", "card.attach_failed",
+  "applepay.ready", "applepay.absent", "googlepay.ready",
+  "googlepay.absent", "cashapp.ready", "cashapp.absent",
   "wallets.ready", "paypal.ready", "paypal.load_failed", "venmo.ready",
   "venmo.render_failed", "pay.press", "pay.ok", "pay.failed",
   "venmo.approve", "venmo.cancel",
@@ -32,7 +34,8 @@ export const LIMITS = {
 // Anything else is sent and kept as null.
 export const WHERES = [
   "checkout.config", "checkout.init", "square.load", "sdks.gone",
-  "card.attach", "paypal.load", "paypal.render", "paypal.error",
+  "card.attach", "wallets.attach", "paypal.load", "paypal.render",
+  "paypal.error",
   "cashapp.tokenize", "wallet.tokenize", "wallet.pay",
   "stock.unavailable", "stock.final_check",
   "window.error", "window.rejection",

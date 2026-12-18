@@ -27,8 +27,12 @@ e2e: `payment`, `pay-focus`, `payment-stacking`, `group-credit`,
 
 **Loading.** `start`, `load`, `init`, and the module's `loadScript`.
 The SDKs load once the section is within 600 px of the screen or
-takes the focus. `/api/checkout/config` says which to load. A load
-that never answers is called unavailable after 20 s and reported.
+takes the focus. `/api/checkout/config` says which to load. The card
+and Venmo decide the section's state. The wallets are extras: they
+get 3 s to land beside the card, and after that nothing waits on
+them. After 20 s the section settles on what did attach
+and reports what never answered (2026-12-18, #1112: this said a load
+that never answers is called unavailable).
 e2e: `payment`, `skeletons`, `wallets`, `report-privacy`,
 `fake-payments`.
 
