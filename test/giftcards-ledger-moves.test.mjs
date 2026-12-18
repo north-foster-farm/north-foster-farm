@@ -18,6 +18,8 @@ import { test } from "node:test";
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
 import { handle as authHandle } from "../netlify/functions/auth.mjs";
 import { handle as placeOrder } from "../netlify/functions/orders.mjs";
+import { jobsCommand } from "../bin/jobs.mjs";
+import { landMove } from "../netlify/functions/lib/account-move.mjs";
 import { addressHash } from "../netlify/functions/lib/address-key.mjs";
 import {
   mergeCustomer, refundOrder, renameCustomer,
@@ -30,9 +32,11 @@ import {
 import { joinGroup, setGroupCode } from "../netlify/functions/lib/groups.mjs";
 import { runJobs } from "../netlify/functions/lib/jobs.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
+import { MERGE } from "../netlify/functions/lib/merge-job.mjs";
 import {
   getCustomer, getOrder, saveCustomer, saveOrder,
 } from "../netlify/functions/lib/records.mjs";
+import { RENAME } from "../netlify/functions/lib/rename-job.mjs";
 import * as squareApi from "../netlify/functions/lib/square.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 import { SCHEDULE } from "./schedule-fixture.mjs";
@@ -74,6 +78,44 @@ const balances = async (stores, email) => ({
 const ids = async (stores, email) => (await credit.getLedger(stores, email))
   .entries.map((e) => e.id).sort();
 
+// `from` frozen toward `into` as a move from before the base froze
+// it: `movingTo` and `movingSince` alone, no job named. Left as it is
+// when already frozen.
+const legacyFreeze = async (stores, from, into, { now = NOW } = {}) => {
+  const ledger = await credit.getLedger(stores, from);
+
+  if (ledger.movingTo) return;
+  await stores.customers.set(credit.creditKey(from), { ...ledger,
+    movingTo: into, movingSince: now.toISOString() });
+};
+
+// A deletion of the target landing a frozen `from`, as
+// lib/giftcard-reissue.mjs `landMoves` does (docs/resumable-jobs.md,
+// the merge's criterion 38).
+const landed = async (stores, from, { now = NOW } = {}) => landMove(stores,
+  await credit.getLedger(stores, from), [RENAME, MERGE],
+  { now, by: "deletion", env: ENV, mail: async () => ({ id: "m" }) });
+
+// The ledger's own move as it stands since mergeLedger went (the
+// merge's criterion 38): a freeze from before the base, landed.
+// (2026-12-16: this was mergeLedger, which is removed.)
+const legacyMove = async (stores, from, into, { now = NOW } = {}) => {
+  await legacyFreeze(stores, from, into, { now });
+  await landed(stores, from, { now });
+};
+
+// The farm's merge of `from` into `into`, an account made at `into`
+// first when it has none.
+const farmMerge = async (stores, from, into) => {
+  if (!await getCustomer(stores, into)) {
+    await saveCustomer(stores, { email: into, name: "Pat" });
+  }
+
+  return mergeCustomer(stores, from, into, {
+    apply: true, env: ENV, now: NOW,
+  });
+};
+
 // What one write did, or 0 when it was refused.
 const outcome = async (write) => {
   try {
@@ -110,16 +152,20 @@ const beforeFirstWrite = (stores, key, during) => {
 const beforeFirstDelete = (stores, key, during) => {
   const store = stores.customers;
   const state = { fired: false };
-  const real = store.delete.bind(store);
 
-  store.delete = async (at) => {
-    if (at === key && !state.fired) {
-      state.fired = true;
-      await during();
-    }
+  for (const method of ["delete", "swap"]) {
+    const real = store[method].bind(store);
 
-    return real(at);
-  };
+    store[method] = async (at, ...rest) => {
+      if (at === key && !state.fired
+        && (method === "delete" || rest[0]?.tombstone === true)) {
+        state.fired = true;
+        await during();
+      }
+
+      return real(at, ...rest);
+    };
+  }
 };
 
 // Where in the move each write lands.
@@ -132,10 +178,15 @@ const WINDOWS = [
       during)],
 ];
 
-// The two ways a ledger moves under its owner: the ledger's own move,
-// and the customer's email change, whose old session is still live.
+// The ways a ledger moves under its owner: the ledger's own move, a
+// freeze from before the base landed or the farm's merge, and the
+// customer's email change, whose old session is still live.
+// (2026-12-16: the ledger's own move was mergeLedger, which is
+// removed.)
 const MOVERS = [
-  ["mergeLedger", (stores) => credit.mergeLedger(stores, OLD, NEW)],
+  ["a freeze from before the base, landed",
+    (stores) => legacyMove(stores, OLD, NEW)],
+  ["the merge", (stores) => farmMerge(stores, OLD, NEW)],
   ["the email change", async (stores) => assert.deepEqual(
     await finishEmailChange(stores, { email: NEW, changeFrom: OLD },
       { now: NOW, env: ENV }),
@@ -355,10 +406,19 @@ const failReadAfterMove = (stores) => {
   }
 
   const remove = store.delete.bind(store);
+  const swap = store.swap.bind(store);
 
   store.delete = async (key) => {
     await remove(key);
     state.deleted = state.deleted || (state.written && key === from);
+  };
+  store.swap = async (key, value, ...rest) => {
+    const done = await swap(key, value, ...rest);
+
+    state.deleted = state.deleted || (state.written && key === from
+      && value?.tombstone === true && done);
+
+    return done;
   };
   for (const method of ["get", "getTagged"]) {
     const real = store[method].bind(store);
@@ -398,14 +458,19 @@ test("16. A ledger move writes its log line even when a read after the " +
   assert.deepEqual(movedAt, [`giftcard/${CARD}`, "vff/2026-11-08/host"]);
   assert.deepEqual(held, { credit: 1_500, giftCard: 2_500 });
 
-  // The farm runs the rename again when it stopped short, and the
-  // ledger's move again in any case.
+  // The farm runs the rename again when it stopped short, and heals
+  // the ledger's move in any case (2026-12-16: this ran mergeLedger,
+  // which is removed).
   if (await getCustomer(stores, OLD)) {
     await renameCustomer(stores, OLD, NEW, {
       apply: true, by: "tester", env: ENV, now: NOW,
     });
   }
-  assert.equal(await credit.mergeLedger(stores, OLD, NEW), 0);
+  await jobsCommand("heal", ["rename", addressHash(OLD)], {
+    stores, out: () => {}, by: "tester", env: ENV, now: NOW,
+    clock: () => NOW, mail: async () => ({ id: "m" }),
+    confirm: async () => true,
+  });
 
   assert.deepEqual(await ids(stores, NEW), movedAt);
   assert.deepEqual(await balances(stores, NEW), held);
@@ -516,7 +581,7 @@ const failOnce = (store, methods, match) => {
     const real = store[method].bind(store);
 
     store[method] = async (key, ...rest) => {
-      if (!state.failed && match(key, state)) {
+      if (!state.failed && match(key, state, ...rest)) {
         state.failed = true;
         throw new Error("The store is unreachable.");
       }
@@ -701,7 +766,8 @@ async () => {
       stores.customers, STORE_WRITES,
       (key) => key === `customer/${addressHash(NEW)}`)],
     ["the old record's delete", (stores) => failOnce(stores.customers,
-      ["delete"], (key) => key === `customer/${addressHash(OLD)}`)],
+      ["swap"], (key, _state, value) => key === `customer/${addressHash(OLD)}`
+        && value?.tombstone === true)],
   ];
   const rename = (stores) => renameCustomer(stores, OLD, NEW, {
     apply: true, env: ENV, now: NOW,
@@ -756,10 +822,14 @@ const takes = async (stores, email) => outcome(async () => {
   return 100;
 });
 
+// (2026-12-16, phase 3 of #1044: a failed write to the new address
+// left the old ledger thawed and usable. It now stays frozen and the
+// rerun resumes it, as docs/resumable-jobs.md, "Email change and the
+// farm's rename", has it.)
 test("21. A move whose write to the new address fails leaves the old " +
-  "ledger usable, with its whole value and not frozen, and the failure " +
-  "is raised. Two moves in opposite directions never leave both " +
-  "ledgers frozen.", async () => {
+  "ledger frozen, the failure raised, and the rerun copies and deletes " +
+  "it. Two moves in opposite directions never leave both ledgers " +
+  "frozen.", async () => {
   const usable = async (stores, what) => {
     assert.deepEqual(await balances(stores, OLD),
       { credit: 1_500, giftCard: 2_500 }, `whole after ${what}`);
@@ -776,9 +846,18 @@ test("21. A move whose write to the new address fails leaves the old " +
   await seed(broken);
   failOnce(broken.customers, STORE_WRITES,
     (key) => key === credit.creditKey(NEW));
-  await assert.rejects(credit.mergeLedger(broken, OLD, NEW),
+  await assert.rejects(legacyMove(broken, OLD, NEW),
     "the store error is raised");
-  await usable(broken, "a store error");
+  assert.equal((await credit.getLedger(broken, OLD)).movingTo, NEW,
+    "the old ledger stays frozen");
+  assert.equal(await outcome(() => credit.spendCredit(broken, OLD, {
+    orderId: "NFF-2611-USED", amount: 100, now: NOW,
+  })), 0, "and takes no spend");
+  await legacyMove(broken, OLD, NEW);
+  assert.deepEqual(await balances(broken, NEW),
+    { credit: 1_500, giftCard: 2_500 }, "the rerun copies it");
+  assert.deepEqual((await credit.getLedger(broken, OLD)).entries, [],
+    "and deletes it");
 
   // A new address whose own ledger is frozen, mid-move to a third.
   const frozen = testStores();
@@ -786,15 +865,11 @@ test("21. A move whose write to the new address fails leaves the old " +
   await seed(frozen);
   await seedNew(frozen);
 
-  const gate = holdWrite(frozen, credit.creditKey(THIRD));
-  const onward = await heldMove(gate,
-    credit.mergeLedger(frozen, NEW, THIRD));
-
-  await assert.rejects(credit.mergeLedger(frozen, OLD, NEW),
+  await legacyFreeze(frozen, NEW, THIRD);
+  await assert.rejects(farmMerge(frozen, OLD, NEW),
     "the move into a frozen ledger is refused");
   await usable(frozen, "a frozen target");
-  gate.open();
-  await onward.done;
+  await landed(frozen, NEW);
   assert.equal(await holds(frozen, NEW) + await holds(frozen, THIRD),
     2_000, "the onward move lost nothing");
 
@@ -805,19 +880,19 @@ test("21. A move whose write to the new address fails leaves the old " +
   await seed(crossed);
   await seedNew(crossed);
 
+  await saveCustomer(crossed, { email: NEW, name: "Pat" });
+
   const intoNew = holdWrite(crossed, credit.creditKey(NEW));
-  const there = await heldMove(intoNew, credit.mergeLedger(crossed, OLD,
-    NEW));
+  const there = await heldMove(intoNew, farmMerge(crossed, OLD, NEW));
   const intoOld = holdWrite(crossed, credit.creditKey(OLD));
-  const back = await heldMove(intoOld, credit.mergeLedger(crossed, NEW,
-    OLD));
+  const back = await heldMove(intoOld, farmMerge(crossed, NEW, OLD));
 
+  // Both gates open before either move is awaited: a merge refused
+  // before its write to OLD leaves that gate for the other's end.
   intoNew.open();
-
-  const first = await there.done;
-
   intoOld.open();
 
+  const first = await there.done;
   const second = await back.done;
   const probes = await takes(crossed, OLD) + await takes(crossed, NEW);
 
@@ -825,7 +900,7 @@ test("21. A move whose write to the new address fails leaves the old " +
 
   // The farm reruns what failed, and every dollar is there.
   for (const [result, from, to] of [[first, OLD, NEW], [second, NEW, OLD]]) {
-    if (result.error) await credit.mergeLedger(crossed, from, to);
+    if (result.error) await outcome(() => farmMerge(crossed, from, to));
   }
   assert.equal(await holds(crossed, OLD) + await holds(crossed, NEW),
     GRANTED + 2_000 + probes, "nothing lost");
@@ -840,8 +915,8 @@ test("22. A frozen ledger reports no balance and no expiries through " +
   await seed(stores);
 
   const session = await createSession(stores, OLD, { now: NOW });
-  const gate = holdWrite(stores, credit.creditKey(NEW));
-  const moving = await heldMove(gate, credit.mergeLedger(stores, OLD, NEW));
+
+  await legacyFreeze(stores, OLD, NEW);
 
   await assert.rejects(credit.spendCredit(stores, OLD, {
     orderId: "NFF-2611-HELD", amount: 100, now: NOW,
@@ -854,8 +929,6 @@ test("22. A frozen ledger reports no balance and no expiries through " +
   assert.equal(me.credit, undefined, "no credit");
   assert.equal(me.giftCard, undefined, "no gift card money");
   assert.equal(me.creditExpires, undefined, "no expiries");
-  gate.open();
-  await moving.done;
 
   // Two ledgers with a day-old hold whose order never appeared. The
   // first in listing order freezes for a move as the sweep reaches it.
@@ -874,14 +947,13 @@ test("22. A frozen ledger reports no balance and no expiries through " +
     });
   }
 
-  const away = holdWrite(swept, credit.creditKey(NEW));
   const read = swept.orders.get.bind(swept.orders);
   const state = { moving: null };
 
   swept.orders.get = async (key) => {
     if (!state.moving && key.endsWith(hold[first])) {
-      state.moving = await heldMove(away,
-        credit.mergeLedger(swept, first, NEW));
+      state.moving = true;
+      await legacyFreeze(swept, first, NEW);
     }
 
     return read(key);
@@ -893,8 +965,6 @@ test("22. A frozen ledger reports no balance and no expiries through " +
     "the later ledger's hold went back");
   assert.equal(credit.heldBy(await credit.getLedger(swept, later),
     hold[later]), 0);
-  away.open();
-  await state.moving.done;
 });
 
 test("23. A ledger frozen for more than an hour raises one alert in the " +
@@ -919,10 +989,9 @@ test("23. A ledger frozen for more than an hour raises one alert in the " +
 
   await seed(stores);
 
-  // A move that froze OLD and never went on: the process died.
-  const gate = holdWrite(stores, credit.creditKey(NEW));
-  const moving = await heldMove(gate, credit.mergeLedger(stores, OLD, NEW,
-    { now: froze }));
+  // A move from before the base that froze OLD and never went on: the
+  // process died.
+  await legacyFreeze(stores, OLD, NEW, { now: froze });
 
   await run(later(59));
   assert.equal(raised().length, 0, "nothing at 59 minutes");
@@ -939,6 +1008,4 @@ test("23. A ledger frozen for more than an hour raises one alert in the " +
 
   assert.ok(alerts.includes(maskEmail(OLD)), "the alert names it masked");
   assert.ok(!alerts.includes(OLD), "and never in full");
-  gate.open();
-  await moving.done;
 });

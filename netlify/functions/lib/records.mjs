@@ -31,9 +31,10 @@ import {
   HASHED_SESSION, deleteAuth, inBatches, pruneIndex,
 } from "./auth-records.mjs";
 import {
-  addressHash, deleteAddressed, dropOldForms, listAddressed, listLatest,
-  readAddressed,
+  addressHash, deleteAddressed, dropOldForms, isTombstone, listAddressed,
+  listLatest, readAddressed, tombstoneOf,
 } from "./address-key.mjs";
+import { closedBy } from "./closed-address.mjs";
 import { now as clock } from "./clock.mjs";
 
 export const OPEN = ["paid", "unpaid"];
@@ -912,6 +913,42 @@ export const saveCustomer = async (stores, customer, { consent } = {}) => {
   return record;
 };
 
+// A record's birth, hashed: its `createdAt` and first consent event,
+// which every later write keeps, so a record made again at the same
+// address has another. -> the hash, or null for a record with neither
+export const birthOf = (record) => (record.createdAt
+  || record.consent?.length ? createHash("sha256")
+    .update(JSON.stringify([record.createdAt ?? null,
+      record.consent?.[0] ?? null])).digest("hex").slice(0, 24) : null);
+
+// The record's own key's write where no record stands: a `create`, or
+// over a tombstone a job left there (base property 38) a swap on its
+// etag. -> whether it landed
+const createOver = async (stores, key, record) => {
+  if (await stores.customers.create(key, record)) return true;
+
+  const found = await stores.customers.getTagged(key);
+
+  return Boolean(found && isTombstone(found.value)
+    && await stores.customers.swap(key, record, found.etag));
+};
+
+// As saveCustomer, but only where no record stands at the address, so
+// of two writes to one new address exactly one lands. A tombstone is no
+// record. -> the record, or null when one stood and nothing was
+// written.
+export const createCustomer = async (stores, customer) => {
+  const record = await customerRecord(stores, customer);
+
+  if (!(await createOver(stores, customerKey(record.email), record))) {
+    return null;
+  }
+  await dropOldForms(stores.customers, "customer", record.email);
+  await indexMemberId(stores, record);
+
+  return record;
+};
+
 // As saveCustomer, but only if the record still has the etag it was
 // read with (`stores.customers.getTagged(customerKey(email))`), so of two
 // racing changes exactly one lands (#131). -> the record, or null when
@@ -951,9 +988,11 @@ const indexMemberId = async (stores, record) => {
   }
 };
 
-// The customer whose record holds this code, or null.
+// The customer whose record holds this code, or null. A code whose
+// index a job ended belongs to no one.
 export const customerByMemberId = async (stores, id) => {
-  const held = id && await stores.customers.get(memberIdKey(id));
+  const entry = id && await stores.customers.get(memberIdKey(id));
+  const held = isTombstone(entry) ? null : entry;
   const customer = held && await getCustomer(stores, held.email);
 
   return customer && customer.memberId === id ? customer : null;
@@ -961,16 +1000,25 @@ export const customerByMemberId = async (stores, id) => {
 
 // `marketing` true on an order opts the customer in to farm news and
 // dates it; false or absent never opts anyone out. `orderId` goes in
-// the consent log's detail.
-export const touchCustomer = async (
-  stores, { firstName, lastName, name, email, phone, marketing }, now,
-  { orderId } = {}
-) => {
+// the consent log's detail. An order that typed an address a rename
+// closes (`typed`, orders.mjs) stamps only `lastOrderAt` on the
+// account at the new address: it fills no name or phone and subscribes
+// no one, and the order keeps what was typed (#1044 criteria 34 and
+// 35).
+export const touchCustomer = async (stores, {
+  firstName, lastName, name, email: given, phone, marketing, typed,
+}, now, { orderId } = {}) => {
+  const closed = await closedBy(stores, given);
+  const email = closed ? closed.to : given;
   const existing = await getCustomer(stores, email);
   const at = now.toISOString();
-  const optIn = marketing === true;
+  const moved = Boolean(closed || typed);
+  const optIn = marketing === true && !moved;
   const consent = { detail: orderId ? `order ${orderId}` : "an order" };
 
+  if (existing && moved) {
+    return saveCustomer(stores, { ...existing, lastOrderAt: at });
+  }
   if (existing) {
     return saveCustomer(stores, {
       ...existing,
@@ -1007,10 +1055,57 @@ export const touchCustomer = async (
 // deleted and logged as `by` (#794: the CLI passes who ran it).
 export const allCustomers = async (stores, { by = "site" } = {}) => {
   const customers = (await listLatest(stores.customers, "customer", { by }))
-    .map(({ value }) => value);
+    .map(({ value }) => value).filter(Boolean);
+  // A rename's closed address is skipped, so no one is listed twice
+  // (#1044 criterion 35).
+  const closed = await Promise.all(customers
+    .map((c) => closedBy(stores, c.email)));
 
-  return customers.filter(Boolean).sort((a, b) =>
+  return customers.filter((c, i) => !closed[i]).sort((a, b) =>
     (String(a.email) < String(b.email) ? -1 : 1));
+};
+
+// A job's end of the customer record at `email` (docs/resumable-
+// jobs.md, base property 38), never a delete. `found` is the record as
+// the job read it, with its etag, before its fence (read here when not
+// given), and `still(record)` the job's precondition on it. The record
+// is swapped to a tombstone of the job `by` on that etag, then its
+// member code's index, where it points here, the same way, then its
+// old forms are deleted. Its cart is the caller's, before the end: a
+// cart deleted after it could be a new account's. A record under an
+// old key only gets
+// its tombstone at the hashed key by `create`. A check that fails, or a
+// swap another writer won, ends nothing. -> whether the record ended,
+// true for one already ended or never there
+export const endCustomer = async (stores, email, {
+  by, now = new Date(), found, still = () => true,
+} = {}) => {
+  const key = customerKey(email);
+  const read = found === undefined ? await stores.customers.getTagged(key)
+    : found;
+
+  if (isTombstone(read?.value)) return true;
+
+  const record = read?.value ?? await getCustomer(stores, email);
+
+  if (record && !still(record)) return false;
+  if (record && !(read ? await stores.customers.swap(key,
+    tombstoneOf(by, now), read.etag)
+    : await stores.customers.create(key, tombstoneOf(by, now)))) {
+    return false;
+  }
+  if (record?.memberId) {
+    const index = memberIdKey(record.memberId);
+    const held = await stores.customers.getTagged(index);
+
+    if (held && !isTombstone(held.value)
+      && held.value.email === emailKey(email)) {
+      await stores.customers.swap(index, tombstoneOf(by, now), held.etag);
+    }
+  }
+  await dropOldForms(stores.customers, "customer", email, { by });
+
+  return true;
 };
 
 export const deleteCustomer = async (stores, email) => {

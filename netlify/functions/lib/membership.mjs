@@ -19,7 +19,8 @@ import {
   addDays, instant, today,
 } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { normalizeEmail } from "./auth.mjs";
-import { creditBalance, voidCredit } from "./credit.mjs";
+import { currentAddress } from "./closed-address.mjs";
+import { heldBalance, refuseMoving, voidCredit } from "./credit.mjs";
 import { audit, groupMembers } from "./group-log.mjs";
 import {
   GROUPS, getGroupRecord, groupOf, leaveGroup, memberKeyOf, namedGroup,
@@ -139,11 +140,12 @@ const placeOf = (group) => {
 // (offeredGroup in lib/groups.mjs). Their credit stays theirs, the
 // account's (James, decision 6). They get no share of a reward
 // settled after this (lib/rounds.mjs). `action` is "member.remove" or
-// "member.leave". -> { ok } or { ok: false } when they are not in it.
+// "member.leave". An address a rename closes is the new one's (#1044
+// criterion 35). -> { ok } or { ok: false } when they are not in it.
 export const removeMember = async (stores, key, email, {
   by, action = "member.remove", now = new Date(),
 }) => {
-  const address = normalizeEmail(email);
+  const address = await currentAddress(stores, normalizeEmail(email));
   const customer = await getCustomer(stores, address);
 
   if (!customer || memberKeyOf(customer) !== key) return { ok: false };
@@ -166,12 +168,17 @@ export const removeMember = async (stores, key, email, {
 // The farm voids someone's credit for abuse (#495): `bin/nff groups
 // credit <email> --void`. Logged in each group whose grants it voided,
 // with that group's part, and nowhere when nothing was left: a change
-// that didn't happen is not logged (#497). -> { voided, byGroup }
+// that didn't happen is not logged (#497). Refused while a move holds
+// the ledger, and logged in true amounts (#1044 criterion 30).
+// -> { voided, byGroup }
 export const voidMemberCredit = async (stores, email, {
   by, now = new Date(),
 }) => {
   const address = normalizeEmail(email);
-  const before = await creditBalance(stores, address, now);
+
+  await refuseMoving(stores, address);
+
+  const before = await heldBalance(stores, address);
   const { voided, byGroup } = await voidCredit(stores, address, {
     now, reason: by.role,
   });

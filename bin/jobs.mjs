@@ -16,11 +16,13 @@ import { userInfo } from "node:os";
 import {
   dropJob, live, readJob, resumeJob, standsAt,
 } from "../netlify/functions/lib/job-base.mjs";
+import { healMove } from "../netlify/functions/lib/credit.mjs";
 import { JOBS } from "../netlify/functions/lib/jobs.mjs";
 import { sendMail } from "../netlify/functions/lib/mail.mjs";
+import { freeParty } from "../netlify/functions/lib/move-party.mjs";
 
 const USAGE = "bin/nff jobs stuck | resume <name> <key> | " +
-  "drop <name> <key>";
+  "drop <name> <key> | heal <name> <key>";
 
 const MINUTE = 60_000;
 
@@ -166,6 +168,14 @@ const drop = async ({ stores, rest, out, clock, by, jobs, confirm }) => {
       record.claim.until}. Try again after that.`);
   }
   const job = jobs.find((j) => j.name === name);
+  // A job whose first outside write has landed is finished, never
+  // dropped: its words, read off the store, and nothing written (base
+  // property 37). A read that fails refuses the drop the same way
+  // (property 38).
+  const refused = await readOf(job, record, stores);
+
+  if (refused) return out(refused);
+
   // A job may name what a drop leaves, in place of today's words.
   const words = job?.dropWords?.(record) || null;
 
@@ -175,12 +185,46 @@ const drop = async ({ stores, rest, out, clock, by, jobs, confirm }) => {
     return out("Nothing changed.");
   }
   await dropJob(stores, name, key, { by, clock });
-
-  return out(words ? words.after
+  // A move's party lock goes with it (lib/move-party.mjs, the merge's
+  // criterion 27). A job that took none holds none.
+  await freeParty(stores, record);
+  out(words ? words.after
     : `Dropped the ${name} job ${key}. Nothing it did was undone.`);
+
+  // The last read, the record ended: what a stale run landed between
+  // the first read and the end, healed by the job, in its words
+  // (property 38).
+  const healed = await Promise.resolve().then(async () => job?.undroppable
+    ?.(await stores.jobs.get(`job/${name}/${key}`), stores))
+    .catch(() => null);
+
+  return healed ? out(healed) : undefined;
 };
 
-const ACTIONS = { stuck, resume, drop };
+// A job's read of the store for a drop (`undroppable`): its words, or
+// null. One that fails refuses, in words that say so.
+const readOf = async (job, record, stores) => {
+  try {
+    return await job?.undroppable?.(record, stores) || null;
+  } catch {
+    return "The store could not be read, so the job was not dropped. " +
+      "Nothing changed. Try again in a minute.";
+  }
+};
+
+// A move a job left frozen after its credit was copied, its job over:
+// finished from the ledgers alone (the merge's criterion 36).
+const heal = async ({ stores, rest, out, confirm }) => {
+  const [name, key] = target(rest);
+
+  if (!await confirm({ group: "jobs", action: "heal", rest })) {
+    return out("Nothing changed.");
+  }
+
+  return out(await healMove(stores, name, key));
+};
+
+const ACTIONS = { stuck, resume, drop, heal };
 
 // -> what the command did, said through `out`. `confirm(command)`
 // resolves false to change nothing; `jobs` defaults to the site's own.

@@ -25,6 +25,7 @@ import { log } from "./lib/log.mjs";
 import { withLog } from "./lib/with-log.mjs";
 import { sendMail } from "./lib/mail.mjs";
 import { gate } from "./lib/maintenance.mjs";
+import { closedBy } from "./lib/closed-address.mjs";
 import { confirmSubscribe, subscribe, unsubscribe } from "./lib/news.mjs";
 import { noteInteraction } from "./lib/retention.mjs";
 import { siteUrl } from "./lib/site.mjs";
@@ -73,9 +74,13 @@ export const handle = async (req, {
       });
     }
 
-    const r = await subscribe(stores, { ...body, email }, {
-      now, env, mail, page: fromPage(req),
-    });
+    // A closed address (lib/closed-address.mjs) gets the same answer,
+    // with nothing written or sent (criterion 27).
+    const r = await closedBy(stores, email)
+      ? { ok: true, reason: "closed" }
+      : await subscribe(stores, { ...body, email }, {
+        now, env, mail, page: fromPage(req),
+      });
 
     if (!r.ok && r.reason === "invalid") {
       return json(422, {
