@@ -1,6 +1,7 @@
 {
   "_source": {
     "recorded": "2026-11-20",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
     "by": "the e2e-cmd-tests lane, with gh, read-only, for #693",
     "requests": [
       "GET repos/north-foster-farm/north-foster-farm/milestones?state=open&per_page=100",

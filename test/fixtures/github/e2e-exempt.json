@@ -1,6 +1,7 @@
 {
   "_source": {
     "recorded": "2026-11-18",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
     "by": "the exempt-tests lane, with gh, read-only, for #654",
     "requests": [
       "GET repos/north-foster-farm/north-foster-farm/actions/workflows/e2e-staging.yml/runs?branch=e2e/staging-full&head_sha=1471cc858676dcc3bb4cad29ccc2c6ffca34f377&per_page=100",

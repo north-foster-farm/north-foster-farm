@@ -37,7 +37,9 @@
     // JSDoc @public saying so.
     "bin/nff",
     "bin/gh-shot",
-    "bin/fixtures/scrub"
+    "bin/fixtures/scrub",
+    "bin/fixtures/age",
+    "bin/fixtures/pretest"
   ],
   "project": [
     "assets/scripts/**/*.{js,mjs}",

@@ -1,5 +1,10 @@
 {
-  "_source": "SHAPED, NOT RECORDED: cloud-510 wrote these on 2026-10-30 after Netlify's open-api (POST /api/v1/sites/{site_id}/builds as createSiteBuild, GET /api/v1/deploys/{deploy_id} as getDeploy), trimmed to the fields bin/redeploy.mjs reads and their neighbors, because a cloud run cannot reach Netlify. Replace each with a recording of `bin/nff netlify api createSiteBuild --data '{\"site_id\": ..., \"body\": {\"branch\": \"staging\"}}'` and `bin/nff netlify api getDeploy --data '{\"deploy_id\": ...}'` on staging, once while building, once ready and once failed, with the ids replaced by these placeholders. Tests rewrite the commit.",
+  "_source": {
+    "service": "netlify",
+    "recorded": "2026-10-30",
+    "route": "hand: shaped, never recorded",
+    "by": "SHAPED, NOT RECORDED: cloud-510 wrote these on 2026-10-30 after Netlify's open-api (POST /api/v1/sites/{site_id}/builds as createSiteBuild, GET /api/v1/deploys/{deploy_id} as getDeploy), trimmed to the fields bin/redeploy.mjs reads and their neighbors, because a cloud run cannot reach Netlify. Replace each with a recording of `bin/nff netlify api createSiteBuild --data '{\"site_id\": ..., \"body\": {\"branch\": \"staging\"}}'` and `bin/nff netlify api getDeploy --data '{\"deploy_id\": ...}'` on staging, once while building, once ready and once failed, with the ids replaced by these placeholders. Tests rewrite the commit."
+  },
   "build": {
     "id": "BUILD_ID_1",
     "deploy_id": "DEPLOY_ID_1",
