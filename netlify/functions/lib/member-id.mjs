@@ -20,7 +20,8 @@
 
 import { randomInt } from "node:crypto";
 
-import { dropOldForms } from "./address-key.mjs";
+import { dropOldForms, isTombstone } from "./address-key.mjs";
+import { closedBy, currentAddress } from "./closed-address.mjs";
 import { audit } from "./group-log.mjs";
 import { memberKeyOf } from "./groups.mjs";
 import { log } from "./log.mjs";
@@ -75,7 +76,9 @@ export const ensureMemberId = async (stores, email, {
   by, now = new Date(), pick = randomInt, apply = true,
 }) => {
   for (let n = 0; n < MAX_DRAWS; n++) {
-    const found = await stores.customers.getTagged(customerKey(email));
+    const tagged = await stores.customers.getTagged(customerKey(email));
+    // A tombstone a job left (base property 38) is no record.
+    const found = isTombstone(tagged?.value) ? null : tagged;
     const customer = found ? found.value : await getCustomer(stores, email);
 
     if (!customer) return null;
@@ -207,6 +210,25 @@ export const squareQueueEntry = async (stores, id) => {
   return entry ? { id, ...entry } : null;
 };
 
+// The record a queued code is for, found by the code, never by the
+// queued address, which a rename may have closed since (#1044
+// criterion 35). -> the record holding the code, or null
+const queuedMember = async (stores, { id, email }) => {
+  const held = await customerByMemberId(stores, id);
+  const customer = await getCustomer(stores,
+    await currentAddress(stores, held ? held.email : email));
+
+  return customer && customer.memberId === id ? customer : null;
+};
+
+// Whether the record holding a queued code is a live merge's closed
+// source.
+const mergingAway = async (stores, { id, email }) => {
+  const held = await customerByMemberId(stores, id);
+
+  return (await closedBy(stores, held ? held.email : email))?.job === "merge";
+};
+
 // The jobs run's step: each code due set in Square, one at a time, the
 // longest waiting first, at most `max` of them and none started after
 // `ms` of real time (`clock`, for tests). -> { done, left }, done
@@ -234,11 +256,16 @@ export const drainSquareQueue = async (stores, {
     const by = entry.by && entry.by.role ? entry.by : { role: "member" };
     const tries = entry.tries + 1;
 
+    // A code held by a merge's closed source waits for the merge to
+    // end: the source's code then goes with its record, and the entry
+    // is dropped (#1044, the merge's criterion 26).
+    if (await mergingAway(stores, entry)) continue;
+
     try {
-      const customer = await getCustomer(stores, entry.email);
+      const customer = await queuedMember(stores, entry);
       // A code no longer the record's (renamed away, deleted, replaced)
       // has nothing to set.
-      const r = customer && customer.memberId === entry.id
+      const r = customer
         ? await syncSquareReference(stores, customer, {
           by: by.role === "member" ? { role: "member",
             email: customer.email } : by,
@@ -337,6 +364,12 @@ export const syncMembers = async (stores, members, {
   const done = [];
 
   for (const email of members) {
+    // A rename's closed address waits until the job ends (#1044).
+    if (await closedBy(stores, email)) {
+      done.push({ email, memberId: null, minted: false, square: null,
+        skipped: "closed" });
+      continue;
+    }
     try {
       const own = await ensureMemberId(stores, email, {
         by, now, pick, apply,

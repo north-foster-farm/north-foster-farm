@@ -14,7 +14,9 @@ import { test } from "node:test";
 import { dollars } from "../assets/scripts/order/lib/totals.mjs";
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
 import { handle as authHandle } from "../netlify/functions/auth.mjs";
-import { renameCustomer } from "../netlify/functions/lib/admin.mjs";
+import {
+  mergeCustomer, renameCustomer,
+} from "../netlify/functions/lib/admin.mjs";
 import { createSession } from "../netlify/functions/lib/auth.mjs";
 import * as credit from "../netlify/functions/lib/credit.mjs";
 import {
@@ -43,6 +45,9 @@ const seed = async (stores, email = PAT) => {
     amount: 2_500, card: CARD, now: ny("2026-11-10"),
   });
 };
+
+// The repo's own Square fake, and Resend unconfigured: nothing leaves.
+const OFFLINE = { SQUARE_ENV: "fake", SITE_CONTEXT: "dev", MAIL_DRIVER: "log" };
 
 const entryOf = (ledger, id) => ledger.entries.find((e) => e.id === id);
 
@@ -315,16 +320,22 @@ test("8. `sweepStrandedCredit` returns a day-old hold of either kind " +
     { credit: 1_000, giftCard: 2_500 });
 });
 
-test("9. `mergeLedger` moves entries of both kinds.", async () => {
+// (2026-12-16: this test drove mergeLedger, which the merge's
+// criterion 38 removes. The ledger moves now through the farm's merge.)
+test("9. A ledger move, the farm's merge, moves entries of both " +
+  "kinds.", async () => {
   const stores = testStores();
   const now = ny("2026-11-25");
 
+  await saveCustomer(stores, { email: PAT, name: "Pat" });
+  await saveCustomer(stores, { email: SAM, name: "Sam" });
   await seed(stores, PAT);
   await credit.grantCredit(stores, SAM, {
     amount: 300, from: SHARE, now: ny("2026-11-23"), timeZone: TZ,
   });
-
-  assert.equal(await credit.mergeLedger(stores, PAT, SAM), 2);
+  await mergeCustomer(stores, PAT, SAM, {
+    apply: true, env: OFFLINE, now, by: "tester",
+  });
 
   const into = await credit.getLedger(stores, SAM);
 

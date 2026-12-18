@@ -58,7 +58,7 @@ import { sendSupport } from "../netlify/functions/lib/account.mjs";
 import { COOKIE, createSession } from "../netlify/functions/lib/auth.mjs";
 import { MOVING } from "../netlify/functions/lib/balance-spend.mjs";
 import {
-  creditBalance, grantCredit, grantGiftCard, kindOf, mergeLedger,
+  creditBalance, grantCredit, grantGiftCard, kindOf,
   restoreCredit, spendCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import * as fakeSquare from "../netlify/functions/lib/fake-square.mjs";
@@ -75,6 +75,7 @@ import {
   SHAPE_PATHS, touchesShape,
 } from "../bin/check-record-shape.mjs";
 import { resendFake } from "./resend-fixture.mjs";
+import { landedMove, ledgersLeft } from "./ledger-move.mjs";
 
 // Loaded in each test, so each fails on its own while they are missing.
 const lib = () => import("../netlify/functions/lib/giftcards.mjs");
@@ -276,6 +277,9 @@ const failedRedeem = async () => {
 const dollars = (cents) => new RegExp(`\\$${cents / 100}(?:\\.00)?(?![0-9])`);
 
 const NEW = "new.address@example.com";
+// The deletion's answer to a second request (docs/resumable-jobs.md,
+// Account deletion, criterion 8).
+const ALREADY = "Your account is already being deleted.";
 const NEWS = { removeContact: async () => "removed" };
 
 // Wrong codes from the alphabet, a different one for each `n` under 961.
@@ -442,7 +446,7 @@ const patsAccount = async ({ merged = true } = {}) => {
     await grantGiftCard(stores, SAM, {
       amount: 30000, card: "2026-901", now: NOW,
     });
-    await mergeLedger(stores, SAM, PAT, { by: "tester", now: NOW });
+    await landedMove(stores, SAM, PAT, { by: "tester", now: NOW });
   }
   box.sent.length = 0;
 
@@ -463,6 +467,11 @@ const patsAccount = async ({ merged = true } = {}) => {
     },
   };
 };
+
+// The jobs at these hours: a third run, so a deletion the jobs finish
+// at the first is past the sweep's hour for its end mark too, as
+// one finished whole is.
+const SWEPT = [1, 2, 3];
 
 // A mail call that takes the email and then reports a failure, as a
 // timeout does.
@@ -492,9 +501,6 @@ const leftOf = ({ stores, resend }) => ({
     NAMES_PAT.test(text) ? " names Pat" : ""}`).sort(),
   contacts: resend.contacts.map((c) => c.email),
 });
-
-// Words that say an account was deleted.
-const SAYS_DELETED = /\b(?:we|was|been|is|now) deleted\b/i;
 
 // The emails Pat was sent with gift card codes in them.
 const giftEmails = ({ box }) => box.sent
@@ -1447,7 +1453,7 @@ describe("gift cards, step 3 (#1029)", () => {
     const r = await forget(PAT);
 
     assert.equal(r.ok, true);
-    assert.deepEqual(await stores.customers.list("credit/"), [],
+    assert.deepEqual(await ledgersLeft(stores), [],
       "no ledger");
 
     const cards = await Promise.all((await reportCards(stores, {
@@ -1476,7 +1482,7 @@ describe("gift cards, step 3 (#1029)", () => {
       amount: 2000, from, now: NOW, timeZone: ZONE,
     });
     assert.equal((await forget(SAM)).ok, true);
-    assert.deepEqual(await stores.customers.list("credit/"), [],
+    assert.deepEqual(await ledgersLeft(stores), [],
       "no ledger");
   });
 
@@ -1712,7 +1718,7 @@ describe("gift cards, step 3 (#1029)", () => {
       const landings = {
         "an email change's move": {
           emails: [PAT, NEW],
-          land: (stores) => mergeLedger(stores, PAT, NEW, {
+          land: (stores) => landedMove(stores, PAT, NEW, {
             by: "tester", now: NOW,
           }),
         },
@@ -1773,7 +1779,10 @@ describe("gift cards, step 3 (#1029)", () => {
         await settled(forget(stores, PAT, failing.mail));
         assert.equal(await giftMoney(stores, [PAT]), 5000,
           `failed at step ${at} of ${counted.count}`);
-        assert.equal((await forget(stores, PAT)).ok, true,
+        // A second request while the job holds it unfinished
+        // (docs/resumable-jobs.md, Account deletion, criterion 8, James,
+        // 2026-12-15).
+        assert.equal((await forget(stores, PAT)).message, ALREADY,
           `run again after step ${at}`);
         await jobs(stores);
         assert.equal(await giftMoney(stores, [PAT]), 5000,
@@ -1942,7 +1951,7 @@ describe("gift cards, step 3 (#1029)", () => {
 
       return { stores, ...await issue(stores) };
     };
-    const move = (stores) => mergeLedger(stores, PAT, SAM, {
+    const move = (stores) => landedMove(stores, PAT, SAM, {
       by: "tester", now: NOW,
     });
     const retry = (stores, code) => redeemCard(stores, {
@@ -2008,7 +2017,7 @@ describe("gift cards, step 3 (#1029)", () => {
       assert.ok((await getCard(stores, card.number)).claimed.grantedAt,
         "the claim is finished");
       await jobs(stores);
-      assert.deepEqual(await stores.customers.list("credit/"), [],
+      assert.deepEqual(await ledgersLeft(stores), [],
         "the jobs bring back no ledger for the address");
     }
 
@@ -2040,7 +2049,7 @@ describe("gift cards, step 3 (#1029)", () => {
       });
       assert.equal((await forget(stores, PAT)).ok, true);
       await jobs(stores);
-      assert.deepEqual(await stores.customers.list("credit/"), [],
+      assert.deepEqual(await ledgersLeft(stores), [],
         "the jobs pay nothing to the address");
       assert.equal(await giftMoney(stores, []), 8000, "nothing dropped");
     }
@@ -2057,7 +2066,7 @@ describe("gift cards, step 3 (#1029)", () => {
         code: second.code, email: PAT, now: NOW,
       }));
       await jobs(stores);
-      assert.deepEqual(await stores.customers.list("credit/"), [],
+      assert.deepEqual(await ledgersLeft(stores), [],
         "a grant after the deletion makes no ledger for the address");
       assert.equal(await giftMoney(stores, []), 8000,
         "and drops nothing");
@@ -2108,7 +2117,7 @@ describe("gift cards, step 3 (#1029)", () => {
         await grantGiftCard(stores, PAT, {
           amount: 30000, card: "2026-902", now: NOW,
         });
-        await mergeLedger(stores, SAM, PAT, { by: "tester", now: NOW });
+        await landedMove(stores, SAM, PAT, { by: "tester", now: NOW });
         assert.equal(await giftBalance(stores, PAT), 60000);
         assert.equal((await forget(stores, PAT, box.mail)).ok, true,
           "the account can be deleted");
@@ -2374,7 +2383,7 @@ describe("gift cards, step 3 (#1029)", () => {
       await settled(redeemCard(stores, { code, email: PAT, now: NOW }));
       assert.equal(await giftBalance(stores, PAT), held,
         `${what}: the grant was cut short`);
-      await mergeLedger(stores, PAT, SAM, { by: "tester", now: NOW });
+      await landedMove(stores, PAT, SAM, { by: "tester", now: NOW });
       await jobs(stores);
       await jobs(stores);
       assert.equal(await giftBalance(stores, SAM), held + 5000,
@@ -2517,7 +2526,9 @@ describe("gift cards, step 3 (#1029)", () => {
     await settled(deletion(eve, async () => {
       throw new Error("mail down");
     }));
-    assert.equal((await deletion(after, mailbox().mail)).ok, true);
+    // The first run failed, so the rerun is a second request while the
+    // job holds it (Account deletion, criterion 8, James, 2026-12-15).
+    assert.equal((await deletion(after, mailbox().mail)).message, ALREADY);
 
     const reissued = await reissuedCards(stores);
 
@@ -2528,6 +2539,9 @@ describe("gift cards, step 3 (#1029)", () => {
   it("34. A deletion that stopped after its cards were made is finished "
     + "without the customer", async (t) => {
     quiet(t);
+    // The real clock held at NOW: the job base stamps its records and
+    // leases on it, and the jobs run as of NOW plus some hours.
+    t.mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
 
     const { redeemCard } = await lib();
     // The same account deleted without the failure, as it is left.
@@ -2535,7 +2549,7 @@ describe("gift cards, step 3 (#1029)", () => {
     const stopped = await patsAccount();
 
     assert.ok(!(await whole.remove(whole.box.mail)).error, "deleted");
-    await whole.jobs();
+    await whole.jobs(SWEPT);
     assert.equal(await outstanding(stopped), 60000, "before");
     await stopped.remove(down);
 
@@ -2545,7 +2559,7 @@ describe("gift cards, step 3 (#1029)", () => {
     assert.ok(made.length > 0, "the cards were made before the mail failed");
     assert.equal(await outstanding(stopped), 60000,
       "until the jobs, counted once");
-    await stopped.jobs();
+    await stopped.jobs(SWEPT);
     assert.equal(toldPat(stopped).length, 1,
       "the jobs send the email again, once");
     assert.deepEqual(toldPat(stopped), toldPat(whole),
@@ -2558,12 +2572,14 @@ describe("gift cards, step 3 (#1029)", () => {
     assert.deepEqual((await reissuedCards(stopped.stores))
       .map((c) => c.number).sort(), made, "no second card");
 
-    // Something now refuses it: the email went out but the call failed,
-    // a code from it was added to another account, and an order was
-    // placed. The deletion is dropped, once.
+    // The email went out but the call failed, then a code from it was
+    // added to another account and an order placed. Once \`email\` has
+    // started nothing drops the deletion: \`recheck\` runs only before
+    // it, and one email goes, the deletion's or the kept account's,
+    // never both (docs/resumable-jobs.md, Account deletion, step 9 and
+    // criterion 9, James, 2026-12-15). The jobs send the same email
+    // again under its key, and the account goes as a whole one does.
     const refused = await patsAccount();
-    const credit = await creditBalance(refused.stores, PAT, NOW);
-    const later = new Date(NOW.getTime() + 3 * HOUR);
 
     await refused.remove(took(refused));
 
@@ -2577,28 +2593,22 @@ describe("gift cards, step 3 (#1029)", () => {
     await openOrder(refused.stores);
     await refused.jobs();
 
-    const dropped = giftEmails(refused).slice(1);
+    const again = giftEmails(refused).slice(1);
     const records = JSON.stringify(everyRecord({
       ...refused.stores, jobs: null,
     }));
 
-    assert.equal(dropped.length, 1, "refused: the cards are sent again");
-    assert.doesNotMatch(dropped[0].text, SAYS_DELETED,
-      "refused: the email does not say the account was deleted");
-    assert.deepEqual(await cardsIn(refused, dropped[0]), cards,
-      "refused: with the cards already made");
-    assert.match(dropped[0].text, /\bthe cards below\b/,
-      "refused: several cards are the cards below");
-    assert.doesNotMatch(dropped[0].text, /card or cards/i,
-      "refused: never the card or cards");
+    assert.equal(again.length, 1, "not dropped: the email sent again, once");
+    assert.equal(again[0].idempotencyKey, first.idempotencyKey,
+      "not dropped: under the same key, so one email");
+    assert.deepEqual(await cardsIn(refused, again[0]), cards,
+      "not dropped: with the cards already made");
     assert.equal(await giftMoney(refused.stores, [PAT, SAM, NEW]), 60000,
-      "refused: every ledger and live card, no more than there was");
-    assert.equal(await giftBalance(refused.stores, PAT, later), 0,
-      "refused: no gift card money on the account");
-    assert.ok(await getCustomer(refused.stores, PAT), "refused: it stays");
-    assert.equal(await creditBalance(refused.stores, PAT, later), credit,
-      "refused: with its store credit");
-    assert.equal(await outstanding(refused), 60000, "refused: counted once");
+      "not dropped: every ledger and live card, no more than there was");
+    assert.equal(await getCustomer(refused.stores, PAT), null,
+      "not dropped: the account deleted");
+    assert.equal(await outstanding(refused), 60000,
+      "not dropped: counted once");
 
     // Nothing more is tried until Pat asks again.
     await refused.jobs([3, 4]);
@@ -2606,7 +2616,9 @@ describe("gift cards, step 3 (#1029)", () => {
     assert.ok(JSON.stringify(everyRecord({ ...refused.stores, jobs: null }))
       === records, "run again: nothing changes");
 
-    // A return still open refuses it, and one card holds the money.
+    // A return found once the email has started ("mail down") no
+    // longer refuses it (step 9, criterion 9, as above): one email,
+    // and one card holds the money.
     const returning = await patsAccount({ merged: false });
 
     await returning.remove(down);
@@ -2621,7 +2633,8 @@ describe("gift cards, step 3 (#1029)", () => {
     assert.equal(giftEmails(returning).length, 1, "a return: one email");
     assert.equal((await cardsIn(returning, one)).length, 1,
       "a return: one card");
-    assert.match(one.text, /\bthe card below\b/, "a return: the card below");
+    assert.doesNotMatch(one.text, /\bnew gift cards\b/,
+      "a return: one card, named as one");
     assert.doesNotMatch(one.text, /card or cards/i,
       "a return: never the card or cards");
     assert.doesNotMatch(one.text, /an order is in progress/i,
@@ -2703,6 +2716,9 @@ describe("gift cards, step 3 (#1029)", () => {
   it("37. A deletion's cards are the same cards on every retry",
     async (t) => {
       quiet(t);
+      // The real clock held at NOW: the job base stamps its records and
+      // leases on it, and the jobs run as of NOW plus some hours.
+      t.mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
 
       const { cardBalance, getCard } = await lib();
       const retries = [
@@ -2766,6 +2782,9 @@ describe("gift cards, step 3 (#1029)", () => {
   it("38. A deletion stopped at any step is finished by the jobs",
     async (t) => {
       quiet(t);
+      // The real clock held at NOW: the job base stamps its records and
+      // leases on it, and the jobs run as of NOW plus some hours.
+      t.mock.timers.enable({ apis: ["Date"], now: NOW.getTime() });
 
       // What the deletion changes, read from a clean one in order: each
       // store write and delete, and each call asking Resend to remove a
@@ -2781,7 +2800,7 @@ describe("gift cards, step 3 (#1029)", () => {
         everyRecord(stores), resend.contacts,
       ]);
 
-      await whole.jobs();
+      await whole.jobs(SWEPT);
       for (const [at, step] of counted.entries()) {
         const stopped = await patsAccount();
         const before = exactly(stopped);
@@ -2799,7 +2818,7 @@ describe("gift cards, step 3 (#1029)", () => {
         }
         assert.equal(await outstanding(stopped), 60000,
           `${step} failing: counted once, before the jobs`);
-        await stopped.jobs();
+        await stopped.jobs(SWEPT);
         assert.equal(await outstanding(stopped), 60000,
           `${step} failing: counted once, after them`);
         assert.deepEqual(leftOf(stopped), leftOf(whole),

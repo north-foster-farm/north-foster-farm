@@ -2155,6 +2155,19 @@ export const farmSupport = (customer, { subject, message, orderId }, {
 const when = (iso) => (iso ? `${iso.replace("T", " ").slice(0, 16)} UTC`
   : "never");
 
+// A guide with `<group>` filled in from the alert's group, when it
+// names one.
+const forGroup = (guide, group) => {
+  if (!guide || typeof group !== "string") return guide;
+
+  const fill = (text) => text.replaceAll("<group>", group);
+
+  return {
+    ...guide, means: fill(guide.means), action: fill(guide.action),
+    ...(guide.steps ? { steps: guide.steps.map(fill) } : {}),
+  };
+};
+
 // A failure on the critical path, one per kind per hour unless `held`
 // is false or names what the hour holds instead ("for this job and
 // key"), with the runbook's entry for it in the body.
@@ -2162,7 +2175,7 @@ export const farmAlert = (kind, detail = {}, {
   at, links, held = true,
 } = {}) => {
   const title = `Site alert: ${kind}`;
-  const guide = guideFor(kind);
+  const guide = forGroup(guideFor(kind), detail.group);
   const rows = Object.entries(detail)
     .filter(([, v]) => v !== null && v !== undefined && v !== "")
     .map(([k, v]) => [k, ownStars(typeof v === "string" ? v

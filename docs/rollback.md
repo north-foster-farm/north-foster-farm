@@ -824,9 +824,11 @@ outside the deploy stays.
   ships in the same release, so this applies from the first card
   added to an account: rolling back past it then needs maintenance
   mode until the site rolls forward. Older code also ignores
-  `movingTo` and `movingSince`, the marks that freeze a ledger while
-  it moves to a new address, and a customer record's `renamedFrom`,
-  so roll back only with no rename, merge or email change under way
+  `movingTo`, `movingSince` and `movingBy`, the marks that freeze a
+  ledger while it moves to a new address, and a rename's job record
+  (2026-12-16: this named a record's `renamedFrom`, which renames no
+  longer write), so roll back only with no rename, merge or email
+  change under way
   (`bin/nff groups credit <email>` shows a ledger still moving).
 - **Store credit that never expires** (2026-12-15). Every new store
   credit grant stores `expiresAt: null`. Code at 0cd9049b8, on `next`

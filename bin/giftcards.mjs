@@ -46,6 +46,7 @@ import {
 import { log } from "../netlify/functions/lib/log.mjs";
 import { sendMail } from "../netlify/functions/lib/mail.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
+import { refuseMergedAway } from "../netlify/functions/lib/merge-job.mjs";
 import { mailLinks } from "../netlify/functions/lib/site.mjs";
 import {
   PAYMENT, findSale, heldSale, recordSale, saleKey, squareSaleKey,
@@ -56,7 +57,8 @@ export const USAGE = "bin/nff giftcards issue --amount N --to EMAIL " +
   "[--on YYYY-MM-DD] [--number YYYY-NNN] [--sold YYYY-MM-DD] " +
   "[--paid cash|venmo|check|card] [--square-order ID] [--no-send] " +
   "[--dry-run] | show <number> | list [--held] | " +
-  "redeem <number> --amount N [--note TEXT] | claim <number> --to EMAIL | " +
+  "redeem <number> --amount N [--note TEXT] | " +
+  "claim <number> --to EMAIL [--new-address] | " +
   "void <number> [--reason TEXT] [--refunded] | resend <number> " +
   "[--to EMAIL] | send <number> [--to EMAIL] [--resume] | " +
   "report [--year YYYY] | print --count N --out FILE " +
@@ -371,6 +373,12 @@ const claim = async ({ stores, rest, flags, out, env, mail, now, by }) => {
   if (!email) throw new Error("--to names the account's email address.");
 
   const number = numberOf(rest);
+
+  // A merge's source left with no account (the merge's criterion 29).
+  await refuseMergedAway(stores, email, {
+    newAddress: flagOn(flags["new-address"]), card: number,
+  });
+
   const result = await claimCard(stores, number, { email, now, by });
 
   if (result.status !== "added") {
