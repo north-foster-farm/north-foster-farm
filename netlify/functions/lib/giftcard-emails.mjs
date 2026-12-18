@@ -159,7 +159,7 @@ export const tellAdded = async (stores, email, { number, amount }, {
     await mail({
       to: email, idempotencyKey: `giftcard-${number}-added`,
       ...giftCardAdded({
-        name: (customer && customer.name) || "", amount, number, balance,
+        name: customer || "", amount, number, balance,
       }, {
         links: mailLinks(env),
       }),

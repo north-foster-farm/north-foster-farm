@@ -11,6 +11,7 @@ import { groupOf, namedGroup } from "./groups.mjs";
 import { log } from "./log.mjs";
 import { sendMail } from "./mail.mjs";
 import { maskEmail } from "./mask.mjs";
+import { greetingName } from "./greeting.mjs";
 import { getCustomer } from "./records.mjs";
 import { mailLinks } from "./site.mjs";
 import { creditGranted } from "./templates.mjs";
@@ -62,7 +63,7 @@ export const tellGrants = async (stores, email, {
   if (!grants.length) return 0;
 
   const customer = await getCustomer(stores, email);
-  const name = (customer && customer.firstName) || "";
+  const name = greetingName(customer);
 
   for (const entry of grants) {
     await tellOne(stores, email, entry, { now, mail, env, name });
