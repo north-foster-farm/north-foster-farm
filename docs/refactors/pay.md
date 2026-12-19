@@ -26,8 +26,12 @@ e2e: `payment`, `pay-focus`, `payment-stacking`, `group-credit`,
 `place-order-pane`, `order-page`.
 
 **Loading.** `start`, `load`, `init`, and the module's `loadScript`.
-The SDKs load once the section is within 600 px of the screen or
-takes the focus. `/api/checkout/config` says which to load. The card
+The SDKs load once the page is usable: after the window's `load`
+event, in the browser's next idle moment and within 1 s (2026-12-18,
+#1115: this said only once the section is within 600 px of the screen
+or takes the focus, which still starts it sooner). A section the page
+has hidden loads nothing until it shows. `/api/checkout/config` says
+which to load. The card
 and Venmo decide the section's state. The wallets are extras: they
 get 3 s to land beside the card, and after that nothing waits on
 them. After 20 s the section settles on what did attach
@@ -399,8 +403,9 @@ e2e: every spec named in this document.
   `order-pay-busy`.
 - **The dark launch:** `nff-venmo` in `localStorage`, `?venmo` and
   `?venmo=0`, and the inert button over "Coming soon".
-- **When the SDKs load:** within 600 px, or on the first focus, and
-  only from the URLs the config gives, which are the hosts the
+- **When the SDKs load:** once the page is usable (#1115), or sooner
+  within 600 px or on the first focus, and only from the URLs the
+  config gives, which are the hosts the
   content-security policy allows.
 - **What the stand-ins offer:** the calls `fake/square.js` and
   `fake/paypal.js` answer are the calls the parts make.

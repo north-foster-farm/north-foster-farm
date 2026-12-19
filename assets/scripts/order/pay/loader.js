@@ -1,9 +1,11 @@
 // The payment section's loading (docs/refactors/pay.md, phase 6):
-// when the SDKs load, the config /api/checkout/config gives for this
-// deploy, the state the section ends in, and the backstop for an SDK
-// that never answers. The SDKs themselves are the parts': `square`
-// runs Square's half, the card, and `paypal` the Venmo button, each
-// given its config and answering with what it attached. The card and
+// when the SDKs load (once the page is usable, #1115, or sooner if
+// the customer gets to the section first), the config
+// /api/checkout/config gives for this deploy, the state the section
+// ends in, and the backstop for an SDK that never answers. The SDKs
+// themselves are the parts': `square` runs Square's half, the card,
+// and `paypal` the Venmo button, each given its config and answering
+// with what it attached. The card and
 // Venmo decide the state. The wallets are extras that Square's half
 // starts: `extras` is their short grace, which the end state and the
 // card's skeleton wait out and nothing else does (#1112). The
@@ -21,6 +23,10 @@ const qs = (root, selector) => root.querySelector(selector);
 // the card fields gives up at 10 s with Try again; this is the
 // backstop.
 const INIT_TIMEOUT_MS = 20_000;
+
+// How long after the page's load event the section may wait for the
+// browser to be idle before it loads anyway (#1115).
+const IDLE_WITHIN_MS = 1_000;
 
 // The skeleton stops waiting on the wallets this long before it would
 // give up, so it never fails over a card that attached late.
@@ -52,8 +58,10 @@ export class Loader {
     this.cardKnown = new Promise((resolve) => { this.cardDone = resolve; });
   }
 
-  // Loads once the section is near the screen, or the first time
-  // anything inside it is focused, whichever comes first.
+  // Loads once the page is usable (whenUsable), or sooner if the
+  // section comes near the screen or anything inside it is focused,
+  // whichever comes first. However many of them happen, load runs
+  // once.
   start() {
     const go = () => this.load();
 
@@ -70,6 +78,32 @@ export class Loader {
       go();
     }
     this.root.addEventListener("focusin", go, { once: true });
+    this.whenUsable(go);
+  }
+
+  // The page is usable once the window's load event has fired, so the
+  // payment scripts never compete with the page's own first render
+  // (#1115). Then the section loads in the browser's next idle
+  // moment, and within IDLE_WITHIN_MS whatever the browser is doing.
+  // A browser with no requestIdleCallback (Safari) loads it in the
+  // next turn. A page that had already loaded does not wait for an
+  // event that will not come again. A section the page has hidden
+  // (changing a paid order with nothing more to pay, order-form.js)
+  // loads nothing here: shown later, it loads as it nears the screen.
+  whenUsable(go) {
+    const shown = () => {
+      if (!this.root.hidden) go();
+    };
+    const idle = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(shown, { timeout: IDLE_WITHIN_MS });
+      } else {
+        setTimeout(shown, 0);
+      }
+    };
+
+    if (document.readyState === "complete") idle();
+    else window.addEventListener("load", idle, { once: true });
   }
 
   // The card fields wait under a skeleton (#271), which stands for the

@@ -1,6 +1,6 @@
 // The payment section: the card form and the wallet buttons from
 // Square's Web Payments SDK, and the Venmo button from PayPal's. The
-// SDKs load once the section is near the screen (pay/loader.js), from
+// SDKs load once the page is usable (pay/loader.js), from
 // the hosts the content-security policy allows, with the ids
 // /api/checkout/config gives for this deploy. Nothing here talks to
 // our server about the order: it turns a card or a wallet into a token
@@ -118,8 +118,8 @@ export class Payment {
     this.section.setCovered(on);
   }
 
-  // Loads once the section is near the screen, or the first time
-  // anything inside it is focused (pay/loader.js).
+  // Loads once the page is usable, or sooner if the section comes
+  // near the screen or anything inside it is focused (pay/loader.js).
   start() {
     this.loader.start();
   }

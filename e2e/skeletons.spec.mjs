@@ -354,7 +354,8 @@ test.describe("loading skeletons (#271)", () => {
       await loading(date);
       await loading(name);
 
-      // The card form loads once its section is near.
+      // The card form loads once the page is usable (#1115). The
+      // scroll brings its panel into view.
       await page.locator("#payment").scrollIntoViewIfNeeded();
 
       const card = page.locator("#pay-card-panel");
