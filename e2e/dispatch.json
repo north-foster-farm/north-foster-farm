@@ -553,7 +553,8 @@
         "e2e/giftcards-cart-4.spec.mjs",
         "e2e/dialog-close.spec.mjs",
         "e2e/dialog-close-lapsed.spec.mjs",
-        "e2e/gift-preset.spec.mjs"
+        "e2e/gift-preset.spec.mjs",
+        "e2e/order-back.spec.mjs"
       ],
       "pages": [
         "/order/"
@@ -2645,6 +2646,14 @@
       ],
       "specs": [
         "e2e/gift-preset.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/order-back.spec.mjs"
+      ],
+      "specs": [
+        "e2e/order-back.spec.mjs"
       ]
     }
   ]
