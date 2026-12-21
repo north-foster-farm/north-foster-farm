@@ -177,3 +177,87 @@ test.describe("the gift card dialog's amount (#1130)", () => {
     await expectChosen(dialog, null, `editing the $${offPreset} card`);
   });
 });
+
+// A preset's focus indicator, once its transitions have run: its
+// outline, when one is drawn, and its box-shadow. `ring` is the
+// button's own focus ring, Bootstrap's --bs-btn-focus-box-shadow,
+// resolved as the browser draws it.
+const indicatorOf = (button) => button.evaluate(async (el) => {
+  await Promise.all(el.getAnimations().map((a) => a.finished));
+
+  const s = getComputedStyle(el);
+  const drawn = s.outlineStyle !== "none" && s.outlineWidth !== "0px";
+  const probe = el.appendChild(document.createElement("span"));
+
+  probe.style.boxShadow = "var(--bs-btn-focus-box-shadow)";
+  const ring = getComputedStyle(probe).boxShadow;
+
+  probe.remove();
+
+  return {
+    look: [drawn ? [s.outlineStyle, s.outlineWidth, s.outlineColor,
+      s.outlineOffset].join(" ") : "no outline", s.boxShadow].join(" | "),
+    boxShadow: s.boxShadow,
+    ring,
+    pressed: el.getAttribute("aria-pressed"),
+    focusVisible: el.matches(":focus-visible"),
+  };
+});
+
+test.describe("the gift card dialog's focus on a preset (#1130)", () => {
+  // The first two boxes as screenshots of the build read them (WCAG
+  // 2.4.7): choosing a preset from the keyboard must not hide where
+  // the focus is.
+  test("A preset reached by keyboard and pressed with Space still " +
+    "shows a visible focus indicator, and an unpressed preset's focus " +
+    "indicator is unchanged", async ({ page }) => {
+    await orderPage(page);
+
+    const dialog = await openNew(page);
+    const { presets } = caps();
+    const from = presets.indexOf(lowest());
+    // The preset beside the lowest, reached with Tab, or Shift+Tab when
+    // the lowest comes last.
+    const ahead = from + 1 < presets.length;
+    const target = dialog.locator(
+      `${PRESET}[value='${presets[ahead ? from + 1 : from - 1]}']`
+    );
+
+    await page.mouse.move(0, 0);
+    await dialog.locator(`${PRESET}[value='${lowest()}']`).focus();
+    const resting = await indicatorOf(target);
+
+    await page.keyboard.press(ahead ? "Tab" : "Shift+Tab");
+    await expect(target).toBeFocused();
+
+    // Unpressed and focused: the button's own focus ring, which it
+    // does not show at rest.
+    const unpressed = await indicatorOf(target);
+
+    expect(unpressed.pressed, "the preset tabbed to").toBe("false");
+    expect(unpressed.focusVisible, "focus from the keyboard").toBe(true);
+    expect(unpressed.boxShadow, "an unpressed preset's focus ring")
+      .toBe(unpressed.ring);
+    expect(unpressed.look, "unpressed, focused against at rest")
+      .not.toBe(resting.look);
+
+    // Pressed with Space, the focus stays on it and still shows.
+    await page.keyboard.press("Space");
+    await expect(target).toHaveAttribute("aria-pressed", "true");
+    await expect(target).toBeFocused();
+
+    const focused = await indicatorOf(target);
+
+    expect(focused.focusVisible, "still focus from the keyboard")
+      .toBe(true);
+
+    await dialog.evaluate(() => document.activeElement?.blur());
+    await expect(target).not.toBeFocused();
+
+    const unfocused = await indicatorOf(target);
+
+    expect(unfocused.pressed, "still pressed, unfocused").toBe("true");
+    expect(focused.look, "pressed: focused against unfocused")
+      .not.toBe(unfocused.look);
+  });
+});
