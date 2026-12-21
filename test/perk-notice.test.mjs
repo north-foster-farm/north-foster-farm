@@ -4,6 +4,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import {
+  addInvite, finishInvite, linkRecord, listInvites,
+} from "../netlify/functions/lib/invites.mjs";
+import { runJobs } from "../netlify/functions/lib/jobs.mjs";
 import { tellPerks } from "../netlify/functions/lib/perk-notice.mjs";
 import { addPerk, removePerk } from "../netlify/functions/lib/perks.mjs";
 import {
@@ -14,6 +18,19 @@ import { testStores } from "../netlify/functions/lib/store.mjs";
 const PAT = "pat.example@example.com";
 const now = new Date("2026-12-22T15:00:00.000Z");
 const env = { URL: "https://x" };
+const HOUR = 60 * 60_000;
+
+const capture = (t) => {
+  const lines = [];
+
+  for (const level of ["log", "info", "warn", "error"]) {
+    t.mock.method(console, level, (...args) => {
+      lines.push(args.map(String).join(" "));
+    });
+  }
+
+  return lines;
+};
 
 const account = async (perks = []) => {
   const stores = testStores();
@@ -28,7 +45,7 @@ const account = async (perks = []) => {
 const noticeOf = async (stores) => (await getCustomer(stores, PAT))
   .perkNotice;
 
-test("a perk gained through an invite opens no notice", async () => {
+test("a grant made with tell: false opens no notice", async () => {
   const stores = await account();
 
   await addPerk(stores, PAT, "friends", { now, tell: false });
@@ -72,4 +89,38 @@ test("the told notice leaves the record, and a resend keeps its key",
     assert.equal(await noticeOf(stores), undefined);
     assert.match(sent[0].idempotencyKey, /^perk-added\/[A-Za-z0-9_-]{43}\//);
     assert.ok(!sent[0].idempotencyKey.includes(PAT), "no address in it");
+  });
+
+// The perk emails one jobs run sends at `when`.
+const perkMailAt = async (stores, when) => {
+  const sent = [];
+
+  await runJobs(stores, {
+    env: { ...env, PICKUP_SCHEDULE: process.env.PICKUP_SCHEDULE },
+    mail: async (m) => {
+      sent.push(m);
+
+      return { id: `m${sent.length}`, driver: "test" };
+    },
+    now: when, realNow: when,
+  });
+
+  return sent.filter((m) => [m.to].flat().includes(PAT)
+    && /perk/i.test(m.subject || ""));
+};
+
+test("an invite's perk opens no notice, and no jobs run tells it",
+  async (t) => {
+    capture(t);
+
+    const stores = await account();
+    const made = await addInvite(stores, "friends", { now, env });
+    const [invite] = (await listInvites(stores, { now }))
+      .filter((r) => r.id === made.id);
+
+    await finishInvite(stores, PAT, linkRecord(invite), { now, env });
+    assert.deepEqual((await getCustomer(stores, PAT)).perks
+      .map((p) => p.type), ["friends"], "the invite granted the perk");
+    assert.equal(await noticeOf(stores), undefined);
+    assert.deepEqual(await perkMailAt(stores, new Date(+now + HOUR)), []);
   });
