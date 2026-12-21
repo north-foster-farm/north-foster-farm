@@ -2526,7 +2526,8 @@
         "assets/scripts/gift-cards/**"
       ],
       "specs": [
-        "e2e/giftcards-cards.spec.mjs"
+        "e2e/giftcards-cards.spec.mjs",
+        "e2e/giftcards-new-tab.spec.mjs"
       ],
       "pages": [
         "/gift-cards/redeem/",
@@ -2555,7 +2556,8 @@
         "e2e/top-bar-places.spec.mjs",
         "e2e/top-bar.spec.mjs",
         "e2e/wording.spec.mjs",
-        "e2e/giftcards-cards.spec.mjs"
+        "e2e/giftcards-cards.spec.mjs",
+        "e2e/giftcards-new-tab.spec.mjs"
       ],
       "pages": [
         "/login/",
@@ -2568,6 +2570,14 @@
       ],
       "specs": [
         "e2e/giftcards-cards.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-new-tab.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-new-tab.spec.mjs"
       ]
     },
     {

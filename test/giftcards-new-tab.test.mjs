@@ -1,12 +1,10 @@
 // Criteria test for "Keep the gift card code when the sign-in link
 // opens in a new tab" (#1095): its third "Done when" box, that an e2e
 // test covers the new-tab path. The first two boxes are
-// e2e/giftcards-new-tab.criteria.mjs, whose first test is the e2e test
-// this box asks for. Read here as: that spec is turned on (renamed to
-// e2e/giftcards-new-tab.spec.mjs), it follows the sign-in link in a
-// new tab, and `bin/nff e2e` picks it when the redeem page's script
-// changes. Held out of `npm test` by its name until the change lands:
-// renamed to giftcards-new-tab.test.mjs, it runs.
+// e2e/giftcards-new-tab.spec.mjs, whose first test is the e2e test
+// this box asks for. Read here as: that spec is turned on, it follows
+// the sign-in link in a new tab, and `bin/nff e2e` picks it when the
+// redeem page's script changes.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
