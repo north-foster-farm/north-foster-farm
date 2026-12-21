@@ -2,6 +2,11 @@
 
 set -eo pipefail
 
+# The Dart Sass that dart-sass.json pins, which npm install puts in
+# node_modules/.bin, goes ahead of any other sass, as under npm start.
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export PATH="$root/node_modules/.bin:$PATH"
+
 if [ -n "$HUGO_BIND_TO_IP" ]; then
   bindToIP=""
   services="$(networksetup -listallnetworkservices | grep -vF "*")"
@@ -39,7 +44,8 @@ if [ -n "$HUGO_BIND_TO_IP" ]; then
     sudo chown -R "$(stat -c "%U:%G" .)" .
   }
 
-  sudo hugo server \
+  # Sudo resets PATH, which would lose the pinned Dart Sass.
+  sudo env PATH="$PATH" hugo server \
     --appendPort "false" \
     --baseURL "http://www.northfosterfarm.local" \
     --bind "$bindToIP" \

@@ -8,7 +8,7 @@ was the second half of the cloud lanes document, whose rules for cloud
 runs moved there.
 
 The runner behind every workflow here has Node 24.22.3 (from
-`.nvmrc`), Hugo 0.171.2 and Dart Sass 1.108.2.
+`.nvmrc`), Hugo 0.171.2 and the Dart Sass that `dart-sass.json` pins.
 
 ## Parked branches
 

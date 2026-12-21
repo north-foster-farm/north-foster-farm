@@ -205,16 +205,16 @@ development", has the details.
 To check a production build locally:
 
 ```bash
-npm run lint && hugo --environment production
+npm run lint && PATH="$PWD/node_modules/.bin:$PATH" \
+  hugo --environment production
 ```
 
-Note what is missing there. **Do not run `bin/prod` locally**: it
-installs Dart Sass into `/opt/build/repo`, a path that exists only on
-the Netlify build image, so locally it dies at `mkdir`. Install Dart
-Sass yourself (`brew install sass/sass/sass`) and Hugo will find it on
-`PATH`. If it is absent, Hugo stops with
-`TOCSS-DART: failed to transform "/styles/main.scss"` instead of
-silently falling back to LibSass the way older versions did.
+Hugo needs the Dart Sass that `dart-sass.json` pins, which
+`npm install` puts in `node_modules/.bin` (`CLAUDE.md`, Dart Sass).
+npm scripts and `bin/dev` put that folder first on `PATH`, and a plain
+shell needs it put there, as above. Another Sass, such as Homebrew's
+Dart Sass 2, stops the build with
+`TOCSS-DART: failed to transform "/styles/main.scss"`.
 
 ## Layout
 
@@ -232,7 +232,7 @@ layouts/         Templates; partials/ is heavily reused.
 static/          Copied to the output verbatim
 bin/dev          Dev server wrapper
 bin/nff          The farm's CLI: orders, refunds, customers, jobs
-bin/prod         Netlify-only build step (installs Dart Sass)
+bin/prod         Netlify's build step (installs the pinned Dart Sass)
 ```
 
 `CLAUDE.md` goes deeper on the architecture — the asset pipeline,

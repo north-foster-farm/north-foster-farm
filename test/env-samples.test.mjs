@@ -51,6 +51,7 @@ const NOT_IN_A_SAMPLE = {
   // A developer's own override of a local tool.
   HUGO_PORT: "set by npm run start:functions for its own Hugo",
   NEWS_BUILD_DIR: "where `bin/nff news mail` finds a local Hugo build",
+  DART_SASS_BASE_URL: "set only by test/dart-sass-pin.test.mjs (#1128)",
 };
 
 const NAME = "[A-Z][A-Z0-9_]{2,}";
