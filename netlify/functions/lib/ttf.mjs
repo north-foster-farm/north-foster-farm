@@ -1,12 +1,15 @@
 // A TrueType font read from a WOFF file (#292), for the PDF writer to
 // embed: the font file itself and the few numbers a PDF wants about
 // it. WOFF 1.0 only, whose tables are each zlib-compressed or stored;
-// WOFF2's transformed glyph tables would take far more code.
+// WOFF2's transformed glyph tables would take far more code. The file
+// is embedded without its hinting (unhint.mjs, #1122).
 //
 //   const font = readWoff(buffer);
 //   font.advance(0x41)   // the width of "A", in thousandths of the size
 
 import { inflateSync } from "node:zlib";
+
+import { unhinted } from "./unhint.mjs";
 
 const tag = (b, at) => b.toString("latin1", at, at + 4);
 
@@ -27,40 +30,71 @@ const woffTables = (woff) => {
 
     tables.set(tag(woff, at), {
       data: stored.length < length ? inflateSync(stored) : stored,
-      checksum: woff.readUInt32BE(at + 16),
     });
   }
 
   return tables;
 };
 
-// The tables back into one TrueType file, each on a 4-byte boundary.
+// Bytes padded with zeros to a 4-byte boundary.
+const padded = (data) => Buffer.concat([data,
+  Buffer.alloc((4 - (data.length % 4)) % 4)]);
+
+// The sum of the bytes' 32-bit words, as the sfnt checksums them.
+const checksum = (data) => {
+  const words = padded(data);
+  let sum = 0;
+
+  for (let at = 0; at < words.length; at += 4) {
+    sum = (sum + words.readUInt32BE(at)) >>> 0;
+  }
+
+  return sum;
+};
+
+// The table directory's header for n tables.
+const directory = (n) => {
+  const log2 = Math.floor(Math.log2(n));
+  const dir = Buffer.alloc(12 + n * 16);
+
+  dir.writeUInt32BE(0x00010000, 0);
+  dir.writeUInt16BE(n, 4);
+  dir.writeUInt16BE(16 * 2 ** log2, 6);
+  dir.writeUInt16BE(log2, 8);
+  dir.writeUInt16BE(n * 16 - 16 * 2 ** log2, 10);
+
+  return dir;
+};
+
+// The tables back into one TrueType file, each on a 4-byte boundary,
+// with every checksum worked out afresh: the head table's
+// checkSumAdjustment makes the whole file sum to 0xB1B0AFBA.
 const sfnt = (tables) => {
   const tags = [...tables.keys()].sort();
-  const n = tags.length;
-  const log2 = Math.floor(Math.log2(n));
-  const head = Buffer.alloc(12 + n * 16);
-  const parts = [head];
-  let offset = head.length;
+  const dir = directory(tags.length);
+  const parts = [dir];
+  let offset = dir.length;
+  let headAt = 0;
 
-  head.writeUInt32BE(0x00010000, 0);
-  head.writeUInt16BE(n, 4);
-  head.writeUInt16BE(16 * 2 ** log2, 6);
-  head.writeUInt16BE(log2, 8);
-  head.writeUInt16BE(n * 16 - 16 * 2 ** log2, 10);
   tags.forEach((t, i) => {
-    const { data, checksum } = tables.get(t);
+    const data = Buffer.from(tables.get(t).data);
     const at = 12 + i * 16;
 
-    head.write(t, at, "latin1");
-    head.writeUInt32BE(checksum, at + 4);
-    head.writeUInt32BE(offset, at + 8);
-    head.writeUInt32BE(data.length, at + 12);
-    parts.push(data, Buffer.alloc((4 - (data.length % 4)) % 4));
-    offset += data.length + ((4 - (data.length % 4)) % 4);
+    if (t === "head") data.writeUInt32BE(0, 8);
+    if (t === "head") headAt = offset;
+    dir.write(t, at, "latin1");
+    dir.writeUInt32BE(checksum(data), at + 4);
+    dir.writeUInt32BE(offset, at + 8);
+    dir.writeUInt32BE(data.length, at + 12);
+    parts.push(padded(data));
+    offset += padded(data).length;
   });
 
-  return Buffer.concat(parts);
+  const file = Buffer.concat(parts);
+
+  file.writeUInt32BE((0xb1b0afba - checksum(file)) >>> 0, headAt + 8);
+
+  return file;
 };
 
 // Unicode -> glyph id, from the Windows Unicode cmap (format 4).
@@ -130,8 +164,9 @@ const postscriptName = (name) => {
 };
 
 // The TrueType file a PDF embeds: the one place that says what an
-// embedded font holds.
-const embeddable = (tables) => sfnt(tables);
+// embedded font holds. Every table but the hinting, which a printer's
+// font engine ran into a spike on the bold comma (#1122).
+const embeddable = (tables) => sfnt(unhinted(tables));
 
 // A lookup of one table's data by tag, throwing when it is missing.
 const tableOf = (tables) => (t) => {
