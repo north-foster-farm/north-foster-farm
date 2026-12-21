@@ -9,6 +9,8 @@
 //
 // #signature=<id> on any page opens the library at that variant;
 // #signatures opens it at the top.
+//
+// Length limits: exception on #791 (Rule exceptions log) until #1131.
 
 import { downRem } from "../utils/breakpoints.mjs";
 
