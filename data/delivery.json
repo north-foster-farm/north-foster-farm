@@ -12,7 +12,7 @@
       { "threshold": 200, "off": 20 }
     ],
     "changes": [
-      { "from": "2027-01-01", "deliveryMinimum": 50, "dropTiers": [50] }
+      { "from": "2027-02-01", "deliveryMinimum": 50, "dropTiers": [50] }
     ],
     "discountGroups": {
       "friends": { "label": "Friends & family", "percent": 10 },

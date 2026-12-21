@@ -912,7 +912,7 @@ knows, and closes three gaps in the hold (#193).
 ```
 Checks daily that every refund settled, never mutes its alerts and
 marks a refund failed or stalled once the farm is told. Switches on
-the 1 January 2027 prices by date.
+the 1 February 2027 prices by date.
 ```
 
 ### 59. Change orders from the CLI; add gh-shot

@@ -76,7 +76,7 @@ sees, so a dead page and a silent failure both reach the phone.
   is due (2026-11-20, #697: it went every day before).
   `FARM_NOTIFICATIONS_EMAIL`.
 - **Dated rebuild.** On the day a money change takes effect (`money.
-  changes` in `data/delivery.json`, 1 January 2027 for the first), the
+  changes` in `data/delivery.json`, 1 February 2027 for the first), the
   first run posts the build hook once so the pages Hugo rendered catch
   up; `rebuilt` in that run's report, `rebuild/<day>` in the jobs
   store. It needs `PICKUP_SCHEDULE_HOOK` on Netlify, which `bin/nff env
