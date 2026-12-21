@@ -57,23 +57,34 @@ const newPerks = (customer, notice, now) => {
   return perksOf(customer).filter((perk) => isNew(perk, notice, day));
 };
 
-// Closes the notice told at `told`. A change made while the email
-// went keeps a notice of its own, from just after the one told.
-const close = async (stores, email, told) => {
+// The notice left once `told` is closed: none, or, for a change made
+// while the email went, one of its own from just after the one told.
+const leftAfter = (notice, told) => {
+  if (notice.changedAt === told.changedAt) return null;
+
+  const since = new Date(Date.parse(told.changedAt) + 1).toISOString();
+
+  return { since, changedAt: notice.changedAt };
+};
+
+// Closes the notice told at `told`, and logs the write (#497): who
+// acted, the address masked, whether the email went, and the notice
+// before and after.
+const close = async (stores, email, { told, by, emailed }) => {
   const fresh = await getCustomer(stores, email);
   const notice = noticeOf(fresh);
 
   if (!notice) return;
 
   const rest = { ...fresh };
+  const after = leftAfter(notice, told);
 
   delete rest.perkNotice;
-
-  const since = new Date(Date.parse(told.changedAt) + 1).toISOString();
-  const later = notice.changedAt === told.changedAt ? {}
-    : { perkNotice: { since, changedAt: notice.changedAt } };
-
-  await saveCustomer(stores, { ...rest, ...later });
+  await saveCustomer(stores, { ...rest, ...(after && { perkNotice: after }) });
+  log.info({
+    event: "perk.notice_closed", by, account: maskEmail(email), emailed,
+    before: notice, after,
+  });
 };
 
 const send = async (customer, perks, { notice, mail, env, stores }) => {
@@ -94,6 +105,7 @@ const send = async (customer, perks, { notice, mail, env, stores }) => {
 // with `force`, and closes the notice. -> how many emails went, 0 or 1.
 export const tellPerks = async (stores, email, {
   now = new Date(), mail = sendMail, env = process.env, force = false,
+  by = "cli",
 } = {}) => {
   const customer = await getCustomer(stores, email);
   const notice = noticeOf(customer);
@@ -101,11 +113,12 @@ export const tellPerks = async (stores, email, {
   if (!notice || !(force || isDue(notice, now))) return 0;
 
   const perks = newPerks(customer, notice, now);
+  const emailed = perks.length > 0;
 
-  if (perks.length) await send(customer, perks, { notice, mail, env, stores });
-  await close(stores, customer.email, notice);
+  if (emailed) await send(customer, perks, { notice, mail, env, stores });
+  await close(stores, customer.email, { told: notice, by, emailed });
 
-  return perks.length ? 1 : 0;
+  return emailed ? 1 : 0;
 };
 
 // One account told, as tellPerks does, with a failure logged and left
@@ -134,7 +147,9 @@ export const tellDuePerks = async (stores, {
     const notice = noticeOf(customer);
 
     if (!notice || !isDue(notice, now)) continue;
-    sent += await tellOneAccount(stores, customer.email, { now, mail, env });
+    sent += await tellOneAccount(stores, customer.email, {
+      now, mail, env, by,
+    });
   }
 
   return sent;
