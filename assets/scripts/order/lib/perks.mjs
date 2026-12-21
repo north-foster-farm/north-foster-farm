@@ -35,6 +35,11 @@ export const PERK_TYPES = Object.keys(PERKS);
 
 export const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
+// How long after an account's latest perk change its perk email goes
+// (James, 2026-12-17; #1099, lib/perk-notice.mjs). Here so the CLI's
+// help and the staging library read it without loading the notice.
+export const PERK_WAIT = 30 * 60_000;
+
 // Whether a perk applies on `day` (YYYY-MM-DD, the farm's zone).
 export const perkActive = (perk, day) => !!perk && !!PERKS[perk.type]
   && !perk.removedAt

@@ -316,8 +316,11 @@ past its end day stops applying by itself.
 A perk the farm adds is emailed to the customer once its changes rest
 (#1099, `lib/perk-notice.mjs`): the grant opens `perkNotice` on the
 record, `{ since, changedAt }`, every later add or removal moves
-`changedAt`, and the jobs send one email 30 minutes after it, listing
-the perks added since `since` that were not removed or ended.
+`changedAt`, and the jobs send one email once `PERK_WAIT` (in the
+shared `assets/scripts/order/lib/perks.mjs`, read by the help, the
+CLI and the staging library) has passed since it, listing the perks
+added since `since` that were not removed or ended. A perk that
+starts after the day the email goes gives its start day.
 `bin/nff perks add --now` sends it at once. A perk gained through an
 invite link opens no notice, and one granted before #1099 is never
 told.

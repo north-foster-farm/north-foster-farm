@@ -2,18 +2,19 @@
 // per run of changes. Adding a perk opens the account's notice,
 // `customer.perkNotice` = { since, changedAt }: the first change not
 // yet told and the latest (lib/perks.mjs). The jobs send it once
-// PERK_WAIT has passed since the latest change, so several changes
-// inside the wait make one email, and `bin/nff perks add --now` sends
-// it at once. The email lists the perks added since `since` that
-// still apply or are still to come, so a perk removed before it goes
-// is left out, and a notice with nothing left to say closes unsent.
+// PERK_WAIT (in the shared perks module) has passed since the latest
+// change, so several changes inside the wait make one email, and
+// `bin/nff perks add --now` sends it at once. The email lists the
+// perks added since `since` that still apply or are still to come, so
+// a perk removed before it goes is left out, and a notice with nothing
+// left to say closes unsent.
 // A perk granted before #1099 opened no notice and is never told.
 // Under `bin/nff --no-email` (lib/payments.mjs) a grant is marked
 // `quiet`: it opens no notice, no later email names it, and nothing is
 // sent at once.
 
 import {
-  PERKS, perksOf,
+  PERKS, PERK_WAIT, perksOf,
 } from "../../../assets/scripts/order/lib/perks.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { addressHash } from "./address-key.mjs";
@@ -25,10 +26,6 @@ import { perkAdded } from "./perk-mail.mjs";
 import { allCustomers, getCustomer, saveCustomer } from "./records.mjs";
 import { mailLinks } from "./site.mjs";
 import terms from "./terms.mjs";
-
-// How long after an account's latest perk change its email goes
-// (James, 2026-12-17).
-export const PERK_WAIT = 30 * 60_000;
 
 // What a grant made now adds to its perk: `quiet` under --no-email.
 export const grantMark = () => (customerEmailWithheld()
