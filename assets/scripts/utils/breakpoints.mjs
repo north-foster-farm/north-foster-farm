@@ -11,6 +11,22 @@ export const BREAKPOINTS = Object.freeze({
   xxl: 1400,
 });
 
+/**
+ * The custom widths the stylesheets use beside Bootstrap's, named here
+ * for Tailwind's `@theme` (#505). No script reads them yet. 360 and 414
+ * are small phones (`359.98px`, `413.98px` in the cart, header, touch
+ * and account styles), 480 is a narrow column (`30rem` and `29.98rem`
+ * in the order and policy styles) and 1600 a wide screen (the home
+ * page). No standard width serves any of them without moving a page.
+ * @public
+ */
+export const CUSTOM_BREAKPOINTS = Object.freeze({
+  phone: 360,
+  phoneLg: 414,
+  narrow: 480,
+  wide: 1600,
+});
+
 const widthOf = (name) => {
   const width = BREAKPOINTS[name];
   if (width === undefined) throw new Error(`No breakpoint named ${name}`);
