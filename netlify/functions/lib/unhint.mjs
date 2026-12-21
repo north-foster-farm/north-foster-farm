@@ -5,7 +5,10 @@
 // for low-resolution screens, which a printed slip or card never meets.
 // The outlines, the glyph order and every other table stay as they are.
 //
-//   const tables = unhinted(woffTables(woff));
+// It takes and returns a Map of tag to { data }. Its one caller is
+// embeddable in ttf.mjs, which readWoff uses for every face it embeds:
+//
+//   const embeddable = (tables) => sfnt(unhinted(tables));
 
 // The tables that hold nothing but TrueType hinting.
 const HINTING = ["fpgm", "prep", "cvt "];
