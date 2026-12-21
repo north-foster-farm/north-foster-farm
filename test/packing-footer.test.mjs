@@ -109,6 +109,24 @@ const footerKind = (op) => {
 const sha = (lines) => createHash("sha256").update(lines.join("\n"))
   .digest("hex").slice(0, 16);
 
+// A whole PDF's hash, less what a change to an embedded font moves
+// (#1122): each font file's stream object, and the cross-reference
+// table and trailer, whose offsets follow from the files' lengths.
+const fileSha = (bytes) => {
+  let raw = bytes.toString("latin1");
+
+  for (const [, id] of [...raw.matchAll(/\/FontFile2 (\d+) 0 R/g)]) {
+    const start = raw.search(new RegExp(`\\n${id} 0 obj\\n`));
+    const data = raw.indexOf("stream\n", start) + "stream\n".length;
+    const length = Number(/\/Length (\d+)/.exec(raw.slice(start, data))[1]);
+
+    raw = `${raw.slice(0, start)}\n${id} 0 obj (a font file)${
+      raw.slice(data + length)}`;
+  }
+
+  return sha([raw.slice(0, raw.lastIndexOf("\nxref\n"))]);
+};
+
 // Every page of every packet, as { packet, page, farm, rest, footer }:
 // `rest` hashes the page's ops less its footer, `footer` hashes the
 // footer's ops with their heights left out.
@@ -163,7 +181,10 @@ const SLIPS = {
   "slips 3": "4767c60572a76683",
   "slips 4": "1c06a63de69f8f23",
 };
-const SLIPS_PDF = "23fbbbbb9a223851";
+// Recorded again from origin/next at 231ecbf0, for #1122, with the
+// font files and cross-reference table left out (fileSha): the file
+// was 23fbbbbb9a223851 whole.
+const SLIPS_PDF = "0195ce1286d7b01a";
 
 describe("#709 criteria", () => {
   it("On every farm-copy sheet (cover, revision, CANCELLED), the " +
@@ -203,9 +224,9 @@ describe("#709 criteria", () => {
       assert.equal(sha(p.ops), SLIPS[`${p.packet} ${p.page}`],
         `${p.packet} page ${p.page}: the slip is drawn as before`);
     }
-    assert.equal(createHash("sha256").update(PACKETS.slips())
-      .digest("hex").slice(0, 16), SLIPS_PDF,
-    "a packet of slips alone is the same file, byte for byte");
+    assert.equal(fileSha(PACKETS.slips()), SLIPS_PDF,
+      "a packet of slips alone is the same file, byte for byte, its " +
+      "embedded font files and cross-reference table aside");
   });
 });
 
@@ -221,7 +242,6 @@ if (process.env.RECORD) {
     FARM_REST: table(farm, (p) => p.rest),
     FARM_FOOTER: table(farm, (p) => p.footer),
     SLIPS: table(pages.filter((p) => !p.farm), (p) => sha(p.ops)),
-    SLIPS_PDF: createHash("sha256").update(PACKETS.slips()).digest("hex")
-      .slice(0, 16),
+    SLIPS_PDF: fileSha(PACKETS.slips()),
   }, null, 2));
 }
