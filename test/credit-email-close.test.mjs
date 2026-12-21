@@ -58,6 +58,17 @@ const lastTextParagraph = (text) => {
   return lines[rowAt - 1];
 };
 
+// Tags are stripped until none is left, so no "<" survives one pass.
+const stripTags = (s) => {
+  let out = s;
+  let before;
+  do {
+    before = out;
+    out = out.replace(/<[^>]+>/g, "");
+  } while (out !== before);
+  return out;
+};
+
 // The HTML's last paragraph in the card: the last <p> with no style of
 // its own (the links row and the footer carry one).
 const lastHtmlParagraph = (html) => {
@@ -65,7 +76,7 @@ const lastHtmlParagraph = (html) => {
 
   assert.ok(found.length > 0, "a paragraph in the HTML");
 
-  return unescape(found.at(-1)[1].replace(/<[^>]+>/g, ""));
+  return unescape(stripTags(found.at(-1)[1]));
 };
 
 const assertCloses = (mail, what) => {
