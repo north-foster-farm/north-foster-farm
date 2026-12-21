@@ -278,6 +278,40 @@ const linkSquare = async (stores, invite, email, { env, fetchImpl }) => {
   }
 };
 
+// A perk the invite could not grant: already held, or an end that has
+// passed. The invite is still spent, on the person it was sent to, and
+// is marked so `invite list` says it was used with nothing added (qa
+// on #733). The invite is already used, so no one else writes it.
+const noteRefused = async (stores, email, invite, error) => {
+  log.warn({
+    event: "invite.perk-refused", by: "customer", invite: invite.id,
+    record: maskEmail(email), error: error.message,
+  });
+
+  const key = inviteKey(invite.id);
+  const used = await stores.invites.get(key);
+
+  if (used) await stores.invites.set(key, { ...used, granted: false });
+};
+
+// Puts the invite's perk on the account, with no perk email (#1099):
+// the customer signed up for it just now, on the invite page.
+// -> whether it went on.
+const grantInvitePerk = async (stores, email, invite, now) => {
+  try {
+    await addPerk(stores, email, invite.perk, {
+      end: invite.end, by: `invite ${invite.id}`, owner: invite.owner, now,
+      tell: false,
+    });
+
+    return true;
+  } catch (error) {
+    await noteRefused(stores, email, invite, error);
+
+    return false;
+  }
+};
+
 // Following the sign-in link the invite page mailed: the perk goes on
 // the account if the invite is still open at this moment, and the
 // invite is used up. -> { ok, perk? }. An invite that died since the
@@ -289,32 +323,7 @@ export const finishInvite = async (stores, email, link, {
 
   if (!invite) return { ok: false };
 
-  let granted = true;
-
-  try {
-    // No perk email (#1099): the customer signed up for this perk
-    // just now, on the invite page.
-    await addPerk(stores, email, invite.perk, {
-      end: invite.end, by: `invite ${invite.id}`, owner: invite.owner, now,
-      tell: false,
-    });
-  } catch (error) {
-    // Already held, or an end that has passed: the invite is still
-    // spent, on the person it was sent to.
-    granted = false;
-    log.warn({
-      event: "invite.perk-refused", by: "customer", invite: invite.id,
-      record: maskEmail(email), error: error.message,
-    });
-
-    // So `invite list` says it was used with nothing added (qa on
-    // #733). The invite is already used, so no one else writes it.
-    const key = inviteKey(invite.id);
-    const used = await stores.invites.get(key);
-
-    if (used) await stores.invites.set(key, { ...used, granted: false });
-  }
-
+  const granted = await grantInvitePerk(stores, email, invite, now);
   const square = await linkSquare(stores, invite, email, { env, fetchImpl });
 
   log.info({
