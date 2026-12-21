@@ -451,16 +451,21 @@ test("4. Credit covers the same things whatever its source", async () => {
   });
 
   // An email that says what credit pays for names the products and
-  // both fees, the outside-area fee too.
+  // both fees, the outside-area fee too, and never a gift card. Since
+  // 2026-12-21 no email says it (James, on "Shorten the credit email's
+  // last paragraph", box 3, answer A: every email reads only 'At
+  // checkout, select "Use credit".'), so none is required to.
   const says = library.filter((e) => e.audience !== "farm")
     .flatMap((e) => tidy(e.build(LINKS).text || ""))
     .flatMap((l) => l.split(/(?<=\.) /))
-    .filter((l) => /pays for/i.test(l) && /fee/i.test(l));
+    .filter((l) => /pays for/i.test(l) && /fee|credit/i.test(l));
 
-  assert.ok(says.length, "an email says what credit pays for");
   for (const line of says) {
     assert.match(line, /products/i, line);
     assert.match(line, /delivery fees/i, line);
+    // "not a gift card" says what it never pays for.
+    assert.doesNotMatch(line.replace(/\b(?:not|no) (?:a )?gift cards?/gi,
+      ""), /gift card/i, line);
   }
 });
 
