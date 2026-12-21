@@ -30,8 +30,9 @@ export const NO_EXPIRY = "This gift card has no expiration date and " +
 const NO_EXPIRY_BALANCE = "Your credit has no expiration date and " +
   "carries no fees.";
 
-const USE_IT = "Check \"Use credit\" at checkout. It pays for products " +
-  "and delivery fees.";
+// The credit email's sentence (James, 2026-12-21, on "Shorten the
+// credit email's last paragraph": an approved wording holds everywhere).
+const USE_IT = "At checkout, select \"Use credit\".";
 
 // The page that adds a card, the code in the link's fragment, which
 // never reaches the server's request log.
