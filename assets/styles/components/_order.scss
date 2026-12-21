@@ -1195,6 +1195,13 @@
     transform: translateY(-1px);
     box-shadow: $btn-press-shadow;
 
+    // The press shadow must not replace Bootstrap's focus ring, a
+    // box-shadow too: a keyboard user on a pressed preset saw no focus,
+    // as on the Card button (#284).
+    &:focus-visible {
+      box-shadow: $btn-press-shadow, var(--bs-btn-focus-box-shadow);
+    }
+
     @media (prefers-reduced-motion: reduce) {
       transform: none;
     }
