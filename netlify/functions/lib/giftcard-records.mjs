@@ -10,8 +10,10 @@
 //   giftcard-open/<number>     { since }, while the jobs owe the card a
 //                              grant or an email
 //
-// A number is YEAR-NNN, counted from 001 each year in the farm's time
-// zone; the receipt is GC-<number>. A code is 16 characters of the
+// A number is the year and its count, from 1 each year in the farm's
+// time zone: three digits through 2026 (2026-001) and four from 2027
+// (2027-0001), longer only past its width (#1106). The receipt is
+// GC-<number>. A code is 16 characters of the
 // passes' alphabet, shown as XXXX-XXXX-XXXX-XXXX, and only its hash is
 // stored: the plain code is handed back once, to go in the one email
 // that carries it, and never logged. A new code replaces the old one,
@@ -183,12 +185,26 @@ const FOUR_FROM = 2027;
 const numberOf = (year, n) =>
   `${year}-${String(n).padStart(Number(year) < FOUR_FROM ? 3 : 4, "0")}`;
 
-// Whether a number entered by hand is the one its year's count would
-// make, so no card is filed under two forms (2027-001 and 2027-0001).
-const wellFormed = (number) => {
+// A number entered by hand (`giftcards issue --number`), checked before
+// anything is written: the form its year's count makes, so no card is
+// filed under two forms (2027-001 and 2027-0001), and a count from 1.
+// A number the system already holds is issued as held (issueCard).
+// -> the number, or null for none
+export const checkNumber = (number) => {
+  if (number === null) return null;
+
   const found = NUMBER.exec(String(number));
 
-  return !!found && numberOf(found[1], Number(found[2])) === found[0];
+  if (!found || numberOf(found[1], Number(found[2])) !== found[0]) {
+    throw new Error("A gift card number is YYYY-NNN through 2026 and " +
+      "YYYY-NNNN from 2027, such as 2027-0001.");
+  }
+  if (Number(found[2]) === 0) {
+    throw new Error(`A gift card number counts from 1: the first of ${
+      found[1]} is ${numberOf(found[1], 1)}.`);
+  }
+
+  return found[0];
 };
 
 // A fresh code, or the `fixed` one given, its record made first, so
@@ -374,6 +390,28 @@ export const deliveryDue = (card, now) => {
 const sendsLater = (deliverOn, now) => !!deliverOn
   && deliverOn > today(now, terms.timeZone);
 
+// Whether the jobs still owe a new card its email: a send day to come,
+// or a cart card that waits for its email, and no delivery yet.
+const owedEmail = (card, now) => !card.delivery
+  && (sendsLater(card.deliverOn, now) || card.status === "pending");
+
+// A new card marked for the jobs while they owe it its email.
+const markOpen = async (stores, card, now) => {
+  if (owedEmail(card, now)) {
+    await stores.orders.set(openKey(card.number), {
+      since: now.toISOString(),
+    });
+  }
+};
+
+// The log line for a card issued, its people masked.
+const logIssue = (card, { actor, amount, origin }) => log.info({
+  event: "giftcard.issue", by: actor, card: card.number, amount,
+  origin, soldAt: card.soldAt,
+  record: card.buyer ? maskEmail(card.buyer.email) : null,
+  target: card.recipient ? maskEmail(card.recipient.email) : null,
+});
+
 // A sold card, active from `now`, with its first code. `key`, when
 // given, makes a rerun after a failure at any step find the card the
 // first run made, under the number it took: -> that card and no code.
@@ -391,9 +429,8 @@ export const issueCard = async (stores, {
   anonymous = false,
 } = {}) => {
   checkAmount(amount, { whole: origin !== "reissue" });
-  if (number !== null && !wellFormed(number)) {
-    throw new Error("A gift card number is YYYY-NNN through 2026 and " +
-      "YYYY-NNNN from 2027.");
+  if (number !== null && !NUMBER.test(String(number))) {
+    throw new Error("A gift card number is a year and a count: 2027-0001.");
   }
 
   const record = {
@@ -404,21 +441,8 @@ export const issueCard = async (stores, {
   };
   const made = await writeCard(stores, record, { number, now, key, code });
 
-  if (made.code) {
-    log.info({
-      event: "giftcard.issue", by: actor, card: made.card.number, amount,
-      origin, soldAt: made.card.soldAt,
-      record: made.card.buyer ? maskEmail(made.card.buyer.email) : null,
-      target: made.card.recipient ? maskEmail(made.card.recipient.email)
-        : null,
-    });
-  }
-  if ((sendsLater(made.card.deliverOn, now) || made.card.status === "pending")
-    && !made.card.delivery) {
-    await stores.orders.set(openKey(made.card.number), {
-      since: now.toISOString(),
-    });
-  }
+  if (made.code) logIssue(made.card, { actor, amount, origin });
+  await markOpen(stores, made.card, now);
 
   return made;
 };
