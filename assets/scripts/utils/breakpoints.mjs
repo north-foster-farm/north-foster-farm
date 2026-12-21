@@ -13,12 +13,13 @@ export const BREAKPOINTS = Object.freeze({
 
 /**
  * The custom widths the stylesheets use beside Bootstrap's, named here
- * for Tailwind's `@theme` (#505). No script reads them yet. 360 and 414
- * are small phones (`359.98px`, `413.98px` in the cart, header, touch
- * and account styles), 480 is a narrow column (`30rem` and `29.98rem`
- * in the order and policy styles) and 1600 a wide screen (the home
- * page). No standard width serves any of them without moving a page.
- * @public
+ * for Tailwind's `@theme` (#505). No page script reads them yet, and
+ * test/breakpoints-custom.test.mjs holds them to the stylesheets. 360
+ * and 414 are small phones (`359.98px`, `413.98px` in the cart, header,
+ * touch and account styles), 480 is a narrow column (`30rem` and
+ * `29.98rem` in the order and policy styles) and 1600 a wide screen
+ * (the home page). No standard width serves any of them without moving
+ * a page.
  */
 export const CUSTOM_BREAKPOINTS = Object.freeze({
   phone: 360,
