@@ -16,8 +16,9 @@
 import { index, search } from "./match.js";
 import { readStock } from "./live-stock.js";
 import { listed, stockOf } from "./stock.js";
+import { up } from "../utils/breakpoints.mjs";
 
-const WIDE = "(min-width: 992px)";
+const WIDE = up("lg");
 
 // How many of each group show; the rest wait for a longer query.
 const SHOW = { answers: 3, products: 8, pages: 6, news: 3 };
