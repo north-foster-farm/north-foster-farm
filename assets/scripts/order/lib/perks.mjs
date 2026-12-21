@@ -106,15 +106,19 @@ export const perkParts = (type) => PARTS[type] || null;
 const MONTHS = ["January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December"];
 
+// A day, YYYY-MM-DD, spelled out: "March 3, 2027".
+export const spelledDay = (day) => {
+  const [y, m, d] = day.split("-").map(Number);
+
+  return `${MONTHS[m - 1]} ${d}, ${y}`;
+};
+
 // "through the end of 2027" for a perk ending on December 31,
 // "through March 3, 2027" otherwise. The perk email says it too
 // (lib/perk-mail.mjs).
-export const through = (end) => {
-  const [y, m, d] = end.split("-").map(Number);
-
-  return m === 12 && d === 31 ? `through the end of ${y}`
-    : `through ${MONTHS[m - 1]} ${d}, ${y}`;
-};
+export const through = (end) => (end.endsWith("-12-31")
+  ? `through the end of ${end.slice(0, 4)}`
+  : `through ${spelledDay(end)}`);
 
 // One line for a perk, as the customer sees it: "Free delivery
 // through the end of 2027" or "Free delivery". A fragment, so no end
