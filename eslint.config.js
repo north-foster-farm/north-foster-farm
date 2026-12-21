@@ -40,6 +40,7 @@ module.exports = [
     "ignores": [
       ".ignored/",
       ".netlify/",
+      ".workflow/",
       "docs/example-projects/",
       "docs/hugo-docs-source/",
       "incidents/",
