@@ -1,3 +1,5 @@
+// Size limits excepted on #791 (Rule exceptions log) until #1131.
+
 // Magic-link sign-in and sessions. A customer types their email, we
 // mail a single-use link, and following it sets a session cookie.
 // There is no password anywhere. The CLI mints links and sessions the

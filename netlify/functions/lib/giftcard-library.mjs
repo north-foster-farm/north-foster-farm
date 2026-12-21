@@ -16,6 +16,13 @@ const sample = (over = {}) => ({
   ...over,
 });
 
+// The account an email to an account greets, as the senders pass it:
+// the customer's record, greeted by its stored first name (#1105, A2).
+const ACCOUNT = {
+  firstName: "Pat", lastName: "Example", name: "Pat Example",
+  email: "pat@example.com",
+};
+
 const C = "customer";
 
 export const giftCardEntries = [
@@ -30,7 +37,7 @@ export const giftCardEntries = [
     when: "To the account a gift card was added to", audience: C,
     tags: ["gift card", "draft"],
     build: (links) => giftCardAdded({
-      name: "Pat Example", amount: 5000, number: "2026-002", balance: 8000,
+      name: ACCOUNT, amount: 5000, number: "2026-002", balance: 8000,
     }, { links }),
   },
   {
@@ -51,7 +58,7 @@ export const giftCardEntries = [
         message: "",
       }),
       code: CODE,
-    }], { links, name: "Pat Example", credit: 1500 }),
+    }], { links, name: ACCOUNT, credit: 1500 }),
   },
   {
     id: "gift-card-deletion-dropped", name: "Gift card: deletion dropped",
@@ -64,6 +71,6 @@ export const giftCardEntries = [
         message: "",
       }),
       code: CODE,
-    }], { links, name: "Pat Example" }),
+    }], { links, name: ACCOUNT }),
   },
 ];

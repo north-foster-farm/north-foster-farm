@@ -1,3 +1,5 @@
+// Size limits excepted on #791 (Rule exceptions log) until #1131.
+
 // An account's gift card balance when the account is deleted (#1029,
 // docs/gift-cards.md, "When an account changes"): reissued on new
 // cards, emailed to the address before the account goes, so nothing
