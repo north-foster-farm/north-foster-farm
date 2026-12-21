@@ -14,9 +14,8 @@ import { subjectOf, typed } from "./typed-text.mjs";
 import "./templates.mjs";
 
 const {
-  p, pLinked, heading, button, list, mono, row, render, firstName,
-  contactUrl,
-  customerFooter, quoted,
+  p, pLinked, heading, button, list, mono, row, render,
+  greetingName, greeting, contactUrl, customerFooter, quoted,
 } = kit;
 
 // The fixed sentence a card and its receipt carry, word for word.
@@ -93,8 +92,6 @@ const said = (giver, message) => {
     : [p(`${whose}: _**${message}**_`)];
 };
 
-const hi = (name) => p(name ? `Hi ${name},` : "Hi,");
-
 // "Gift card code: XXXX-XXXX-XXXX-XXXX", the code bold and copyable.
 const codeLine = (code) => {
   const shown = mono(shownCode(code));
@@ -124,7 +121,8 @@ export const giftCard = (card, code, { links = {} } = {}) => {
     ? `${capital(giver)} sent you a gift card to ${company.name}`
     : `You have a gift card to ${company.name}`;
   const blocks = [
-    hi(typed(firstName(card.recipient && card.recipient.name))),
+    p(greeting(typed(greetingName(
+      card.recipient && card.recipient.name)))),
     p(giver ? `Good news! ${capital(giver)} sent you a ${value} gift card ` +
       `to ${company.name}.` : `Good news! You have a ${value} gift card ` +
       `to ${company.name}.`),
@@ -147,13 +145,14 @@ export const giftCard = (card, code, { links = {} } = {}) => {
   };
 };
 
-// A2, to the account a card was added to. `balance` is the account's
+// A2, to the account a card was added to. `name` is who to greet: the
+// account's record, or a name. `balance` is the account's
 // credit after it, both kinds (2026-12-15: its gift card money).
 export const giftCardAdded = ({ name, amount, number, balance }, {
   links = {},
 } = {}) => {
   const title = "Your gift card is added";
-  const first = firstName(name);
+  const first = greetingName(name);
   const added = `we added ${dollars(amount)} from gift card No. ${number} ` +
     "to your account.";
   const blocks = [
@@ -175,8 +174,8 @@ export const giftCardReissued = (card, code, {
   const value = dollars(cardBalance(card));
   const title = "Your gift card has a new code";
   const blocks = [
-    hi(typed(firstName(name
-      || (card.recipient && card.recipient.name)))),
+    p(greeting(typed(greetingName(name
+      || (card.recipient && card.recipient.name))))),
     p(`Here's a new code for gift card No. ${card.number}.`),
     p("**The old code no longer works.**"),
     button("Add this gift card to your account", redeemUrl(links.site, code)),
@@ -251,7 +250,7 @@ export const giftCardBalance = (made, {
   const title = one ? "Your credit on a new gift card"
     : "Your credit on new gift cards";
   const blocks = [
-    hi(firstName(name)),
+    p(greeting(name)),
     p("We deleted your account, as you asked. The credit that came from " +
       `gift cards keeps its value: ${one
         ? `**a balance of ${total} is now on a new gift card, and its code ` +
@@ -292,7 +291,7 @@ export const giftCardKept = (made, {
   const title = one ? "Your credit on a gift card"
     : "Your credit on gift cards";
   const blocks = [
-    hi(firstName(name)),
+    p(greeting(name)),
     p(`We couldn't delete your account because ${because}. The credit ` +
       `that came from gift cards is on the ${one ? "card" : "cards"} ` +
       `below. Your account is still here. You can ask again once ${

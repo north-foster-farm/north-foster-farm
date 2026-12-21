@@ -42,6 +42,7 @@ import {
 import { RUNBOOK_ALERTS } from "./alerts-guide.mjs";
 import { guideFor } from "./job-guide.mjs";
 import { company } from "./company.mjs";
+import { greeting, greetingName } from "./greeting.mjs";
 import { kit } from "./mail-kit.mjs";
 import { typed, unmarked } from "./typed-text.mjs";
 import {
@@ -106,19 +107,6 @@ const inline = (s) => unstar(escape(s)
 const plain = (s) => unstar(s
   .replace(/_\*\*(.+?)\*\*_/g, "$1")
   .replace(BOLD, "$1"));
-
-// Accepts a customer record or a bare name. A record with firstName or
-// lastName greets by firstName alone, so an empty first name gives
-// "Hi," and never the last name (#496); only a record with neither
-// falls back to the first word of name.
-const firstName = (who) => {
-  if (who && typeof who === "object") {
-    return who.firstName || who.lastName ? who.firstName || ""
-      : firstName(who.name);
-  }
-
-  return String(who || "").trim().split(/\s+/)[0] || "";
-};
 
 // Blocks: text and HTML at once.
 const p = (text) => ({ text, html: `<p>${inline(text)}</p>` });
@@ -567,7 +555,7 @@ const instructions = (order) => {
 // The opening of a confirmation: the payment, or with nothing paid in
 // money, no payment at all, never one of $0 (#1029).
 const confirmedOpening = (order) => {
-  const thanks = `Thanks, ${firstName(order.customer)}.`;
+  const thanks = `Thanks, ${greetingName(order.customer)}.`;
   const total = dollars(order.totals.total);
 
   if (!order.totals.total) {
@@ -679,9 +667,8 @@ export const quietNotice = (customer, {
   accountUrl = null, links, wasSubscribed = false,
 } = {}) => {
   const title = "Your account is still here";
-  const name = firstName(customer);
   const blocks = [
-    p(name ? `Hi ${name},` : "Hi,"),
+    p(greeting(customer)),
     p("It's been a year since you last signed in or ordered from us, " +
       "so we wanted to let you know where things stand."),
   ];
@@ -728,7 +715,7 @@ export const orderChanged = (order, {
   const f = order.fulfilment;
   const notes = instructions(order);
   const blocks = [
-    p(`${firstName(order.customer)}, your order has been updated.`),
+    p(`${greetingName(order.customer)}, your order has been updated.`),
     orderNumber(order),
     ...(before ? changedLines(order, before) : [lines(order)]),
   ];
@@ -871,7 +858,7 @@ export const missedDelivery = (order, {
   const back = refundPlan(order, cents);
   const items = " for your items";
   const blocks = [
-    p(`Hi ${firstName(order.customer)},`),
+    p(greeting(order.customer)),
     p(`We came by ${day} with your order ` +
       `but couldn't leave it: ${missedReason(order)}. Your order is back ` +
       "at the farm."),
@@ -948,7 +935,7 @@ export const movedDelivery = (order, {
     ? `cancel for a full refund of ${dollars(back.money)}`
     : `cancel${andBack(back)}`;
   const blocks = [
-    p(`Hi ${firstName(order.customer)},`),
+    p(greeting(order.customer)),
     p(`${why}, so we've moved your delivery to ${when}, ${
       dayAfter(date, 0)}. You don't need to do anything.`),
     p(`If ${next ? when : "that day"} doesn't work for you, you can ` +
@@ -1000,7 +987,7 @@ export const orderCancelled = (order, {
   reasonText = "", links, credited = 0, creditLater = false,
 } = {}) => {
   const title = "Your order is canceled";
-  const blocks = [p(`Hi ${firstName(order.customer)},`)];
+  const blocks = [p(greeting(order.customer))];
   const fee = keptFee(order);
   // The way as a customer names it, not the model's name.
   const way = order.fulfilment.method === "delivery" ? "delivery"
@@ -1091,7 +1078,7 @@ export const creditGranted = (entry, {
 } = {}) => {
   const title = "We added credit to your account";
   const blocks = [
-    p(name ? `Hi ${name},` : "Hi,"),
+    p(greeting(name)),
     p(grantOpening(entry, groupName)),
   ];
 
@@ -1112,7 +1099,7 @@ export const addressDecision = (customer, decision, { links } = {}) => {
   const title = approved
     ? "We can deliver to your address"
     : "We can't deliver to your address";
-  const blocks = [p(`Hi ${firstName(customer)},`)];
+  const blocks = [p(greeting(customer))];
 
   if (approved) {
     blocks.push(p(`Good news! We can deliver to you at ${where}.`));
@@ -1484,14 +1471,13 @@ export const newsConfirm = (email, url, {
 // comes now. `unsubscribeUrl` takes them off in one click, no sign-in
 // (T6c). Every line is a draft for James (Q8).
 export const newsWelcome = (who, unsubscribeUrl, { links } = {}) => {
-  const name = firstName(who);
   const event = currentOptIn(who);
   const phrase = optInPhrase(event);
   const migrated = !!event && MIGRATED.includes(event.type);
   const site = links && links.site;
   const b = listBlocks;
   const blocks = [
-    b.p(name ? `Hi ${name},` : "Hi,"),
+    b.p(greeting(who)),
     b.p(`${event && event.type === "reinvite-confirmation"
       ? "Thanks for sticking with Farm News."
       : "Thanks for joining Farm News."} ` +
@@ -2789,6 +2775,6 @@ const pLinked = (before, words, url, after = "") => ({
 // The blocks every email here is made of, for the emails kept in a
 // module of their own (lib/mail-kit.mjs, #1029).
 Object.assign(kit, {
-  p, pLinked, heading, button, list, mono, row, render, firstName,
-  contactUrl, customerFooter, quoted,
+  p, pLinked, heading, button, list, mono, row, render,
+  greetingName, greeting, contactUrl, customerFooter, quoted,
 });

@@ -198,7 +198,7 @@ export const reissueBalance = async (stores, email, {
     const customer = await getCustomer(stores, email);
 
     await sendBalance(stores, made, {
-      to: email, name: (customer && customer.name) || "", credit,
+      to: email, name: customer || "", credit,
       env, mail, now,
     });
     log.info({
@@ -237,7 +237,7 @@ export const dropDeletion = async (stores, email, {
     const customer = await getCustomer(stores, email);
 
     await sendKept(made, {
-      to: email, name: (customer && customer.name) || "", env, mail, wait,
+      to: email, name: customer || "", env, mail, wait,
     });
   }
 
