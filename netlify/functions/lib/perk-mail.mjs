@@ -3,16 +3,17 @@
 // (lib/mail-kit.mjs). It starts from the one-off James approved on
 // 2026-12-17 for the friends perk: its subject, greeting, opening,
 // benefit lines and two buttons are his. The words for several perks
-// at once, the family perk's benefit and the end-date line are the
-// site's drafts for him.
+// at once, the family perk's benefit and the start-day and end-date
+// lines are the site's drafts for him.
 //
 // What a perk entitles a customer to comes from what it does
 // (PERKS in assets/scripts/order/lib/perks.mjs), so a benefit two
 // perks share is listed once.
 
 import {
-  PERKS, perkName, through,
+  PERKS, perkName, spelledDay, through,
 } from "../../../assets/scripts/order/lib/perks.mjs";
+import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { kit } from "./mail-kit.mjs";
 import terms from "./terms.mjs";
 import "./templates.mjs";
@@ -76,9 +77,18 @@ const endings = (perks) => perks.filter((perk) => perk.end)
   .map((perk) => p(`The ${NAMES[perk.type]} perk lasts ${
     through(perk.end)}.`));
 
-// The email for the perks added, each { type, end }, in the order
-// they were added. `name` is the customer's record or first name.
-export const perkAdded = (perks, { name = "", links = {} } = {}) => {
+// A perk that starts after `day` says when, after the list: "It starts
+// March 3, 2027." for one perk, and by name among several. A draft.
+const startings = (perks, day) => perks.filter((perk) => perk.start > day)
+  .map((perk) => p(`${perks.length === 1 ? "It"
+    : `The ${NAMES[perk.type]} perk`} starts ${spelledDay(perk.start)}.`));
+
+// The email for the perks added, each { type, start, end }, in the
+// order they were added. `name` is the customer's record or first
+// name, and `day`, YYYY-MM-DD, the day it is sent.
+export const perkAdded = (perks, {
+  name = "", links = {}, day = today(new Date(), terms.timeZone),
+} = {}) => {
   const known = perks.filter((perk) => PERKS[perk.type]);
   const first = firstName(name);
   const title = known.length === 1 ? "We added a perk to your account"
@@ -87,6 +97,7 @@ export const perkAdded = (perks, { name = "", links = {} } = {}) => {
     p(first ? `Hi ${first},` : "Hi,"),
     p(opening(known)),
     list(perkBenefits(known.map((perk) => perk.type))),
+    ...startings(known, day),
     ...endings(known),
     button("Browse our catalog", links.order),
     button("Go to your account", links.account, { outline: true }),
