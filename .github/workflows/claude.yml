@@ -93,8 +93,8 @@ jobs:
       - name: Install
         run: npm ci
 
-      # Hugo 0.171.2 and Dart Sass 1.108.2, as netlify.toml and
-      # bin/prod use them, each checked against a pinned SHA-256.
+      # Hugo as netlify.toml names it and Dart Sass as dart-sass.json
+      # pins it, each checked against a pinned SHA-256.
       - uses: ./.github/actions/setup-hugo
 
       - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296

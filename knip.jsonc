@@ -64,6 +64,7 @@
   // Hugo is Homebrew's, not an npm package (CLAUDE.md), and Inkscape
   // is a desktop app bin/logos/build.mjs calls when run by hand.
   // ShellCheck, which bin/lint-shell.mjs runs, comes from PATH: Homebrew
-  // on the Mac, preinstalled on GitHub's runners.
-  "ignoreBinaries": ["hugo", "inkscape", "shellcheck"]
+  // on the Mac, preinstalled on GitHub's runners. Dart Sass is the
+  // release dart-sass.json pins, which bin/dart-sass.mjs unpacks.
+  "ignoreBinaries": ["hugo", "inkscape", "sass", "shellcheck"]
 }

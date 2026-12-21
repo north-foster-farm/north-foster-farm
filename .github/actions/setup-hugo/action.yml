@@ -1,8 +1,10 @@
 name: Set up Hugo and Dart Sass
 description: >
-  Hugo and Dart Sass at the versions netlify.toml and bin/prod
-  use, from their release tarballs, each checked against a pinned
-  SHA-256 before it is unpacked. Puts both on PATH.
+  Hugo at the version netlify.toml names, from its release tarball,
+  checked against a pinned SHA-256 before it is unpacked, and the Dart
+  Sass that dart-sass.json pins, through bin/dart-sass.mjs. Puts both
+  on PATH. Runs after npm ci, whose postinstall script has usually
+  installed that Dart Sass already.
 
 runs:
   using: composite
@@ -13,11 +15,9 @@ runs:
         HUGO_VERSION: 0.171.2
         HUGO_SHA256: >-
           00e1b0726d687284446337c5308d53a83e64758825a43248086a121124cf13a1
-        SASS_VERSION: 1.108.2
-        SASS_SHA256: >-
-          32d2eb5b83cbc180fce9657ff3c57401a9006c59eccfe0bfdde0aa755a66d42f
       run: |
         set -euo pipefail
+        repo="$(cd "$GITHUB_ACTION_PATH/../../.." && pwd)"
         tools="$RUNNER_TEMP/tools"
         mkdir -p "$tools"
         cd "$RUNNER_TEMP"
@@ -26,10 +26,6 @@ runs:
         curl -fsSL -o hugo.tgz "$base/v$HUGO_VERSION/$hugo"
         echo "$HUGO_SHA256  hugo.tgz" | sha256sum -c -
         tar -xzf hugo.tgz -C "$tools" hugo
-        base=https://github.com/sass/dart-sass/releases/download
-        sass="dart-sass-${SASS_VERSION}-linux-x64.tar.gz"
-        curl -fsSL -o sass.tgz "$base/$SASS_VERSION/$sass"
-        echo "$SASS_SHA256  sass.tgz" | sha256sum -c -
-        tar -xzf sass.tgz
-        cp -r dart-sass/* "$tools"
+        node "$repo/bin/dart-sass.mjs"
+        ln -sf "$repo/node_modules/.bin/sass" "$tools/sass"
         echo "$tools" >> "$GITHUB_PATH"

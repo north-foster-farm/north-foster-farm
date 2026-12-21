@@ -14,6 +14,7 @@
 import dns from "node:dns";
 import net from "node:net";
 import tls from "node:tls";
+import { fileURLToPath } from "node:url";
 
 const KEEP = new Set([
   "PATH", "HOME", "TMPDIR", "TZ", "LANG", "TERM", "CI", "NO_COLOR",
@@ -25,6 +26,15 @@ const NODE_OWN = /^NODE_(TEST_|V8_COVERAGE$|CHANNEL_|UNIQUE_ID$)/;
 
 for (const name of Object.keys(process.env)) {
   if (!KEEP.has(name) && !NODE_OWN.test(name)) delete process.env[name];
+}
+
+// The Dart Sass that dart-sass.json pins goes ahead of any other sass
+// for every test that starts Hugo, as it does under npm test (#1128).
+const pinnedBin = fileURLToPath(new URL("../node_modules/.bin",
+  import.meta.url));
+
+if (!(process.env.PATH ?? "").split(":").includes(pinnedBin)) {
+  process.env.PATH = [pinnedBin, process.env.PATH].filter(Boolean).join(":");
 }
 
 process.env.MAIL_DRIVER = "log";

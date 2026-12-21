@@ -125,9 +125,9 @@ jobs:
   # It builds twice: as production does, and as staging and previews
   # do, with drafts, expired and future posts. check:env,
   # check:schedule and the gate install stay on Netlify: they read
-  # Netlify's own environment and clock. Hugo and Dart Sass are the
-  # versions netlify.toml and bin/prod use, pinned by SHA-256
-  # (.github/actions/setup-hugo).
+  # Netlify's own environment and clock. Hugo is the version
+  # netlify.toml names and Dart Sass the one dart-sass.json pins, each
+  # checked by SHA-256 (.github/actions/setup-hugo).
   build:
     name: build
     needs: proven

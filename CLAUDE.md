@@ -44,9 +44,11 @@ here, and in the cloud lanes document, moved to the workflow file above).
   kept up to date.
 - **Checks:** `npm run lint`, `npm test` and
   `hugo --gc --quiet -d .ignored/build` (Hugo is Homebrew's:
-  `npx hugo` fails). The commit hook runs `npm run check`. Run
-  `npm ci` first when `next`'s lockfile has moved since the worktree
-  last installed. While rebasing, check each commit with
+  `npx hugo` fails), with the worktree's `node_modules/.bin` first on
+  `PATH` for the pinned Dart Sass. The commit hook runs
+  `npm run check`. Run `npm ci` first when `next`'s lockfile has moved
+  since the worktree last installed. While rebasing, check each commit
+  with
   `git rebase --exec 'run-heavy.sh npm run check' origin/next`.
 - **Criteria tests** are written as `test/<name>.criteria.mjs`, which
   the runner skips, and turned on by renaming to `.test.mjs`. A change
@@ -182,16 +184,15 @@ npm run test:gates          # The gates' own tests: what lint reads
 # `lint-and-test` runs `npm run lint` and `npm test`
 npm run check
 
-# Production build. NETLIFY ONLY -- do not run this locally.
-# bin/prod installs Dart Sass into /opt/build/repo, a path that only
-# exists on the Netlify build image, so this fails on a dev machine.
-# Netlify runs it inside its build command (see Netlify Configuration
-# below); it runs no tests.
+# Netlify's build step: the pinned Dart Sass (see Dart Sass below), a
+# no-op wherever npm install already put it. Netlify runs it inside its
+# build command (see Netlify Configuration below). It runs no tests.
 bin/prod
 ```
 
 To check a production build locally, run the linters and then
-`hugo --environment production` directly, skipping `bin/prod`.
+`hugo --environment production` with `node_modules/.bin` first on
+`PATH` (see Dart Sass below), skipping `bin/prod`.
 
 ### Node
 
@@ -218,6 +219,22 @@ Check it: `node --version` prints `.nvmrc`'s version inside the repo
 and Homebrew's outside it. A command run in a folder outside the repo
 gets Homebrew's Node, so one that runs npm there writes `.nvmrc` beside
 the `package.json` it copies (`bin/promote.mjs`, `auditCommit`).
+
+### Dart Sass
+
+Local Dart Sass comes from the repository, never from Homebrew
+(2026-12-21, #1128: Homebrew's Dart Sass 2 cannot compile Bootstrap
+5.3.9). `dart-sass.json` holds the version and the SHA-256 of each
+release archive the site uses, Linux x64 for Netlify and CI and macOS
+arm64 for the Mac, and nothing else names either. `npm install` and
+`npm ci` run `bin/dart-sass.mjs` (the `postinstall` script), which
+downloads this machine's archive, refuses it unless its checksum
+matches, and unpacks it into `node_modules/.dart-sass`, linked as
+`node_modules/.bin/sass`. npm scripts, the commit hook, the tests and
+`bin/dev` find that `sass` before Homebrew's. `bin/prod` on Netlify and
+`.github/actions/setup-hugo` in CI run the same script. To move to a
+new release, put its version and both archives' SHA-256 in
+`dart-sass.json` and run `npm install`.
 
 ### Screenshots in issues and comments
 
@@ -288,8 +305,8 @@ docs/              # Runbooks and design notes
 - Template metrics and debug output enabled
 
 **Production** (`bin/prod` + `hugo --gc`):
-1. Installs Dart Sass v1.108.2 to `node_modules/.bin` (all `bin/prod`
-   does; lint and tests run in GitHub Actions)
+1. Installs the Dart Sass `dart-sass.json` pins to `node_modules/.bin`
+   (all `bin/prod` does; lint and tests run in GitHub Actions)
 2. Hugo processes SCSS via Dart Sass Embedded
 3. PostCSS runs autoprefixer and PurgeCSS
 4. JavaScript bundled via Hugo Pipes
@@ -370,7 +387,7 @@ Site data stored in JSON files under `data/`, plus
 
 ## Important Notes
 
-- **Sass**: Production builds require Dart Sass (auto-installed by `bin/prod`)
+- **Sass**: Every build needs the pinned Dart Sass (see Dart Sass above)
 - **Images**: Use Hugo's image processing in templates; originals go in `assets/images/`
 - **Content**: Markdown files in `content/` are processed by Hugo
 - **Linting**: Must pass ShellCheck, ESLint (JS) and Stylelint (SCSS

@@ -44,6 +44,7 @@
     "svg:clean": "node bin/svg/clean.mjs",
     "e2e": "playwright test",
     "e2e:serve": "node bin/e2e/serve.mjs",
+    "postinstall": "node bin/dart-sass.mjs",
     "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
     "check:node": "node bin/check-node.mjs",
     "check:places": "node bin/check-places.mjs"
