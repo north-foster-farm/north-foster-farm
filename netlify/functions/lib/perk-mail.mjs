@@ -14,11 +14,12 @@ import {
   PERKS, PERK_WAIT, perkName, spelledDay, through,
 } from "../../../assets/scripts/order/lib/perks.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
+import { greeting } from "./greeting.mjs";
 import { kit } from "./mail-kit.mjs";
 import terms from "./terms.mjs";
 import "./templates.mjs";
 
-const { p, button, list, row, render, firstName, contactUrl } = kit;
+const { p, button, list, row, render, contactUrl } = kit;
 
 // A perk's name in this email. The friends perk goes by its label in
 // data/delivery.json (friendsAndFam), as in James's one-off, and the
@@ -84,17 +85,17 @@ const startings = (perks, day) => perks.filter((perk) => perk.start > day)
     : `The ${NAMES[perk.type]} perk`} starts ${spelledDay(perk.start)}.`));
 
 // The email for the perks added, each { type, start, end }, in the
-// order they were added. `name` is the customer's record or first
-// name, and `day`, YYYY-MM-DD, the day it is sent.
+// order they were added. `name` is the customer's record or a single
+// name, greeted as greeting.mjs says, and `day`, YYYY-MM-DD, the day
+// it is sent.
 export const perkAdded = (perks, {
   name = "", links = {}, day = today(new Date(), terms.timeZone),
 } = {}) => {
   const known = perks.filter((perk) => PERKS[perk.type]);
-  const first = firstName(name);
   const title = known.length === 1 ? "We added a perk to your account"
     : "We added perks to your account";
   const blocks = [
-    p(first ? `Hi ${first},` : "Hi,"),
+    p(greeting(name)),
     p(opening(known)),
     list(perkBenefits(known.map((perk) => perk.type))),
     ...startings(known, day),
