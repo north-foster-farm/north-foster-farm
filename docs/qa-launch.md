@@ -60,7 +60,7 @@ test is retried up to twice within a pass, and one that passes on a
 retry is flaky: named, filed and never blocking (2026-11-20, #693:
 was "a flake is a failure, never retried away"). Which specs run where, on `next` and on
 `staging`, is the #502 rule in "Promoting to staging and e2e" in
-`docs/cloud-lanes.md` (2026-11-01: the copy here moved there, #494).
+`docs/release.md` (2026-11-01: the copy here moved there, #494).
 `e2e-burn-in-advisory` runs every spec changed since `staging` ten
 times in a full dispatch of `e2e.yml` (`specs` empty). The required
 `e2e-burn-in` (`e2e-burn-in.yml`) runs on a pull request into

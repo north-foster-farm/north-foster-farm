@@ -8,7 +8,7 @@ Two things (2026-11-01, #494: this file used to describe only the
 second, and told agents never to edit anything under `docs/`):
 
 - **The project's own docs**, tracked: runbooks and design notes such
-  as `cloud-lanes.md`, `order-form.md`, `security.md` and
+  as `release.md`, `order-form.md`, `security.md` and
   `rollback.md`. They follow `CLAUDE.md`, including "fix stale notes
   on sight": edit them like any other file.
 - **Vendored, read-only Hugo reference material**, ignored by git:

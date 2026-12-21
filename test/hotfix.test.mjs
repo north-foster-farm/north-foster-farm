@@ -121,13 +121,13 @@
 //
 // Criterion 10 names the runbook and roles/coordinator.md. The tracked
 // runbook for promotion is "Promoting to staging and e2e" in
-// docs/cloud-lanes.md, which test 10 checks; the coordinator checks
+// docs/release.md, which test 10 checks; the coordinator checks
 // its own role file and the untracked release runbook.
 //
 // Decided by the coordinator on 2026-11-18, as the test lane
 // recommended (James may overrule): the force-push window and the
 // confirmation above; criterion 6 as written (restated in round 3);
-// the freeze written in docs/cloud-lanes.md; `finish` in
+// the freeze written in docs/release.md; `finish` in
 // two steps with required checks never relaxed. Which commit step 1
 // puts on `next`, so that step 2's commit has its checks, is the test
 // lane's rule above, sent to the coordinator with this change.
@@ -564,8 +564,8 @@ describe("bin/nff hotfix (#612 acceptance criteria)", () => {
 
   it("10. the runbook says landings on next are frozen from hotfix start "
     + "to hotfix finish (\"Promoting to staging and e2e\" in "
-    + "docs/cloud-lanes.md)", () => {
-    const doc = readFileSync(new URL("../docs/cloud-lanes.md",
+    + "docs/release.md)", () => {
+    const doc = readFileSync(new URL("../docs/release.md",
       import.meta.url), "utf8");
     const section = doc.split(/^## /m)
       .find((s) => s.startsWith("Promoting to staging and e2e"));

@@ -432,8 +432,8 @@ describe("e2e.yml: the pages input (#615)", () => {
     assert.doesNotMatch(text, /E2E_PAGES|inputs\.pages/);
   });
 
-  it("8. docs/cloud-lanes.md says how to run one page", () => {
-    const doc = readFileSync(join(ROOT, "docs/cloud-lanes.md"), "utf8");
+  it("8. docs/release.md says how to run one page", () => {
+    const doc = readFileSync(join(ROOT, "docs/release.md"), "utf8");
     // Code spans may wrap across lines.
     const flat = doc.replace(/\s*\n\s*/g, " ");
     const gh = /gh workflow run e2e\.yml[^`]*/g;

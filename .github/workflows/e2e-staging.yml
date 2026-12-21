@@ -17,7 +17,7 @@ name: E2E staging
 # made-up qa-e2e addresses and sandbox order ids. Nothing is uploaded:
 # a trace carries the gate cookie, and E2E_STAGING_TOKEN outlives the
 # run. The summary lists the passed and failed specs; the passing list
-# is updated from it by hand (docs/cloud-lanes.md).
+# is updated from it by hand (docs/release.md).
 
 on:
   push:

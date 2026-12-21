@@ -49,3 +49,7 @@ deno.lock
 
 # The originals James keeps beside the photos he exports for the site.
 assets/images/*_original
+
+# The workflow rules, checked out beside the project by a cloud run
+# (.github/workflows/claude.yml). Never tracked.
+.workflow/

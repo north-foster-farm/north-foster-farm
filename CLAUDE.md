@@ -6,105 +6,145 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 North Foster Farm website - a static site built with Hugo (v0.171.2) and hosted on Netlify. The site uses Bootstrap 5.3.9, custom SCSS styling, and vanilla JavaScript with ES modules.
 
-## Working rules for agents (James, 2026-10-25)
+## Workflow: read this first
 
-These apply to every lane, cloud run and the coordinator. They come from
-decisions James made on GitHub. The issue numbers point to the source.
+Before anything else, read one file and follow it for the whole
+session: `<root>/dist/<place>/<role>.md`.
 
-- **Fix stale notes on sight.** When James corrects something, or the
-  code, a tool or production contradicts a note (a CLAUDE.md, a doc,
-  an issue body, a handoff, a rotation log), fix the note then and
-  there: rewrite or delete the stale line, date the change, and say in
-  one sentence what changed. Never work around stale information.
-  Older notes still called the release a draft after it shipped on
-  2026-10-26 (#494).
-- **Do small work, don't file it.** If a fix can be done, checked and
-  landed in about 15 minutes, do it in the change you're making, or
-  batch it with others in the same area. Don't open an issue for a
-  follow-up smaller than the fix itself. #372 is the example of what not
-  to do.
-- **Keep the open issues honest.** Close what is done or superseded as
-  soon as you notice it. Steps only James can take go on #237, his
-  checklist, not into issues of their own. #303 is the one ordered
-  queue.
-- **Work has landed when it is on `next`.** The coordinator squashes
-  approved lane PRs onto `next` and closes them, so GitHub shows them
-  as "closed", not "merged". Check `next`'s history before calling
-  anything stalled. A PR the `LGTM` label merges
-  (`lgtm-automerge.yml`) is rebase-merged instead and shows as merged
-  (2026-11-01, #494: added, since the repository allows only rebase
-  merges).
-- **e2e:** Claude cloud runs (`.github/workflows/claude.yml`) have no
-  browser, so never ask one to run Playwright. The suite runs in GitHub
-  Actions through `e2e.yml` and `e2e-run.yml` (a local build with fake
-  payments), against `staging` through `e2e-staging.yml` (next rule),
-  or on James's Mac. Checks that need a real phone or production are
-  hands-on for James (#449; 2026-11-01, #494: "real staging" dropped,
-  since the full suite now runs there in Actions).
-- **Promote to staging when green, full e2e on staging** (#502). The
-  rule lives in one place, "Promoting to staging and e2e" in
-  `docs/cloud-lanes.md`. In short: `next` green goes to `staging` with
-  a ping to James, the full suite runs there once per release
-  candidate, and `main` takes only the commit it passed on, after
-  James's OK (2026-11-01: the copy that stood here moved there, #494;
-  2026-11-02, #519: once per candidate, not per push, after Netlify's
-  Functions overage). A release is cut on `staging`: it is held at
-  the cut until the full run has passed and the release branch
-  exists (James, 2026-11-23), landings go to `next` only, and
-  `bin/nff promote` moves `main` to a release branch at that commit,
-  never a push by hand ("Releasing to `main`" there, the steps in
-  `docs/rollback.md`; James, 2026-11-22: added).
-- **Customer copy follows the #400 house rules:**
-  - no semicolons and no em dashes in prose;
-  - a fragment used as a label, badge, row heading or row value never
-    takes a trailing period or other end punctuation, while full
-    sentences keep theirs (James, 2026-11-02, #514);
-  - no internal model names in customer text ("Pickup days", not
-    "scheduled pickup");
-  - "email address" when it means the address;
-  - drop sites are plural and unnamed unless the line is about one site;
-  - every rate-limit message names what was tried;
-  - a busy button says "Submitting" on a form and "Sending" on an
-    email link (a sign-in, join, new email address or Farm news
-    link); the contact form, which sends a message, is the exception
-    and says "Sending" (James, 2026-11-18, #558);
-  - "pick-up", hyphenated, when it modifies another word ("Pick-up
-    days", "pick-up time", "pick-up location"), and "pickup", one
-    word, as the noun ("On-farm pickup", "pickup or delivery"); "Pick-up
-    days" names the days in the aggregate and "Pick-up day" one day.
-    Identifiers, keys, classes, ids, URLs and log events keep "pickup"
-    (James, 2026-11-21, #737; `test/pickup-hyphen.test.mjs`);
-  - an approved wording applies everywhere the same text appears;
-  - step-by-step instructions only for what the reader may not know
-    how to do, never for the obvious ("choose, say how you want it,
-    pay") just to fill space (#303, 2026-10-26).
-- **Contact links go to sales@** (`company.email`). info@ is
-  deliberately less public (#410).
-- **Fakes return recorded responses.** A fake or stub for a network
-  service returns a fixture recorded from a real request (the sandbox
-  will do), with secrets scrubbed but the real shape kept. Never a
-  hand-written response object. Note the source and date with it
-  (James, 2026-10-26). Cloud runs can't reach Square, PayPal or
-  Resend, so when a cloud lane adds or changes a fake, the coordinator
-  records its requests with `bin/fixtures/record`, swaps them in and
-  reruns the tests before landing, without being asked (#496,
-  2026-10-27).
-- **New dependencies need James's approval** (#303, 2026-10-27).
-  Lean toward fewer, and post a proposal before adding one. The rule,
-  with what the proposal holds, is point 5 of "Dependency policy" in
-  `docs/security.md` (2026-11-01, #494: the copy here, which left out
-  the size of the dependency tree, moved there).
-- **Confirm dates before production.** Any change to a news post, or to
-  a page with a "Last updated" line, has its date confirmed before it
-  ships. The right date is often not the commit date.
-- **Log every production change** (#497, 2026-10-27). Each change a
-  person or the CLI makes to a production record is logged, masked
-  and append-only, and a new write path ships with its log line and a
-  test. The rule is "Logging changes to production records" in
-  `docs/security.md` (2026-11-01, #494: the copy here moved there).
-- **This repo and its branches are public.** No customer data, no
-  credentials, and no full names of James's family members in code,
-  issues, comments or screenshots.
+- `<root>` is `.workflow` on a GitHub runner and
+  `~/Code/nff/nff-agentic-workflow` on James's Mac.
+- `<place>` is `cloud` on a GitHub runner and `local` on the Mac.
+- `<role>` is the role your dispatch names: `implementer`,
+  `test-author`, `reviewer` or `coordinator`. With no role named, on
+  the Mac James is talking to you directly and you are the `lead`,
+  and on a GitHub runner you are the `implementer`.
+
+Every workflow rule lives there and nowhere else. If the file is
+missing, stop and say so.
+
+## This site's own rules
+
+True of this project only (2026-12-21: the workflow rules that stood
+here, and in the cloud lanes document, moved to the workflow file above).
+
+### Branches, checks and logs
+
+- **Branches.** `next` takes every reviewed change, by pull request.
+  `staging` is the deployed staging site. `main` is production and
+  moves only by `bin/nff promote`, on James's `LGTM` label and his
+  word. Only the coordinator or lead moves the three.
+  `docs/release.md` is the runbook: e2e for a branch, promotion, the
+  release cut and hotfixes.
+- **Work has landed when it is on `next`.** Check `next`'s history
+  before calling anything stalled: a pull request squashed onto
+  `next` by hand shows as "closed", and one the `LGTM` label merges
+  (`lgtm-automerge.yml`) shows as merged.
+- **A parked branch** (`parked/<name>`) holds work kept out of the
+  release, with no pull request. `docs/release.md` says how it is
+  kept up to date.
+- **Checks:** `npm run lint`, `npm test` and
+  `hugo --gc --quiet -d .ignored/build` (Hugo is Homebrew's:
+  `npx hugo` fails). The commit hook runs `npm run check`. Run
+  `npm ci` first when `next`'s lockfile has moved since the worktree
+  last installed. While rebasing, check each commit with
+  `git rebase --exec 'run-heavy.sh npm run check' origin/next`.
+- **Criteria tests** are written as `test/<name>.criteria.mjs`, which
+  the runner skips, and turned on by renaming to `.test.mjs`. A change
+  to an existing test that fails today comes as a patch: on the Mac
+  in `.ignored/<name>.patch` in the test author's worktree, named in
+  its report, and from a cloud run as a diff block in its report.
+- **e2e:** `bin/nff e2e` picks and dispatches the specs a branch
+  touches (`docs/release.md`). Checks that need a real phone or
+  production are James's.
+- **Fakes** of Square, PayPal and Resend are recorded with
+  `bin/fixtures/record` (#496).
+- **Every parameter is decoded, sanitized and validated on the
+  server** (James, 2026-11-21, #778): decoded once, types strict
+  with no coercion, a bad one refused with a 400 and a clear message
+  (a non-zero exit from the CLI), and every value sent out encoded
+  once for where it goes. The page validates first, with the same
+  rules. An implementer builds this into any parameter it adds or
+  changes, and a reviewer checks it, until the build enforces it.
+  `docs/server-on-hono.md` has the whole rule.
+- **CI changes** land as needed. One that needs a new permission,
+  secret or trigger plans that change too.
+- **Screenshots** for James go on the issue or pull request with
+  `bin/gh-shot`, a few at a time, never left only in a file. Only
+  mock-ups and development or staging screens go up.
+- **Issues labeled `out of band`** are the coordinator's to triage.
+- **One trailer:** a commit that changes the shape of a stored record
+  (Blobs keys, record fields, a data migration) carries
+  `Record-shape: <what changed>`, and a branch that touches record
+  code without changing a shape carries `Record-shape: none`
+  (`bin/check-record-shape.mjs`, in the pre-push hook and CI).
+- **Limits:** the workflow's defaults, except that function and file
+  length are off in `test/` and `e2e/` (James, 2026-11-23).
+- **Logs:** rule exceptions on #791 (Rule exceptions log) and the
+  coordinator's actions on
+  north-foster-farm/nff-agentic-workflow#18 (Coordinator log). Every
+  conflict resolved is one comment on #478 (Conflict log): the
+  files, what met, which side was kept and why. For drafts, the most
+  recent update wins.
+- **Site rules with a home of their own:** dependencies and the
+  logging of production writes in `docs/security.md`.
+
+### Checking a page on the Mac
+
+- Verify locally, never on staging: staging is for James's review.
+- Serve a build with `python3 ~/Code/nff/bullpen/serve.py
+  .ignored/build <port>` (plain `http.server` resets connections under
+  parallel Playwright workers).
+- For flows that need the functions, never run bare `netlify dev`.
+  Once per worktree `cp .env.development.sample .env`, then
+  `npm run start:functions -- --offline --port <port>` in the
+  background, on a port no other agent uses. Wait until
+  `curl -s localhost:<port>/api/dates` answers, and stop it when done.
+- A real browser is the agents' Firefox profile:
+  `open -na "Firefox Developer Edition" --args -no-remote -profile
+  ~/Code/nff/.ignored/firefox-agents/<role> <url>`. Quit it when done.
+- To see whether staging has a change, compare the `commit` in
+  `https://staging--north-foster-farm.netlify.app/version.json` with
+  the pushed SHA. Every other path answers a bare request with 401.
+
+### Customer copy
+
+The workflow's writing rules hold. On top of them, this site has
+its #400 house rules:
+
+- "Pickup days", never "scheduled pickup";
+- drop sites are plural and unnamed unless the line is about one site;
+- you **pay** on the order page and the order is **placed**;
+- every rate-limit message names what was tried;
+- a busy button says "Submitting" on a form and "Sending" on an
+  email link (a sign-in, join, new email address or Farm news link).
+  The contact form, which sends a message, also says "Sending"
+  (James, 2026-11-18, #558);
+- "pick-up", hyphenated, when it modifies another word ("Pick-up
+  days", "pick-up time"), and "pickup", one word, as the noun
+  ("On-farm pickup"). Identifiers, keys, classes, ids, URLs and log
+  events keep "pickup" (James, 2026-11-21, #737;
+  `test/pickup-hyphen.test.mjs`);
+- contact links go to sales@ (`company.email`). info@ is deliberately
+  less public (#410).
+
+### Things that bite
+
+- `llms.txt` is generated from the site's content. Every repeated
+  fact has one source in `data/` or the site config, read through a
+  shortcode, partial or import, and a unit test fails on a literal
+  copy outside its source.
+- `/api/orders` allows 12 posts per 10 minutes per IP and
+  `/api/contact` 5, shared by every agent and the e2e suite on one
+  machine. Send no test orders or messages you don't need, and
+  announce a lockout test.
+- Scheduled jobs never run on staging: `bin/nff jobs run --staging`
+  runs them. Staging data is shared, so clean up what you create.
+- PurgeCSS strips classes that appear only in JavaScript. Markup a
+  script inserts goes in a `<template>` element in a partial.
+- The `storage` event fires only in other tabs. A same-tab update
+  needs an event of its own.
+- To test code that races a fetch, hold the request with Playwright's
+  `page.route` and fulfill it on cue.
 
 ## Development Commands
 
