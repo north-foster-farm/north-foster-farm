@@ -13,6 +13,7 @@
 
 import { giftCardEntries } from "./giftcard-library.mjs";
 import { launchEmail } from "./launch.mjs";
+import { perkEntries } from "./perk-mail.mjs";
 import { postMailFromBuild } from "./post-mail.mjs";
 import { PACKING_KINDS, packingKind } from "./describe.mjs";
 import {
@@ -897,6 +898,9 @@ export const library = [
   // Gift cards (#1029, lib/giftcard-library.mjs)
   ...giftCardEntries,
 
+  // Perks (#1099, lib/perk-mail.mjs)
+  ...perkEntries,
+
   // Farm news
   {
     id: "news-launch-email", name: "Farm news: we're online",
@@ -995,6 +999,10 @@ const WELCOME = "Writer2\x27s redraft of 2026-10-25 on James\x27s " +
   "paragraph only for the market sheets and the re-invite. Every line " +
   "waits on him (Q8).";
 const WAITING = {
+  "perk-added": "James approved the one-off for the friends perk on " +
+    "2026-12-17. This version waits on his approval (#1099).",
+  "perks-added": "The words for several perks and for an end date are " +
+    "drafts (#1099).",
   "news-post-three-quarters": "The words are the post's, as James " +
     "approved them on #431. The layout, the dinkus, the signature and " +
     "the title above the first section are drafts (#483). The photos " +
