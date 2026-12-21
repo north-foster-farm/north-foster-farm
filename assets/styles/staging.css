@@ -751,7 +751,7 @@ html.staging-library-open {
   gap: 0.375rem;
 }
 
-@media (max-width: 767.98px) {
+@media (max-width: 47.99rem) {
   .staging-shelf {
     width: 100%;
   }

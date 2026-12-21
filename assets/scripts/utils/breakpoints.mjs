@@ -24,3 +24,10 @@ export const up = (name) => `(min-width: ${widthOf(name)}px)`;
 // short of it so a fractional width never matches both.
 export const down = (name) =>
   `(max-width: ${(widthOf(name) - 0.02).toFixed(2)}px)`;
+
+// Below the breakpoint in rem, 0.01rem short of it: md gives the
+// staging views' `(max-width: 47.99rem)`, as staging.css has it. A rem
+// in a media query follows the browser's default font size, so this
+// is not the same cutoff as down() for every reader.
+export const downRem = (name) =>
+  `(max-width: ${(widthOf(name) / 16 - 0.01).toFixed(2)}rem)`;
