@@ -404,6 +404,17 @@ const installed = (repo) => join(repo, "node_modules", ".bin", "sass");
 const versionOf = (sass) => spawnSync(sass, ["--version"],
   { encoding: "utf8" }).stdout?.trim();
 
+// A sass that answers --version, wherever it came from.
+const runs = (sass) => spawnSync(sass, ["--version"]).status === 0;
+
+// The release after this one, for a pin that has moved on.
+const nextVersion = (version) =>
+  version.replace(/\d+$/, (patch) => String(Number(patch) + 1));
+
+// A checksum no archive served here has.
+const OTHER_SHA = createHash("sha256").update("another archive")
+  .digest("hex");
+
 // Makes a process report an Intel Mac, for which the pin has no archive.
 const INTEL_MAC = `import os from "node:os";
 import { syncBuiltinESMExports } from "node:module";
@@ -539,6 +550,41 @@ describe("#1128: one pinned Dart Sass for the Mac, CI and Netlify",
       assert.deepEqual(sassLeft(box, before), [], result.out);
     });
 
+    it("A tampered or wrong archive is refused: the setup exits non-zero, " +
+      "names the mismatch, and leaves no `sass` behind, also over an " +
+      "older Dart Sass already unpacked", async (t) => {
+      const pin = findPin();
+      const setup = localSetup();
+      const box = sandbox(t);
+      const archive = fixtureArchive(box, pin.version);
+
+      wrongSass(box);
+      const repo = makeCopy(box, copiedFiles(pin, setup.files));
+      const pinFile = join(repo, pin.file);
+
+      // First the pinned release, unpacked from this archive.
+      writeFileSync(pinFile, pin.text.replaceAll(HEX, archive.sha));
+      const server = await serve(t, archive.bytes);
+      const env = childEnv(box, { [DOWNLOAD_SEAM]: server.url });
+      const first = await runSetup(repo, setup, env);
+
+      assert.equal(versionOf(installed(repo)), pin.version, first.out);
+      // Then the pin moves on to a release this archive is not.
+      writeFileSync(pinFile, pin.text
+        .replaceAll(pin.version, nextVersion(pin.version))
+        .replaceAll(HEX, OTHER_SHA));
+      server.requests.length = 0;
+      const result = await runSetup(repo, setup, env);
+
+      assert.ok(server.requests.length > 0,
+        `the setup fetched the archive from ${DOWNLOAD_SEAM}\n${result.out}`);
+      assert.notEqual(result.status, 0, result.out);
+      assert.match(result.out, CHECKSUM_WORDS);
+      assert.match(result.out, MISMATCH_WORDS);
+      assert.equal(runs(installed(repo)), false, "no runnable sass is left " +
+        `in node_modules/.bin\n${result.out}`);
+    });
+
     it("The setup is a no-op, with no download, when the pinned version " +
       "is already unpacked", async (t) => {
       const pin = findPin();
@@ -610,6 +656,43 @@ describe("#1128: one pinned Dart Sass for the Mac, CI and Netlify",
         assert.doesNotMatch(result.out, /command not found/i);
         assert.equal(existsSync(installed(repo)), false, result.out);
       });
+
+    // The spec: "Every place that builds the site outside an npm script
+    // (tests that start Hugo, bin/dev) finds the pinned sass first."
+    // Netlify's build runs `bin/prod && hugo --gc` in one shell, so the
+    // sass bin/prod finds on its PATH is the one Hugo will run.
+    it("Every place that builds the site outside an npm script finds the " +
+      "pinned `sass` first: `bin/prod` refuses another `sass` ahead of " +
+      "it on PATH", async (t) => {
+      const pin = findPin();
+      const box = sandbox(t);
+      const archive = fixtureArchive(box, pin.version);
+
+      wrongSass(box);
+      const repo = makeCopy(box, copiedFiles(pin, setups[0]?.files ?? []));
+
+      writeFileSync(join(repo, pin.file),
+        pin.text.replaceAll(HEX, archive.sha));
+      const server = await serve(t, archive.bytes);
+      const pinned = join(repo, "node_modules", ".bin");
+      const prod = (front) => run(join(repo, "bin", "prod"), [], {
+        cwd: repo,
+        env: childEnv(box, { [DOWNLOAD_SEAM]: server.url }, front),
+      });
+      const first = await prod([pinned]);
+
+      assert.equal(first.status, 0,
+        `bin/prod passes with the pinned sass first\n${first.out}`);
+      assert.equal(versionOf(installed(repo)), pin.version, first.out);
+      // The stand-in reports 2.2.0, as Homebrew's Dart Sass does.
+      const result = await prod([join(box, "wrong-sass"), pinned]);
+
+      assert.notEqual(result.status, 0, result.out);
+      assert.ok(result.out.includes("2.2.0"),
+        `bin/prod names the sass ahead on PATH, 2.2.0\n${result.out}`);
+      assert.ok(result.out.includes(pin.version),
+        `bin/prod names the pinned ${pin.version}\n${result.out}`);
+    });
 
     // The hook runs `env -i PATH="$PATH" HOME="$HOME" npm run --silent
     // check`, whose tests build the site on the PATH npm gives them.
