@@ -1,3 +1,5 @@
+// Size limits excepted on #791 (Rule exceptions log) until #1131.
+
 // Every email the farm sends, as pure functions of the record they
 // describe. Each returns { subject, text, html }. The text version is
 // the source; the HTML wraps the same lines in the site's look (the
@@ -702,6 +704,11 @@ const changeBack = ({ credit, money }) => [
   ...money ? [p("Most refunds arrive within a few business days.")] : [],
 ];
 
+// The changed order's opening, with no gap where no name is.
+const updatedFor = (name) => (name
+  ? `${name}, your order has been updated.`
+  : "Your order has been updated.");
+
 // `returned` is what the change sent back, { credit, money } (records
 // .mjs wentBack), all of a lower difference as money when not given.
 export const orderChanged = (order, {
@@ -711,7 +718,7 @@ export const orderChanged = (order, {
   const f = order.fulfilment;
   const notes = instructions(order);
   const blocks = [
-    p(`${greetingName(order.customer)}, your order has been updated.`),
+    p(updatedFor(greetingName(order.customer))),
     orderNumber(order),
     ...(before ? changedLines(order, before) : [lines(order)]),
   ];

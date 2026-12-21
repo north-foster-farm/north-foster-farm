@@ -1,3 +1,5 @@
+// Size limits excepted on #791 (Rule exceptions log) until #1131.
+
 // Changing what is in a paid order (#160). The customer sends the
 // order as it should now be, and it is validated and priced exactly as
 // a new order is, at today's catalog prices. What the page does not
@@ -84,8 +86,9 @@ const fail = (status, errors, extra = {}) =>
 
 // The record as a payload, so a partial one from the page validates as
 // a whole order. The name and email are the record's: an edit never
-// moves an order to another person. The phone and the text-or-call can
-// change (delivery needs a phone).
+// moves an order to another person, and a name part the record left
+// empty is filled from its one `name` (lib/auth.mjs nameParts). The
+// phone and the text-or-call can change (delivery needs a phone).
 export const payloadFor = (order, body = {}) => {
   const c = body.customer && typeof body.customer === "object"
     ? body.customer
@@ -103,12 +106,13 @@ export const payloadFor = (order, body = {}) => {
   const moved = (to.window && to.window !== was.window)
     || (next.date && next.date !== f.date);
   const kept = { ...was, confirmed: undefined };
+  const [first, rest] = nameParts({ name: order.customer.name });
 
   return {
     customer: {
       ...order.customer,
-      firstName: nameParts(order.customer)[0],
-      lastName: nameParts(order.customer)[1],
+      firstName: order.customer.firstName || first,
+      lastName: order.customer.lastName || rest,
       phone: c.phone || order.customer.phone,
       contact: c.contact || order.customer.contact,
     },

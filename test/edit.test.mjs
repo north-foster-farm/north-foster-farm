@@ -196,6 +196,23 @@ describe("payloadFor and a legacy confirmed range", () => {
   });
 });
 
+describe("payloadFor and the customer's name (#1105 review)", () => {
+  it("fills an empty last name from the full name, keeping the first", () => {
+    const out = payloadFor({
+      customer: {
+        firstName: "Pat", lastName: "", name: "Pat Example",
+        email: "pat@example.com",
+      },
+      lines: [{ sku: SKU, qty: 1 }],
+      fulfilment: { method: "onfarm", date: "2026-10-07",
+        onfarm: { window: MORNING } },
+    }, {});
+
+    assert.equal(out.customer.firstName, "Pat");
+    assert.equal(out.customer.lastName, "Example");
+  });
+});
+
 describe("buildChangeOrder", () => {
   const cfg = { locationId: "L", catalog: false };
   const order = { id: "NFF-1", fulfilment: { method: "onfarm" } };

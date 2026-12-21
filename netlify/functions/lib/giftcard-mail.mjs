@@ -1,3 +1,5 @@
+// Size limits excepted on #791 (Rule exceptions log) until #1131.
+
 // The gift card emails (#1029), in the form of lib/templates.mjs and
 // from its blocks (lib/mail-kit.mjs). Every word is the copy deck's
 // draft for James (A1 to A4; A4 for several cards is the site's own
@@ -112,6 +114,15 @@ const details = (code, rows) => [
 const toSelf = (card) => !!card.buyer && !!card.recipient
   && !!card.buyer.email && card.buyer.email === card.recipient.email;
 
+// A1's opening: the recipient greeted as typed, and who the card of
+// `value` is from.
+const cardOpening = (card, giver, value) => [
+  p(greeting(typed(greetingName(card.recipient && card.recipient.name)))),
+  p(giver ? `Good news! ${capital(giver)} sent you a ${value} gift card ` +
+    `to ${company.name}.` : `Good news! You have a ${value} gift card ` +
+    `to ${company.name}.`),
+];
+
 // A1, to the recipient on the send day: from the buyer, by name when
 // one was given.
 export const giftCard = (card, code, { links = {} } = {}) => {
@@ -121,28 +132,19 @@ export const giftCard = (card, code, { links = {} } = {}) => {
     ? `${capital(giver)} sent you a gift card to ${company.name}`
     : `You have a gift card to ${company.name}`;
   const blocks = [
-    p(greeting(typed(greetingName(
-      card.recipient && card.recipient.name)))),
-    p(giver ? `Good news! ${capital(giver)} sent you a ${value} gift card ` +
-      `to ${company.name}.` : `Good news! You have a ${value} gift card ` +
-      `to ${company.name}.`),
-  ];
-
-  blocks.push(...(card.message ? said(giver, typed(card.message))
-    : [received(links.site)]), p(NEVER_ACTIVATED));
-  blocks.push(
+    ...cardOpening(card, giver, value),
+    ...(card.message ? said(giver, typed(card.message))
+      : [received(links.site)]),
+    p(NEVER_ACTIVATED),
     button("Add this gift card to your account", redeemUrl(links.site, code)),
     p("Your email address is your account with us. Sign in any time with a " +
       "link we email you. There's no password."),
     p(`Once the card is added, it's credit on your account. ${USE_IT}`),
     ...details(code, [`Value: ${value}`, `Card number: ${card.number}`]),
     row([["Contact us", contactUrl(links)]]),
-  );
+  ];
 
-  return {
-    subject: subjectOf(title),
-    ...render(title, blocks, links),
-  };
+  return { subject: subjectOf(title), ...render(title, blocks, links) };
 };
 
 // A2, to the account a card was added to. `name` is who to greet: the
@@ -234,6 +236,15 @@ const cardsOf = (made, links) => {
   ];
 };
 
+// Where A4's balance, `total` as shown, went: on one new card or on
+// `count` of them.
+const whereBalance = (count, total) => (count === 1
+  ? `**a balance of ${total} is now on a new gift card, and its code ` +
+    "is below.**"
+  : `**a balance of ${total} is now on ${count} new gift cards, and ` +
+    "their codes are below.** One card holds at most " +
+    `${amount(CAPS.max * 100)}.`);
+
 // A4, the part of an account's credit that came from gift cards, on
 // new cards when the account is deleted, `made` [{ card, code }]: one
 // card, or as many as it took at no more than one card's cap (draft
@@ -252,12 +263,7 @@ export const giftCardBalance = (made, {
   const blocks = [
     p(greeting(name)),
     p("We deleted your account, as you asked. The credit that came from " +
-      `gift cards keeps its value: ${one
-        ? `**a balance of ${total} is now on a new gift card, and its code ` +
-          "is below.**"
-        : `**a balance of ${total} is now on ${made.length} new gift ` +
-          `cards, and their codes are below.** One card holds at most ${
-            amount(CAPS.max * 100)}.`}`),
+      `gift cards keeps its value: ${whereBalance(made.length, total)}`),
     ...(credit > 0
       ? [p(`The other ${one ? dollars(credit) : amount(credit)} of your ` +
         "credit ended with the account.")]

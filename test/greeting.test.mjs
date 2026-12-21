@@ -7,22 +7,27 @@
 // a first or last name is greeted by its stored first name alone, and
 // an empty first name gives "Hi," and never the last name (#496).
 //
-// Held out of `npm test` by its name until the fix lands. The
-// implementer turns it on with
-//
-//   git mv test/greeting.criteria.mjs test/greeting.test.mjs
+// Revised 2026-12-21 for James's decision A2, on #1110: the name as
+// typed, whole, is for a gift card's recipient only. A customer or
+// order record that holds one `name` field, from before the first and
+// last names were split, keeps the greeting it had on `next` before
+// #1105: its first word ("Hi Mary,"). The store credit email, which
+// on `next` reads only a stored first name, keeps "Hi," for such a
+// record. A stored first name is greeted whole ("Hi Mary Ann,").
 //
 // The one interface fact these tests rely on is the shared piece,
 // `greetingName(who)` in netlify/functions/lib/greeting.mjs: it takes a
-// customer record or a single name string and returns the name an
-// email greets by, or "" when there is none. It is imported inside the
+// customer record or a single name string (a gift card recipient's)
+// and returns the name an email greets by, or "" when there is none.
+// It is imported inside the
 // tests that need it, so the others report on their own while it does
 // not exist.
 //
 // The check of box 4 has two halves.
 //
-// First, every email that greets by name, rendered from a record or a
-// name, greets by exactly what `greetingName` returns for it. That
+// First, `greetingName` gives each record and each recipient's name the
+// name A2 says, and every email that greets by name, rendered from a
+// record or a name, greets by it. That
 // counts the customer emails of lib/templates.mjs that greet (order
 // confirmed, changed and canceled, a missed and a moved delivery, the
 // quiet notice, an address decision, the Farm News welcome and a
@@ -30,8 +35,8 @@
 // card emails of lib/giftcard-mail.mjs, each through the function that
 // sends it where it has one. A record with a last name alone, for which
 // the shared piece gives no name, is checked never to be greeted by its
-// last name (#496). How an email reads with no name ("Hi," or "Hi ,") is
-// left out.
+// last name (#496). How an email reads with no name is left to the
+// review's tests at the end of this file.
 //
 // Second, no source file under netlify/ cuts a name itself. A cut is
 // any of: a split on spaces whose first piece is taken (by `[0]`,
@@ -40,6 +45,8 @@
 // that drops everything from the first space on, a slice up to the
 // first space, or a function of its own named firstName, firstWord or
 // givenName. It leaves out:
+// - lib/greeting.mjs, the shared piece: under A2 it takes the first
+//   word of a record's one `name`. One cut is allowed there.
 // - lib/auth.mjs, nameParts: a record from before the name split
 //   prefills the order form's first and last name fields from its one
 //   `name`. That fills a form for the customer to correct, and greets
@@ -102,13 +109,22 @@ const LINKS = {
 const CODE = "SAMP-RXYZ-CARD-2345";
 
 // Made-up people: a first name with a space in it, stored apart from
-// the last, the same person's name given in one field, and a record
-// with a last name alone.
+// the last, the same person's record from before the name split, with
+// one `name` field, and a record with a last name alone.
 const STORED = {
   firstName: "Mary Ann", lastName: "Example", name: "Mary Ann Example",
 };
 const ONE_FIELD = { name: "Mary Ann Example" };
 const LAST_ONLY = { firstName: "", lastName: "Example", name: "Example" };
+
+// Each record, and the name A2 greets it by: the stored first name
+// whole, the first word of a one-field record as on `next`, or none.
+const RECORDS = [
+  ["first name \"Mary Ann\"", STORED, "Mary Ann"],
+  ["\"Mary Ann Example\" in one field, from before the split", ONE_FIELD,
+    "Mary"],
+  ["a last name alone", LAST_ONLY, ""],
+];
 
 // Names typed into one field, each with a space in it.
 const TYPED = ["Mary Ann Example", "Mary Ann"];
@@ -132,10 +148,11 @@ const stripTags = (s) => {
   } while (out !== before);
   return out;
 };
-const htmlLines = (m) => decode(stripTags(String(m.html || "")
+const htmlText = (m) => decode(stripTags(String(m.html || "")
   .replace(/<(?:head|style)\b[\s\S]*?<\/(?:head|style)>/gi, " ")
-  .replace(/<(?:br|\/(?:p|li|tr|td|div|h\d|table))\b[^>]*>/gi, "\n")))
-  .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  .replace(/<(?:br|\/(?:p|li|tr|td|div|h\d|table))\b[^>]*>/gi, "\n")));
+const htmlLines = (m) => htmlText(m).split("\n")
+  .map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
 
 // Whether a line is `opening` whole, or starts with it and goes on.
 const opensWith = (lines, opening) => lines.some((l) => l === opening
@@ -148,6 +165,20 @@ const assertOpens = (m, opening, what) => {
     ["html", htmlLines(m)]]) {
     assert.ok(opensWith(lines, opening),
       `${what} (${part}) reads "${opening}":\n${lines.join("\n")}`);
+  }
+};
+
+// That `m` opens `opening` in its text and its HTML, each line only
+// trimmed, so a line break, tab or run of spaces in it shows.
+const assertOpensExactly = (m, opening, what) => {
+  assert.ok(m, `${what}: the email was sent`);
+  for (const [part, s] of [["text", String(m.text || "")],
+    ["html", htmlText(m)]]) {
+    const lines = s.split("\n").map((l) => l.trim()).filter(Boolean);
+
+    assert.ok(opensWith(lines, opening),
+      `${what} (${part}) reads "${opening}" exactly:\n${
+        JSON.stringify(lines.slice(0, 12), null, 1)}`);
   }
 };
 
@@ -365,6 +396,9 @@ const GREETERS = {
   },
   creditGranted: {
     opens: hi,
+    // On `next` it reads only a stored first name (lib/credit-notice.mjs),
+    // so a record from before the split reads "Hi,". A2 keeps that.
+    oneField: "Hi,",
     async make(who) {
       const stores = testStores();
       const stored = await account(stores, who);
@@ -385,13 +419,15 @@ const GREETERS = {
   }])),
 };
 
-// That an email made by `greeter` for `who` greets by `greetingName`.
-const assertGreetsBy = async (greetingName, [email, greeter], [label, who]) => {
+// That an email made by `greeter` for `who` greets by `name`, the name
+// the shared piece gives for it.
+const assertGreetsBy = async ([email, greeter], [label, who, name]) => {
   const made = await greeter.make(who);
-  const name = greetingName(made.who);
   const what = `${email}, ${label}`;
 
-  if (name) {
+  if (who === ONE_FIELD && greeter.oneField) {
+    assertOpens(made.mail, greeter.oneField, what);
+  } else if (name) {
     assertOpens(made.mail, greeter.opens(name), what);
   } else if (made.who && made.who.lastName) {
     // No name to greet by: never the last name in its place (#496).
@@ -444,6 +480,7 @@ const cutsIn = (source) => {
 
 // The cuts each left-out file may keep, at most.
 const LEFT_OUT = {
+  "netlify/functions/lib/greeting.mjs": 1,
   "netlify/functions/lib/auth.mjs": 1,
   "netlify/functions/lib/square.mjs": 1,
 };
@@ -489,6 +526,7 @@ describe("#1105: greet by the name as given, from one shared piece", () => {
     "field at a space", async (t) => {
     quiet(t);
 
+    // A card's one name field, its recipient's.
     for (const name of TYPED) {
       const cuts = cutsOf(name);
 
@@ -498,12 +536,16 @@ describe("#1105: greet by the name as given, from one shared piece", () => {
         assertNever(mail, cuts.map(GIFT_OPENING[email]),
           `${email}, to "${name}"`);
       }
-      for (const email of BY_ACCOUNT) {
-        const { mail } = await GIFT_EMAILS[email]({ name });
+    }
 
-        assertNever(mail, cuts.map(GIFT_OPENING[email]),
-          `${email}, an account named "${name}" in one field`);
-      }
+    // An account with a stored first name: never a cut of it, or of its
+    // `name`. (A record from before the split, with only `name`, keeps
+    // its first word under A2: tests 3 and 4.)
+    for (const email of BY_ACCOUNT) {
+      const { mail } = await GIFT_EMAILS[email](STORED);
+
+      assertNever(mail, cutsOf(STORED.firstName).map(GIFT_OPENING[email]),
+        `${email}, an account with first name "${STORED.firstName}"`);
     }
   });
 
@@ -565,15 +607,16 @@ describe("#1105: greet by the name as given, from one shared piece", () => {
     }
 
     // An account in A2, A4 and A4's dropped form: its stored first name,
-    // "Mary Ann", or its name as typed when that is all it has.
+    // "Mary Ann", whole. A record from before the split, with only
+    // `name`, keeps the first word it had on `next` (A2).
     for (const email of BY_ACCOUNT) {
       const stored = await GIFT_EMAILS[email](STORED);
-      const typed = await GIFT_EMAILS[email](ONE_FIELD);
+      const old = await GIFT_EMAILS[email](ONE_FIELD);
 
       assertOpens(stored.mail, GIFT_OPENING[email]("Mary Ann"),
         `${email}, first name "Mary Ann", last name "Example"`);
-      assertOpens(typed.mail, GIFT_OPENING[email]("Mary Ann Example"),
-        `${email}, "Mary Ann Example" in one field`);
+      assertOpens(old.mail, GIFT_OPENING[email]("Mary"),
+        `${email}, "Mary Ann Example" in one field, from before the split`);
     }
 
     // The template A1 is made with, given the card alone.
@@ -612,23 +655,99 @@ describe("#1105: greet by the name as given, from one shared piece", () => {
     assert.deepEqual(found, [], `a second way to a greeting name:\n${
       found.join("\n")}`);
 
-    // Every email that greets by name greets by the shared piece's name,
-    // from a record or from a card's one name field.
+    // The shared piece gives each record, and each recipient's name, the
+    // name A2 says.
     const { greetingName } = await import(GREETING);
-    const records = [["first name \"Mary Ann\"", STORED],
-      ["\"Mary Ann Example\" in one field", ONE_FIELD],
-      ["a last name alone", LAST_ONLY]];
 
+    for (const [label, who, name] of RECORDS) {
+      assert.equal(greetingName(who), name, `greetingName, ${label}`);
+    }
+    for (const name of TYPED) {
+      assert.equal(greetingName(name), name, `greetingName("${name}")`);
+    }
+
+    // Every email that greets by name greets by that name, from a record
+    // or from a card's one name field.
     for (const greeter of Object.entries(GREETERS)) {
-      for (const who of records) {
-        await assertGreetsBy(greetingName, greeter, who);
+      for (const record of RECORDS) {
+        await assertGreetsBy(greeter, record);
       }
     }
     for (const email of BY_CARD) {
       for (const name of TYPED) {
-        await assertGreetsBy(greetingName, [`gift card: ${email}`, {
+        await assertGreetsBy([`gift card: ${email}`, {
           opens: GIFT_OPENING[email], make: GIFT_EMAILS[email],
-        }], [`to "${name}"`, name]);
+        }], [`to "${name}"`, name, name]);
+      }
+    }
+  });
+});
+
+// --- The review's findings (2026-12-21) ----------------------------
+
+// A recipient's name as it may be typed: spaces around it, a line break,
+// a tab, a run of spaces.
+const SPACED = ["Pat  \n Example", "Pat\tExample", "Pat   Example",
+  "  Pat Example  "];
+
+// A stored first name with spaces around it, and records with no name to
+// greet by.
+const PADDED = {
+  firstName: "  Mary Ann  ", lastName: "Example", name: "Mary Ann Example",
+};
+const NO_NAME = [["a last name alone", LAST_ONLY],
+  ["no name at all", { firstName: "", lastName: "", name: "" }]];
+
+// How an email opens with no name to greet by, in the form `next`'s
+// emails already use: "Hi," for "Hi NAME,", and for "NAME, we added"
+// the gift card email's "We added" (lib/giftcard-mail.mjs), the
+// sentence without the name. orderConfirmed's "Thanks, NAME." has no
+// such form yet and is left out (a question for James).
+const OPENS_BARE = {
+  orderChanged: "Your order has been updated.",
+  "gift card: added": "We added",
+};
+const bareOpening = ([email, greeter]) => OPENS_BARE[email]
+  || (greeter.opens === hi ? "Hi," : null);
+
+describe("#1105 review: the name an email greets by, tidied", () => {
+  it("a recipient's name with a line break, a tab or a run of spaces is " +
+    "greeted with single spaces, trimmed, and never cut", async (t) => {
+    quiet(t);
+
+    for (const email of BY_CARD) {
+      for (const name of SPACED) {
+        const { mail } = await GIFT_EMAILS[email](name);
+
+        assertOpensExactly(mail, "Hi Pat Example,",
+          `${email}, to ${JSON.stringify(name)}`);
+      }
+    }
+  });
+
+  it("a stored first name with spaces around it is greeted trimmed",
+    async (t) => {
+      quiet(t);
+
+      for (const [email, greeter] of Object.entries(GREETERS)) {
+        const { mail } = await greeter.make(PADDED);
+
+        assertOpensExactly(mail, greeter.opens("Mary Ann"),
+          `${email}, first name ${JSON.stringify(PADDED.firstName)}`);
+      }
+    });
+
+  it("with no name to greet by, no email leaves a gap where the name " +
+    "goes", async (t) => {
+    quiet(t);
+
+    for (const greeter of Object.entries(GREETERS)) {
+      const opening = bareOpening(greeter);
+
+      for (const [label, who] of opening ? NO_NAME : []) {
+        const { mail } = await greeter[1].make(who);
+
+        assertOpensExactly(mail, opening, `${greeter[0]}, ${label}`);
       }
     }
   });
