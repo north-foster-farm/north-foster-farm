@@ -1,9 +1,7 @@
 // Criteria tests for "Keep the gift card code when the sign-in link
 // opens in a new tab" (#1095, part of gift cards, #1029): its first two
 // "Done when" boxes, one test each, named for it. The third box, an e2e
-// test of the new-tab path, is test/giftcards-new-tab.criteria.mjs.
-// Held out of every run by its name until the change lands: renamed to
-// giftcards-new-tab.spec.mjs, it runs.
+// test of the new-tab path, is test/giftcards-new-tab.test.mjs.
 //
 // The new tab is a fresh page in the same browser context, as a link
 // opened from a mail app is: it shares the context's cookies and
@@ -31,6 +29,8 @@ test.describe.configure({ retries: 0 });
 
 const SIGN_IN = "Your secure sign-in link to North Foster Farm";
 const REDEEM_PAGE = "/gift-cards/redeem/";
+// The sign-in link's path, which linkIn finds among the email's links.
+const VERIFY = "/api/auth/verify?token=";
 
 const normal = (code) => String(code).replace(/[\s-]/g, "").toUpperCase();
 
@@ -76,7 +76,7 @@ const askToSignIn = async (page, { card, email }) => {
   await expect(page.locator("#login-sent")).toBeVisible();
 
   const mail = await waitForMail({ to: email, subject: SIGN_IN, since: asked });
-  const link = linkIn(mail, /\/api\/auth\/verify\?token=/);
+  const link = linkIn(mail, { test: (href) => href.includes(VERIFY) });
 
   expect(link, "the sign-in link").toBeTruthy();
 
