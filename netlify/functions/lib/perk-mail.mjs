@@ -11,31 +11,36 @@
 // perks share is listed once.
 
 import {
-  PERKS, through,
+  PERKS, perkName, through,
 } from "../../../assets/scripts/order/lib/perks.mjs";
 import { kit } from "./mail-kit.mjs";
+import terms from "./terms.mjs";
 import "./templates.mjs";
 
 const { p, button, list, row, render, firstName, contactUrl } = kit;
 
-// A perk's name in this email: "Friends and family" is James's, the
-// rest the site's drafts.
+// A perk's name in this email. The friends perk goes by its label in
+// data/delivery.json (friendsAndFam), as in James's one-off, and the
+// two single-benefit perks by their labels on the account page
+// (perkName, #717). Only the family perk's name is the email's own,
+// a draft for James.
 const NAMES = {
-  friends: "Friends and family",
+  friends: terms.money.friendsAndFam.label,
   family: "Family",
-  "free-delivery": "Free delivery",
-  "minimum-waived": "No delivery minimum",
+  "free-delivery": perkName("free-delivery"),
+  "minimum-waived": perkName("minimum-waived"),
 };
 
 // One line for each thing a perk does, in this order: the discount,
-// then the fee, then the minimum. The friends, fee and minimum lines
-// are James's, the family line the site's draft.
+// then the fee, then the minimum. The friends and minimum lines are
+// James's, and the fee line is the free-delivery perk's own label. The
+// family line is the site's draft.
 const DISCOUNTS = {
   friends: "Friends and family pricing on all products",
   family: "Family pricing on all products",
 };
 const LIFTS = {
-  fee: "Free delivery",
+  fee: NAMES["free-delivery"],
   minimum: "No minimum on delivery orders",
 };
 
