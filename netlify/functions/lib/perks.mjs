@@ -15,6 +15,7 @@ import { normalizeEmail, validEmail } from "./auth.mjs";
 import { now as clock } from "./clock.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
+import { noticeAfter } from "./perk-notice.mjs";
 import { allCustomers, getCustomer, saveCustomer } from "./records.mjs";
 import terms from "./terms.mjs";
 
@@ -51,17 +52,8 @@ const recordFor = async (stores, email, now) => (await getCustomer(stores,
   createdAt: now.toISOString(),
 };
 
-// Grants a perk. `start` defaults to today; `end`, the last day it
-// applies, to none. `owner` says James himself is setting it, which
-// the family perk needs. A type the customer already holds and that
-// has not ended is refused: remove it first.
-// -> { record (masked), perk, made } where `made` says the customer
-// record was new.
-export const addPerk = async (stores, email, type, {
-  start = null, end = null, by = null, owner = false, now = clock(),
-} = {}) => {
-  const address = normalizeEmail(email);
-
+// Refuses a grant that cannot be made, naming why.
+const checkAdd = (address, type, { start, end, owner, from }) => {
   if (!validEmail(address)) throw new Error("Give an email address.");
   checkType(type);
   checkDay(start, "--start");
@@ -70,11 +62,26 @@ export const addPerk = async (stores, email, type, {
     throw new Error(`Only James sets the ${type} perk: add --owner if ` +
       "you are James.");
   }
+  if (end && end < from) throw new Error("--end is before the start.");
+};
 
+// Grants a perk. `start` defaults to today; `end`, the last day it
+// applies, to none. `owner` says James himself is setting it, which
+// the family perk needs. A type the customer already holds and that
+// has not ended is refused: remove it first. Unless `tell` is false,
+// the grant opens or extends the account's perk email
+// (lib/perk-notice.mjs).
+// -> { record (masked), perk, made } where `made` says the customer
+// record was new.
+export const addPerk = async (stores, email, type, {
+  start = null, end = null, by = null, owner = false, now = clock(),
+  tell = true,
+} = {}) => {
+  const address = normalizeEmail(email);
   const day = dayOf(now);
   const from = start || day;
 
-  if (end && end < from) throw new Error("--end is before the start.");
+  checkAdd(address, type, { start, end, owner, from });
 
   const existing = await getCustomer(stores, address);
   const customer = await recordFor(stores, address, now);
@@ -93,6 +100,7 @@ export const addPerk = async (stores, email, type, {
   const before = typesOn(customer, day);
   const saved = await saveCustomer(stores, {
     ...customer, perks: [...perksOf(customer), perk],
+    ...noticeAfter(customer, now, { open: tell }),
   });
 
   log.info({
@@ -130,6 +138,7 @@ export const removePerk = async (stores, email, type, {
   const before = typesOn(customer, day);
   const saved = await saveCustomer(stores, {
     ...customer, perks: list.map((p, i) => (i === at ? perk : p)),
+    ...noticeAfter(customer, now, { open: false }),
   });
 
   log.info({

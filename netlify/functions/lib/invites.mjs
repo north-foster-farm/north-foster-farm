@@ -292,8 +292,11 @@ export const finishInvite = async (stores, email, link, {
   let granted = true;
 
   try {
+    // No perk email (#1099): the customer signed up for this perk
+    // just now, on the invite page.
     await addPerk(stores, email, invite.perk, {
       end: invite.end, by: `invite ${invite.id}`, owner: invite.owner, now,
+      tell: false,
     });
   } catch (error) {
     // Already held, or an end that has passed: the invite is still
