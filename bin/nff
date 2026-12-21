@@ -275,7 +275,7 @@ const USAGE = `Usage:
   bin/nff passes list
   bin/nff passes revoke <code>
   bin/nff perks add <email> <type> [--start YYYY-MM-DD] [--end YYYY-MM-DD]
-                    [--owner]
+                    [--owner] [--now]
                                       a perk on the customer's record
                                       (#514), applied to every order of
                                       theirs, signed in or made by the
@@ -288,7 +288,11 @@ const USAGE = `Usage:
                                       without it the perk lasts until
                                       removed. Makes the record of a
                                       customer who has never ordered
-                                      online. Logged
+                                      online. Logged. The customer is
+                                      emailed the perks added 30
+                                      minutes after the last perk
+                                      change, by the jobs, or at once
+                                      with --now (#1099)
   bin/nff perks list [<email>]        every perk and its state: active,
                                       future, ended or removed. May
                                       clean up old copies of records
@@ -2198,10 +2202,17 @@ const run = async () => {
       start: flags.start || null, end: flags.end || null,
       by: userInfo().username, owner: flagOn(flags.owner),
     });
+    // The perk email (#1099) goes with the jobs after the wait, or now.
+    const { PERK_WAIT, tellPerks } = await import(
+      "../netlify/functions/lib/perk-notice.mjs");
+    const told = flagOn(flags.now)
+      && await tellPerks(stores, rest[0], { force: true });
 
     return out(`Added ${r.perk.type} for ${rest[0]}, from ${r.perk.start}${
       r.perk.end ? ` through ${r.perk.end}` : " until removed"}${
-      r.made ? ". Made their customer record" : ""}.`);
+      r.made ? ". Made their customer record" : ""}. ${told ? "Emailed."
+      : `The email goes ${PERK_WAIT / 60_000} minutes after the last ` +
+        "perk change."}`);
   }
   case "perks list": {
     const list = await perks.listPerks(stores, {

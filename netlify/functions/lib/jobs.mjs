@@ -118,6 +118,7 @@ import {
   passUnrecorded, untagDropped,
 } from "./checkout-job.mjs";
 import { tellUntoldGrants } from "./credit-notice.mjs";
+import { tellDuePerks } from "./perk-notice.mjs";
 import { finishClaims, scrubCards } from "./giftcards.mjs";
 import { sendDueCards } from "./giftcard-cart.mjs";
 import { SEND } from "./giftcard-send.mjs";
@@ -554,6 +555,10 @@ export const runJobs = async (stores, {
   // the settlement, is told now (lib/credit-notice.mjs). Once each.
   report.creditTold = (await step("creditTold",
     () => tellUntoldGrants(stores, { now, by, mail, env }))) || 0;
+  // An account's new perks, told once its perk changes have rested for
+  // PERK_WAIT (lib/perk-notice.mjs). One email per run of changes.
+  report.perksTold = (await step("perksTold",
+    () => tellDuePerks(stores, { now, by, mail, env }))) || 0;
   // A ledger a move left frozen for over an hour, told once per freeze
   // (lib/credit.mjs mergeLedger): the farm runs the move again.
   report.creditStuck = (await step("creditStuck", () => tellStuckMoves(
