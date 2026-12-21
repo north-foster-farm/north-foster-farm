@@ -9,7 +9,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import terms from "../data/delivery.json" with { type: "json" };
-import { perkName } from "../assets/scripts/order/lib/perks.mjs";
+import {
+  PERK_WAIT, perkName,
+} from "../assets/scripts/order/lib/perks.mjs";
 import { entry } from "../netlify/functions/lib/library.mjs";
 import {
   perkAdded, perkBenefits,
@@ -70,6 +72,18 @@ test("the staging library holds the perk email, waiting on James", () => {
   assert.match(e.note, /2026-12-17/);
   assert.equal(e.build(links).subject, "We added a perk to your account");
   assert.ok(entry("perks-added"));
+});
+
+test("the wait is read from PERK_WAIT, never written by hand", () => {
+  const minutes = PERK_WAIT / 60_000;
+  const source = (file) => readFileSync(join(root, file), "utf8");
+
+  assert.ok(entry("perk-added").when.startsWith(`${minutes} minutes`));
+  for (const file of ["netlify/functions/lib/perk-mail.mjs",
+    "netlify/functions/lib/perk-notice.mjs", "bin/nff"]) {
+    assert.doesNotMatch(source(file), /thirty minutes|perks added 30\b/i,
+      file);
+  }
 });
 
 // The start-day line's wording is a draft, so only its date is held.

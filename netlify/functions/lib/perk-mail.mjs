@@ -11,7 +11,7 @@
 // perks share is listed once.
 
 import {
-  PERKS, perkName, spelledDay, through,
+  PERKS, PERK_WAIT, perkName, spelledDay, through,
 } from "../../../assets/scripts/order/lib/perks.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { kit } from "./mail-kit.mjs";
@@ -114,8 +114,8 @@ const C = "customer";
 export const perkEntries = [
   {
     id: "perk-added", name: "Perk added",
-    when: "Thirty minutes after the farm's latest change to an " +
-      "account's perks, or at once with bin/nff perks add --now",
+    when: `${PERK_WAIT / 60_000} minutes after the farm's latest change ` +
+      "to an account's perks, or at once with bin/nff perks add --now",
     audience: C, tags: ["perk"],
     build: (links) => perkAdded([{ type: "friends", end: null }],
       { name: "Pat", links }),

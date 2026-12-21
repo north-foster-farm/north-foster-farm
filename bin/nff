@@ -27,6 +27,7 @@ import { fileURLToPath } from "node:url";
 
 import registry from "../data/registry.json" with { type: "json" };
 import { newCode } from "../assets/scripts/order/lib/events.mjs";
+import { PERK_WAIT } from "../assets/scripts/order/lib/perks.mjs";
 import { loadEnv } from "../netlify/functions/lib/env.mjs";
 import { postMailFromBuild } from "../netlify/functions/lib/post-mail.mjs";
 import { addressArgs } from "./address-args.mjs";
@@ -64,6 +65,9 @@ import {
 } from "./rebase-staging.mjs";
 import { USAGE as REDEPLOY_USAGE, redeploy } from "./redeploy.mjs";
 import { USAGE as SUPPLY_USAGE, supplyCommand } from "./supply/waive.mjs";
+
+// The perk email's wait (#1099), as the help and `perks add` say it.
+const PERK_MINUTES = PERK_WAIT / 60_000;
 
 const USAGE = `Usage:
   --no-email skips a customer's transactional emails (an order's
@@ -289,7 +293,7 @@ const USAGE = `Usage:
                                       removed. Makes the record of a
                                       customer who has never ordered
                                       online. Logged. The customer is
-                                      emailed the perks added 30
+                                      emailed the perks added ${PERK_MINUTES}
                                       minutes after the last perk
                                       change, by the jobs, or at once
                                       with --now (#1099)
@@ -2205,7 +2209,7 @@ const run = async () => {
     });
     // The perk email (#1099) goes with the jobs after the wait, or now,
     // and never for a perk added under --no-email.
-    const { PERK_WAIT, tellPerks } = await import(
+    const { tellPerks } = await import(
       "../netlify/functions/lib/perk-notice.mjs");
     const told = flagOn(flags.now)
       && await tellPerks(stores, rest[0], { force: true });
@@ -2214,7 +2218,7 @@ const run = async () => {
       r.perk.end ? ` through ${r.perk.end}` : " until removed"}${
       r.made ? ". Made their customer record" : ""}. ${told ? "Emailed."
       : r.perk.quiet ? "No email for it (--no-email)."
-        : `The email goes ${PERK_WAIT / 60_000} minutes after the last ` +
+        : `The email goes ${PERK_MINUTES} minutes after the last ` +
           "perk change."}`);
   }
   case "perks list": {
