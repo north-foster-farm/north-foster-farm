@@ -2,12 +2,10 @@
 // dialog: default to the lowest amount and show the chosen preset), the
 // parts a browser proves. One test for each box of the issue's "Done
 // when" list, named for it word for word. The fifth box, the default
-// read from data/gift-cards.json, is test/gift-preset.criteria.mjs.
+// read from data/gift-cards.json, is test/gift-preset.test.mjs.
 //
-// The name keeps this file out of the Playwright run, which takes
-// *.spec.mjs, until the change is built: the implementer renames it to
-// gift-preset.spec.mjs then. Written before the implementation, by a
-// different agent. What each test expects is the contract.
+// Written before the implementation, by a different agent. What each
+// test expects is the contract.
 //
 // "Shown as chosen", as the issue's spec reads it: the preset's button
 // says so to assistive technology with aria-pressed="true", every

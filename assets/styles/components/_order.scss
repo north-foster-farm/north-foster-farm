@@ -2,6 +2,10 @@
 // @extend, no mixins, no colour functions, so it survives the
 // Tailwind migration unchanged.
 
+// Over the 300-line file limit by the exception logged on #791 (Rule
+// exceptions log), which ends with #1131 (Rebuild the frame that holds
+// touched files to the limits).
+
 @use "sass:map";
 @use "sass:math";
 

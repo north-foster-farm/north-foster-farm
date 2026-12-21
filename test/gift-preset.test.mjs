@@ -2,10 +2,8 @@
 // dialog: default to the lowest amount and show the chosen preset), the
 // box a unit test proves: the default comes from data/gift-cards.json.
 // The other boxes, and what the page shows of this one, are
-// e2e/gift-preset.criteria.mjs, under the same names.
+// e2e/gift-preset.spec.mjs, under the same names.
 //
-// The name keeps this file out of the runner until the change is
-// built: the implementer renames it to gift-preset.test.mjs then.
 // Written before the implementation, by a different agent. What each
 // test expects is the contract.
 
