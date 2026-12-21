@@ -180,9 +180,15 @@
     <p>
       Questions? Email us at <a href="mailto:{{ hugo.Data.company.email }}">{{ hugo.Data.company.email }}</a>.
     </p>
-    <p class="order-result-follow mb-0">
+    <p class="order-result-follow">
       Follow us on <a href="{{ hugo.Data.socialMedia.instagram.url }}" target="_blank" rel="noopener">Instagram</a>
       for news from the farm between orders.
+    </p>
+    {{- /* Back to the order page (#1088): form/back.js takes it back
+         through the history, as the browser's Back button does. Draft
+         wording, for James. */}}
+    <p class="mb-0">
+      <a class="btn btn-primary" href="{{ relURL "order/" }}" data-out="back">Go back to the catalog</a>
     </p>
   </div>
 </template>
