@@ -55,34 +55,61 @@ const showCard = (page, { number, balance }) => {
   page.querySelector("[data-gift-card]").hidden = false;
 };
 
+// The balance check's answer to one submit: the card's balance under
+// the field, or why it couldn't be checked.
+const checkBalance = ({ field, button, error, result }) => async (e) => {
+  e.preventDefault();
+  if (isBusy(button)) return;
+  error.textContent = "";
+  result.hidden = true;
+
+  const { ok, data } = await whileBusy(button,
+    balanceOf(field.value.trim()));
+
+  if (!ok) {
+    error.textContent = (data && data.errors && data.errors.code)
+      || "We couldn't check the card just now. Please try again.";
+
+    return;
+  }
+  result.textContent = `Gift card No. ${data.number} has ${
+    dollars(data.balance)} on it.`;
+  result.hidden = false;
+};
+
 // The balance check: a code typed in, its answer under it.
 const wireCheck = (page) => {
   const form = page.querySelector("[data-gift-check-form]");
-  const field = form.querySelector("[data-gift-check-code]");
   const button = form.querySelector("[data-gift-check-submit]");
-  const error = form.querySelector("[data-gift-check-error]");
-  const result = page.querySelector("[data-gift-check-result]");
 
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (isBusy(button)) return;
-    error.textContent = "";
-    result.hidden = true;
-
-    const { ok, data } = await whileBusy(button,
-      balanceOf(field.value.trim()));
-
-    if (!ok) {
-      error.textContent = (data && data.errors && data.errors.code)
-        || "We couldn't check the card just now. Please try again.";
-
-      return;
-    }
-    result.textContent = `Gift card No. ${data.number} has ${
-      dollars(data.balance)} on it.`;
-    result.hidden = false;
-  });
+  form.addEventListener("submit", checkBalance({
+    field: form.querySelector("[data-gift-check-code]"),
+    button,
+    error: form.querySelector("[data-gift-check-error]"),
+    result: page.querySelector("[data-gift-check-result]"),
+  }));
   button.disabled = false;
+};
+
+// Signed out: the sign-in prompt shows only with a card to add.
+const showSignedOut = (page, code) => {
+  page.querySelector("[data-gift-signed-out]").hidden = !code;
+  if (code) keepWhileSigningIn(page, code);
+};
+
+// Signed in: the add field takes the code, and adding the card drops
+// the hold.
+const wireSignedIn = (page, code) => {
+  const signedIn = page.querySelector("[data-gift-signed-in]");
+  const wired = wireAdd(signedIn, {
+    added: () => {
+      keep(page, "");
+      page.querySelector("[data-gift-order]").hidden = false;
+    },
+  });
+
+  if (wired && code) wired.field.value = code;
+  signedIn.hidden = false;
 };
 
 const start = async () => {
@@ -102,23 +129,8 @@ const start = async () => {
 
   const who = await me();
 
-  if (!who.signedIn) {
-    page.querySelector("[data-gift-signed-out]").hidden = !code;
-    if (code) keepWhileSigningIn(page, code);
-
-    return;
-  }
-
-  const signedIn = page.querySelector("[data-gift-signed-in]");
-  const wired = wireAdd(signedIn, {
-    added: () => {
-      keep(page, "");
-      page.querySelector("[data-gift-order]").hidden = false;
-    },
-  });
-
-  if (wired && code) wired.field.value = code;
-  signedIn.hidden = false;
+  if (who.signedIn) wireSignedIn(page, code);
+  else showSignedOut(page, code);
 };
 
 document.addEventListener("DOMContentLoaded", start);
