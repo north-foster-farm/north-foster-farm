@@ -2,11 +2,11 @@
 // order page, and a button does too), one per "Done when" box, named
 // for it.
 //
-// Held out of every run by its name: the config takes *.spec.mjs only,
-// so renaming it to order-back.spec.mjs turns it on. Each test places
-// one order against the fake payment drivers (#265), as
-// placed-panel.spec.mjs does, and skips where they are not offered.
-// Three orders in all, of the 12 per 10 minutes /api/orders allows.
+// On in every run since its rename from order-back.criteria.mjs
+// (2026-12-21). Each test places one order against the fake payment
+// drivers (#265), as placed-panel.spec.mjs does, and skips where they
+// are not offered. Four orders in all, of the 12 per 10 minutes
+// /api/orders allows.
 //
 // "The order page (the catalog)" reads as /order/ with its form and
 // catalog showing and the placed panel gone. The button's words are
@@ -15,8 +15,10 @@
 // catalog: the implementer may adapt the pattern to the words chosen,
 // not what the test expects of the button once pressed.
 
-import { OrderPage, expect, paymentFakes as fakes, test, uniqueEmail }
-  from "./support/order.mjs";
+import {
+  OrderPage, expect, paymentFakes as fakes, placedList, placedRow, test,
+  uniqueEmail,
+} from "./support/order.mjs";
 
 const ORDER_PAGE = /\/order\/(\?[^#]*)?(#.*)?$/;
 const BACK_BUTTON = /back|order page|catalog|shop|order more|another order/i;
@@ -127,5 +129,37 @@ test.describe("#1088 back from the order confirmation", () => {
     await emptyCart();
     await tryAgain();
     expect(posts).toEqual([]);
+  });
+
+  // Found in review (2026-12-21): a same-page link on the confirmation
+  // fired popstate, which reloaded /order/ and wiped the confirmation.
+  // The link followed is the page's own "Skip to main content" (#main),
+  // the way a keyboard reaches it. Back may first undo the #main entry
+  // and leave the confirmation in place, so it is pressed once more
+  // when the confirmation still shows; either way it ends on a fresh
+  // order page, never on the page before it.
+  test("Following a same-page link on the confirmation keeps it on " +
+    "screen, and Back from it still returns to the order page",
+  async ({ page }) => {
+    const order = await place(page, "hash");
+    const number = placedRow(placedList(order.result, "Order summary"),
+      "Order number").locator("strong");
+    const placed = (await number.textContent()).trim();
+    const skip = page.getByRole("link", { name: "Skip to main content" });
+
+    expect(placed).not.toBe("");
+    await skip.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/#main$/);
+    // Long enough for a popstate handler's reload to land.
+    await page.waitForTimeout(2_000);
+    await expect(order.result).toBeVisible();
+    await expect(number).toHaveText(placed);
+
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    if (await order.result.isVisible()) {
+      await page.goBack({ waitUntil: "domcontentloaded" });
+    }
+    await onOrderPage(page, order);
   });
 });
