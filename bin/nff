@@ -10,6 +10,10 @@
 // with no env file or site ID stops before anything runs (#713).
 // Otherwise everything is in memory and lost on exit, which the banner
 // says.
+//
+// Over the 300-line file limit by the exception logged on #791 (Rule
+// exceptions log), which ends with #1145 (Split giftcard-records.mjs to
+// meet the size limits).
 
 import { spawn } from "node:child_process";
 import {
