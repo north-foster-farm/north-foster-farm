@@ -41,7 +41,7 @@ import {
   addressOf, sendCard, sendNewCode, tellAdded,
 } from "../netlify/functions/lib/giftcard-emails.mjs";
 import {
-  checkAmount, holdNumber, releaseNumber, shownCode,
+  checkAmount, checkNumber, holdNumber, releaseNumber, shownCode,
 } from "../netlify/functions/lib/giftcard-records.mjs";
 import { log } from "../netlify/functions/lib/log.mjs";
 import { sendMail } from "../netlify/functions/lib/mail.mjs";
@@ -209,7 +209,7 @@ const saleOf = (flags, { now, by }) => {
     recipient: whoOf(flags, "to", "to-name"),
     message: valued(flags, "message") || "",
     deliverOn: on && on > today(now, terms.timeZone) ? on : null,
-    origin: "farm", now, number: valued(flags, "number"),
+    origin: "farm", now, number: checkNumber(valued(flags, "number")),
     soldAt: sold ? instant(sold, 12, 0, terms.timeZone).toISOString() : null,
     actor: by,
   };
