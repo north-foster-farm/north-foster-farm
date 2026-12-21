@@ -8,6 +8,7 @@ import { describe, it } from "node:test";
 import { runOp } from "../netlify/functions/lib/e2e.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
 import { getPass, passKey } from "../netlify/functions/lib/passes.mjs";
+import { tellDuePerks } from "../netlify/functions/lib/perk-notice.mjs";
 import {
   getCustomer, saveCustomer,
 } from "../netlify/functions/lib/records.mjs";
@@ -230,6 +231,25 @@ describe("the perk ops (#521)", () => {
       assert.deepEqual(line.after, ["free-delivery"]);
       assert.doesNotMatch(JSON.stringify(lines), /pat@example\.com/i);
     });
+
+  it("add a perk that opens no perk email, so no jobs run mails the "
+    + "suite (#1099)", async (t) => {
+    capture(t);
+
+    const stores = testStores();
+    const sent = [];
+
+    await runOp(stores, {
+      op: "perksAdd", email: "pat@example.com", type: "friends",
+    }, env);
+    assert.equal((await getCustomer(stores, "pat@example.com")).perkNotice,
+      undefined);
+    assert.equal(await tellDuePerks(stores, {
+      now: new Date(Date.now() + 60 * 60_000), env,
+      mail: async (m) => sent.push(m),
+    }), 0);
+    assert.deepEqual(sent, []);
+  });
 
   it("remove a perk, logged the same way", async (t) => {
     const lines = capture(t);

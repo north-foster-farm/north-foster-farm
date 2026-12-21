@@ -247,10 +247,11 @@ export const OPS = {
   // A perk on a test customer's record (#514, #521), as `bin/nff perks
   // add` sets one, logged the same way (lib/perks.mjs, #497) with the
   // suite as who acted. The family perk is James's alone and stays out
-  // of reach here. -> { record (masked), perk }.
+  // of reach here. A suite's perk opens no perk email (#1099), so no
+  // later jobs run mails the suite's address. -> { record (masked), perk }.
   perksAdd: async (stores, { email, type, start, end }) => {
     const r = await addPerk(stores, need(email, "email"), need(type, "type"),
-      { start: start || null, end: end || null, by: "e2e" });
+      { start: start || null, end: end || null, by: "e2e", tell: false });
 
     return { record: r.record, perk: r.perk };
   },
