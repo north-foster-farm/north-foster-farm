@@ -391,8 +391,10 @@ export const sameOrigin = (req) => {
 
 // The public shape of a customer, for /api/me and the account pages.
 // Records from before the name split carry only `name`; derive the
-// parts so the order form can prefill both fields.
-const nameParts = (customer) => {
+// parts so the order form can prefill both fields, and so an edit of
+// such an order validates (lib/edit.mjs). No email greets by them: the
+// name an email greets by is lib/greeting.mjs's alone (#1105).
+export const nameParts = (customer) => {
   if (customer.firstName || customer.lastName) {
     return [customer.firstName || "", customer.lastName || ""];
   }

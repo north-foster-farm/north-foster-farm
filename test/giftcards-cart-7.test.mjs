@@ -272,7 +272,7 @@ async (t) => {
     await t.test(`the resend's greeting, "${words}"`, async () => {
       const mail = await resentTo(words);
 
-      assertBroken(mail, `Hi ${words.split(/\s+/)[0]},`, part);
+      assertBroken(mail, `Hi ${words},`, part);
     });
 
     await t.test(`the farm's notice, "${words}"`, async () => {
