@@ -6,6 +6,7 @@
 // `signedIn`, the offered `group`, and `item(sku)` and `total()` for
 // the summary.
 
+import { placedHistory } from "./back.js";
 import { all, qs } from "./dom.js";
 import {
   contactHrefs, dateTime, failureBeacon, isRound, paidWith, pickupAddress,
@@ -161,8 +162,11 @@ export const showPlaced = (view, data, payload) => {
     qs(node, "[data-out='details']").hidden = true;
   }
 
+  const back = qs(node, "[data-out='back']");
+
   view.form.hidden = true;
   finish(view, node);
+  placedHistory(back);
 };
 
 // A change the server refused: the order can no longer be changed
