@@ -45,12 +45,11 @@ const checkDay = (value, what) => {
 // record yet: one is made, with nothing on it but the address, so the
 // perk has somewhere to live and the farm's first order for them finds
 // it. Farm news stays off.
-const recordFor = async (stores, email, now) => (await getCustomer(stores,
-  email)) || {
+const blankRecord = (email, now) => ({
   email, name: "", firstName: "", lastName: "", phone: "", avatar: null,
   discountGroup: null, address: null, marketing: false, marketingAt: null,
   createdAt: now.toISOString(),
-};
+});
 
 // Refuses a grant that cannot be made, naming why.
 const checkAdd = (address, type, { start, end, owner, from }) => {
@@ -63,6 +62,66 @@ const checkAdd = (address, type, { start, end, owner, from }) => {
       "you are James.");
   }
   if (end && end < from) throw new Error("--end is before the start.");
+};
+
+// Where in `list` the perk of `type` that applies on `day`, or is still
+// to come, sits. -> its index, or -1.
+const heldAt = (list, type, day) => list.findIndex((p) => p.type === type
+  && !p.removedAt && (!p.end || p.end >= day));
+
+// Refuses a second grant of a type the customer already holds.
+const refuseHeld = (customer, type, day) => {
+  const list = perksOf(customer);
+  const held = list[heldAt(list, type, day)];
+
+  if (held) {
+    throw new Error(`This customer already holds ${type}${
+      held.end ? ` through ${held.end}` : ""}. Remove it first.`);
+  }
+};
+
+// The record a grant of `type` goes on, made if there is none, with a
+// type the customer already holds refused. -> { customer, made }.
+const holderFor = async (stores, address, type, now) => {
+  const existing = await getCustomer(stores, address);
+  const customer = existing || blankRecord(address, now);
+
+  refuseHeld(customer, type, dayOf(now));
+
+  return { customer, made: !existing };
+};
+
+// The perk a grant makes.
+const grant = (type, { from, end, by, now }) => ({
+  type, start: from, end: end || null, setBy: by || "cli",
+  setAt: now.toISOString(),
+});
+
+// Where the open perk of `type` sits on the record, with a missing
+// customer or perk refused. -> its index.
+const openAt = (customer, type, now) => {
+  if (!customer) throw new Error("No such customer.");
+
+  const at = heldAt(perksOf(customer), type, dayOf(now));
+
+  if (at < 0) throw new Error(`This customer holds no ${type} perk.`);
+
+  return at;
+};
+
+// Saves the customer's new `perks`, with the perk email's notice moved
+// (`open` says the change is one to tell), and logs `line` with the
+// types in force before and after, then `extra`.
+const saveChange = async (stores, customer, {
+  perks, now, open, line, extra = {},
+}) => {
+  const day = dayOf(now);
+  const before = typesOn(customer, day);
+  const saved = await saveCustomer(stores, {
+    ...customer, perks, ...noticeAfter(customer, now, { open }),
+  });
+
+  log.info({ ...line, before, after: typesOn(saved, day), ...extra });
 };
 
 // Grants a perk. `start` defaults to today; `end`, the last day it
@@ -78,38 +137,23 @@ export const addPerk = async (stores, email, type, {
   tell = true,
 } = {}) => {
   const address = normalizeEmail(email);
-  const day = dayOf(now);
-  const from = start || day;
+  const from = start || dayOf(now);
 
   checkAdd(address, type, { start, end, owner, from });
 
-  const existing = await getCustomer(stores, address);
-  const customer = await recordFor(stores, address, now);
-  const open = perksOf(customer).find((p) => p.type === type
-    && !p.removedAt && (!p.end || p.end >= day));
+  const { customer, made } = await holderFor(stores, address, type, now);
+  const perk = grant(type, { from, end, by, now });
 
-  if (open) {
-    throw new Error(`This customer already holds ${type}${
-      open.end ? ` through ${open.end}` : ""}. Remove it first.`);
-  }
-
-  const perk = {
-    type, start: from, end: end || null, setBy: by || "cli",
-    setAt: now.toISOString(),
-  };
-  const before = typesOn(customer, day);
-  const saved = await saveCustomer(stores, {
-    ...customer, perks: [...perksOf(customer), perk],
-    ...noticeAfter(customer, now, { open: tell }),
+  await saveChange(stores, customer, {
+    perks: [...perksOf(customer), perk], now, open: tell,
+    line: {
+      event: "perk.added", by: perk.setBy, record: maskEmail(address), type,
+      start: perk.start, end: perk.end,
+    },
+    extra: made ? { madeRecord: true } : {},
   });
 
-  log.info({
-    event: "perk.added", by: perk.setBy, record: maskEmail(address), type,
-    start: perk.start, end: perk.end, before, after: typesOn(saved, day),
-    ...(existing ? {} : { madeRecord: true }),
-  });
-
-  return { record: maskEmail(address), perk, made: !existing };
+  return { record: maskEmail(address), perk, made };
 };
 
 // Ends the customer's perk of `type` now: the open one is dated
@@ -122,28 +166,18 @@ export const removePerk = async (stores, email, type, {
   checkType(type);
 
   const customer = await getCustomer(stores, address);
-
-  if (!customer) throw new Error("No such customer.");
-
-  const day = dayOf(now);
+  const at = openAt(customer, type, now);
   const list = perksOf(customer);
-  const at = list.findIndex((p) => p.type === type && !p.removedAt
-    && (!p.end || p.end >= day));
-
-  if (at < 0) throw new Error(`This customer holds no ${type} perk.`);
-
   const perk = {
     ...list[at], removedAt: now.toISOString(), removedBy: by || "cli",
   };
-  const before = typesOn(customer, day);
-  const saved = await saveCustomer(stores, {
-    ...customer, perks: list.map((p, i) => (i === at ? perk : p)),
-    ...noticeAfter(customer, now, { open: false }),
-  });
 
-  log.info({
-    event: "perk.removed", by: perk.removedBy, record: maskEmail(address),
-    type, before, after: typesOn(saved, day),
+  await saveChange(stores, customer, {
+    perks: list.map((p, i) => (i === at ? perk : p)), now, open: false,
+    line: {
+      event: "perk.removed", by: perk.removedBy, record: maskEmail(address),
+      type,
+    },
   });
 
   return { record: maskEmail(address), perk };
