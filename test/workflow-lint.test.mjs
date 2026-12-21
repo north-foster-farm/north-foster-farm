@@ -7,10 +7,6 @@
 // never what it expects (~/.claude/CLAUDE.md, "Tests and
 // implementation come from different agents").
 //
-// Held out of `npm test` until the change exists: `npm test` runs
-// test/**/*.test.mjs and this file is *.criteria.mjs. Turn it on by
-// renaming it to test/workflow-lint.test.mjs.
-//
 // The first "Done when" box, the survey, is the implementer's and has
 // no test here.
 //
@@ -26,9 +22,10 @@
 //   bin/build.mjs, plus a shell script; "a stylesheet" is SCSS. Each
 //   is first shown to break this site's rules when it sits in a folder
 //   the site lints.
-// - "reports nothing from it": no output of `npm run lint` names a
-//   fixture file, and the run passes. Passing is required so that a
-//   step failing early cannot hide the steps after it.
+// - "reports nothing from it": no output of `npm run lint:code`, the
+//   half of `npm run lint` that walks the tree, names a fixture file,
+//   and the run passes. Passing is required so that a step failing
+//   early cannot hide the steps after it.
 // - "does not change what Knip or jscpd report": every script `npm run
 //   lint` reaches that runs knip or jscpd prints the same output (ANSI
 //   colors and timings aside) and exits the same with the folder as
@@ -136,9 +133,6 @@ const plant = (copy) => {
   }
 };
 
-const unplant = (copy) => {
-  rmSync(join(copy, FIXTURE), { "force": true, "recursive": true });
-};
 
 // Run an npm script in the copy, on this Node. The script shell is
 // plain sh so a nested run is not recorded as one of the Mac's own.
@@ -188,16 +182,32 @@ const shellcheckFails = (copy) => spawnSync("shellcheck",
   ["--", join(copy, FIXTURE, "bin", `${tag}-setup.sh`)]).status !== 0;
 
 describe("Linters read the workflow checkout", () => {
+  const knip = toolScripts(["knip"]);
+  const jscpd = toolScripts(["jscpd"]);
   let copy;
+  let without;
 
+  // The Knip and jscpd baseline comes from the copy before the fixture
+  // is planted, never from this worktree: on a cloud runner the
+  // worktree holds the real .workflow/, so a baseline taken there
+  // would already include whatever the tools read from it.
   before(() => {
     copy = makeCopy();
+    without = reports(copy, [...knip, ...jscpd]);
+    plant(copy);
   });
 
   after(() => {
     if (copy) rmSync(copy, { "force": true, "recursive": true });
   });
 
+  // `npm run lint` is lint:code, then test:gates and test:analysis.
+  // Only lint:code runs here. The other two choose their files with
+  // `git ls-files`, which never lists the ignored .workflow/, or rerun
+  // lint:code's own scripts on seeded tracked files, so any tree walk
+  // they make is one lint:code already makes in this run. Running them
+  // too would add some 25 seconds to every commit hook and prove
+  // nothing more about .workflow/.
   it("with a .workflow/ folder that holds a script and a stylesheet " +
     "breaking this site's lint rules, npm run lint reports nothing " +
     "from it", async () => {
@@ -205,34 +215,19 @@ describe("Linters read the workflow checkout", () => {
       "the fixture's script breaks this site's ESLint rules");
     assert.ok(await stylelintErrors(STYLE_SEED) > 0,
       "the fixture's stylesheet breaks this site's Stylelint rules");
-    plant(copy);
-    try {
-      assert.ok(shellcheckFails(copy),
-        "the fixture's shell script breaks ShellCheck");
-      const lint = npm(copy, ["run", "lint"]);
-      assert.ok(!output(lint).includes(tag),
-        `npm run lint names a file in .workflow/\n${tail(lint)}`);
-      assert.equal(lint.status, 0,
-        `npm run lint fails with .workflow/ in place\n${tail(lint)}`);
-    } finally {
-      unplant(copy);
-    }
+    assert.ok(shellcheckFails(copy),
+      "the fixture's shell script breaks ShellCheck");
+    const lint = npm(copy, ["run", "lint:code"]);
+    assert.ok(!output(lint).includes(tag),
+      `npm run lint names a file in .workflow/\n${tail(lint)}`);
+    assert.equal(lint.status, 0,
+      `npm run lint fails with .workflow/ in place\n${tail(lint)}`);
   });
 
   it("the same folder does not change what Knip or jscpd report", () => {
-    const knip = toolScripts(["knip"]);
-    const jscpd = toolScripts(["jscpd"]);
     assert.ok(knip.length > 0, "a script npm run lint reaches runs knip");
     assert.ok(jscpd.length > 0, "a script npm run lint reaches runs jscpd");
-    const names = [...knip, ...jscpd];
-    const without = reports(copy, names);
-    plant(copy);
-    try {
-      const withFolder = reports(copy, names);
-      assert.deepEqual(withFolder, without,
-        "Knip and jscpd report the same with .workflow/ as without it");
-    } finally {
-      unplant(copy);
-    }
+    assert.deepEqual(reports(copy, [...knip, ...jscpd]), without,
+      "Knip and jscpd report the same with .workflow/ as without it");
   });
 });
