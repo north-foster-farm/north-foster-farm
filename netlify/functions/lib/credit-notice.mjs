@@ -62,10 +62,7 @@ export const tellGrants = async (stores, email, {
 
   if (!grants.length) return 0;
 
-  const customer = await getCustomer(stores, email);
-  // A stored first name only: a record from before the name split
-  // reads "Hi," here, as it did before #1105 (A2).
-  const name = greetingName(customer && customer.firstName);
+  const name = greetingName(await getCustomer(stores, email));
 
   for (const entry of grants) {
     await tellOne(stores, email, entry, { now, mail, env, name });

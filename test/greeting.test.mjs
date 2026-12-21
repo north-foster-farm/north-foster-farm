@@ -11,9 +11,10 @@
 // typed, whole, is for a gift card's recipient only. A customer or
 // order record that holds one `name` field, from before the first and
 // last names were split, keeps the greeting it had on `next` before
-// #1105: its first word ("Hi Mary,"). The store credit email, which
-// on `next` reads only a stored first name, keeps "Hi," for such a
-// record. A stored first name is greeted whole ("Hi Mary Ann,").
+// #1105: its first word ("Hi Mary,"). A stored first name is greeted
+// whole ("Hi Mary Ann,"). Under James's C2 (2026-12-21, on #1110), the
+// store credit email greets a one-field record by its first word too,
+// like every other email.
 //
 // The one interface fact these tests rely on is the shared piece,
 // `greetingName(who)` in netlify/functions/lib/greeting.mjs: it takes a
@@ -396,9 +397,6 @@ const GREETERS = {
   },
   creditGranted: {
     opens: hi,
-    // On `next` it reads only a stored first name (lib/credit-notice.mjs),
-    // so a record from before the split reads "Hi,". A2 keeps that.
-    oneField: "Hi,",
     async make(who) {
       const stores = testStores();
       const stored = await account(stores, who);
@@ -425,9 +423,7 @@ const assertGreetsBy = async ([email, greeter], [label, who, name]) => {
   const made = await greeter.make(who);
   const what = `${email}, ${label}`;
 
-  if (who === ONE_FIELD && greeter.oneField) {
-    assertOpens(made.mail, greeter.oneField, what);
-  } else if (name) {
+  if (name) {
     assertOpens(made.mail, greeter.opens(name), what);
   } else if (made.who && made.who.lastName) {
     // No name to greet by: never the last name in its place (#496).
@@ -701,8 +697,8 @@ const NO_NAME = [["a last name alone", LAST_ONLY],
 // How an email opens with no name to greet by, in the form `next`'s
 // emails already use: "Hi," for "Hi NAME,", and for "NAME, we added"
 // the gift card email's "We added" (lib/giftcard-mail.mjs), the
-// sentence without the name. orderConfirmed's "Thanks, NAME." has no
-// such form yet and is left out (a question for James).
+// sentence without the name. orderConfirmed's "Thanks." (James's B,
+// 2026-12-21) is checked in test/greeting-decisions.test.mjs.
 const OPENS_BARE = {
   orderChanged: "Your order has been updated.",
   "gift card: added": "We added",

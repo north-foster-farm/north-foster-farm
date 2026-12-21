@@ -553,7 +553,8 @@ const instructions = (order) => {
 // The opening of a confirmation: the payment, or with nothing paid in
 // money, no payment at all, never one of $0 (#1029).
 const confirmedOpening = (order) => {
-  const thanks = `Thanks, ${greetingName(order.customer)}.`;
+  const name = greetingName(order.customer);
+  const thanks = name ? `Thanks, ${name}.` : "Thanks.";
   const total = dollars(order.totals.total);
 
   if (!order.totals.total) {
