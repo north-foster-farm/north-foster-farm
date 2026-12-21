@@ -551,6 +551,7 @@
         "e2e/giftcards-cart-anonymous.spec.mjs",
         "e2e/giftcards-cart-2.spec.mjs",
         "e2e/giftcards-cart-4.spec.mjs",
+        "e2e/giftcards-tier.spec.mjs",
         "e2e/dialog-close.spec.mjs",
         "e2e/dialog-close-lapsed.spec.mjs",
         "e2e/gift-preset.spec.mjs",
@@ -667,7 +668,8 @@
         "e2e/giftcards-cart.spec.mjs",
         "e2e/giftcards-ui-signoff.spec.mjs",
         "e2e/giftcards-cart-anonymous.spec.mjs",
-        "e2e/giftcards-cart-2.spec.mjs"
+        "e2e/giftcards-cart-2.spec.mjs",
+        "e2e/giftcards-tier.spec.mjs"
       ],
       "pages": [
         "/order/"
@@ -2598,6 +2600,14 @@
       ],
       "specs": [
         "e2e/giftcards-cart-2.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-tier.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-tier.spec.mjs"
       ]
     },
     {

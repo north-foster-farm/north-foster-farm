@@ -5,11 +5,10 @@
 //
 // The boxes ask for a staging cart. These run against whatever site
 // Playwright's baseURL names, so `bin/nff e2e` on staging walks the
-// boxes as written, and the local build checks the same page. The name
-// keeps this file out of the Playwright run, which takes *.spec.mjs,
-// until it is renamed to giftcards-tier.spec.mjs. Written by the test
-// author, before anyone runs it. What each test expects is the
-// contract.
+// boxes as written, and the local build checks the same page. Written
+// by the test author, before anyone ran it, and turned on by its
+// implementer by renaming it from giftcards-tier.criteria.mjs. What
+// each test expects is the contract.
 //
 // No order is sent: each test fills the cart and reads it. The tiers
 // come from data/delivery.json for today, through the same `moneyOn` as
