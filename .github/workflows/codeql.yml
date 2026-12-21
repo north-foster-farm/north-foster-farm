@@ -79,13 +79,13 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: node bin/codeql/gate.mjs seen
 
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         if: steps.seen.outputs.seen != 'true'
         with:
           languages: javascript-typescript
           build-mode: none
 
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         if: steps.seen.outputs.seen != 'true'
         with:
           category: /language:javascript-typescript
