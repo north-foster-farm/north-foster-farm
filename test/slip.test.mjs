@@ -27,6 +27,20 @@ const text = (list, cover = false) => packetPdf({
 }).toString("latin1");
 const farmCopy = `(${FARM_COPY.replace("·", "\\267")})`;
 
+// A font's table tags, sorted, less the three that hold only hinting
+// (#1122). A TrueType file's directory starts at byte 12, 16 bytes to
+// a table, its count at byte 4; a WOFF's at 44, 20 to a table, its
+// count at 12.
+const HINTING = ["fpgm", "prep", "cvt "];
+const tagsOf = (b, from, step) => {
+  const count = b.readUInt16BE(from === 12 ? 4 : 12);
+  const at = (i) => from + i * step;
+
+  return Array.from({ length: count },
+    (_, i) => b.toString("latin1", at(i), at(i) + 4))
+    .filter((t) => !HINTING.includes(t)).sort();
+};
+
 describe("the slip's embedded files", () => {
   it("match the fonts and logos they come from", () => {
     const module = readFileSync(
@@ -41,9 +55,9 @@ describe("the slip's embedded files", () => {
     const font = readWoff(woff);
 
     assert.equal(font.name, "Aller");
-    assert.equal(font.file.length, woff.readUInt32BE(16),
-      "the size the WOFF header gives");
     assert.equal(font.file.toString("latin1", 0, 4), "\0\x01\0\0");
+    assert.deepEqual(tagsOf(font.file, 12, 16), tagsOf(woff, 44, 20),
+      "the tables the WOFF holds, the hinting tables (#1122) aside");
     assert.ok(font.advance(0x41) > 0);
     assert.notEqual(font.advance(0xb7), font.advance(0xffff),
       "the middle dot has its own glyph");
