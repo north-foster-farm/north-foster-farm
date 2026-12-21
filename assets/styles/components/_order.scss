@@ -1182,12 +1182,22 @@
   }
 
   // The gift card dialog's chosen amount, drawn from its aria-pressed
-  // alone (#1130, #505): filled as Bootstrap's active outline button,
-  // so it shows with no focus or pointer on it.
+  // alone (#1130, #505), so it shows with no focus or pointer on it.
+  // It is filled with its own primary and set in white, as stock
+  // Bootstrap draws an active outline button: the site's press tint
+  // (_global) is too faint to tell one of four apart. It keeps the
+  // site's press, a pixel's lift and the press shadow, and holds them
+  // under a hover. Reduced motion drops the lift, as _global does.
   .order-gift-preset[aria-pressed="true"] {
-    border-color: var(--bs-btn-active-border-color);
-    background-color: var(--bs-btn-active-bg);
-    color: var(--bs-btn-active-color);
+    border-color: var(--bs-btn-color);
+    background-color: var(--bs-btn-color);
+    color: var(--bs-white);
+    transform: translateY(-1px);
+    box-shadow: $btn-press-shadow;
+
+    @media (prefers-reduced-motion: reduce) {
+      transform: none;
+    }
   }
 
   // The gift card dialog's error, under the field it is about or, when
