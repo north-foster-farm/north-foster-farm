@@ -83,14 +83,25 @@ test("the told notice leaves the record, and a resend keeps its key",
     const stores = await account();
     const sent = [];
     const mail = async (m) => sent.push(m);
+    const failing = async (m) => {
+      sent.push(m);
+      throw new Error("mail is down");
+    };
 
     await addPerk(stores, PAT, "friends", { now });
     assert.equal(await tellPerks(stores, PAT, { now, env, mail }), 0,
       "not due yet");
+    await assert.rejects(tellPerks(stores, PAT, {
+      now, env, mail: failing, force: true,
+    }), /mail is down/);
+    assert.notEqual(await noticeOf(stores), undefined, "left open");
     assert.equal(await tellPerks(stores, PAT, {
       now, env, mail, force: true,
     }), 1);
     assert.equal(await noticeOf(stores), undefined);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[1].idempotencyKey, sent[0].idempotencyKey,
+      "the resend keeps its key");
     assert.match(sent[0].idempotencyKey, /^perk-added\/[A-Za-z0-9_-]{43}\//);
     assert.ok(!sent[0].idempotencyKey.includes(PAT), "no address in it");
   });

@@ -2203,6 +2203,10 @@ const run = async () => {
   case "passes revoke":
     return out(`Revoked ${(await passes.revokePass(stores, rest[0])).code}.`);
   case "perks add": {
+    if (flags.now !== undefined && flags.now !== true) {
+      throw new Error("--now takes no value. Give it bare: --now.");
+    }
+
     const r = await perks.addPerk(stores, rest[0], rest[1], {
       start: flags.start || null, end: flags.end || null,
       by: userInfo().username, owner: flagOn(flags.owner),
@@ -2211,7 +2215,7 @@ const run = async () => {
     // and never for a perk added under --no-email.
     const { tellPerks } = await import(
       "../netlify/functions/lib/perk-notice.mjs");
-    const told = flagOn(flags.now)
+    const told = flags.now === true
       && await tellPerks(stores, rest[0], { force: true });
 
     return out(`Added ${r.perk.type} for ${rest[0]}, from ${r.perk.start}${
