@@ -3,14 +3,20 @@
 // the words for several perks, and an end date.
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
+import terms from "../data/delivery.json" with { type: "json" };
+import { perkName } from "../assets/scripts/order/lib/perks.mjs";
 import { entry } from "../netlify/functions/lib/library.mjs";
 import {
   perkAdded, perkBenefits,
 } from "../netlify/functions/lib/perk-mail.mjs";
 import { mailLinks } from "../netlify/functions/lib/site.mjs";
 
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const links = mailLinks({ URL: "https://x" });
 
 test("each benefit comes from what the perks do, listed once", () => {
@@ -43,6 +49,19 @@ test("a perk with a last day says so", () => {
   assert.match(m.text, /^Go to your account: https:\/\/x\/account\/$/m);
   assert.match(m.text, /^Browse our catalog: https:\/\/x\/order\/$/m);
 });
+
+test("the perk names are read from their one owner, never copied",
+  () => {
+    const source = readFileSync(join(root,
+      "netlify/functions/lib/perk-mail.mjs"), "utf8");
+
+    for (const type of ["free-delivery", "minimum-waived"]) {
+      assert.ok(!source.includes(`"${perkName(type)}"`), type);
+    }
+    assert.ok(!source.includes(`"${terms.money.friendsAndFam.label}"`));
+    assert.match(perkAdded([{ type: "minimum-waived" }], { links }).text,
+      new RegExp(`the ${perkName("minimum-waived")} perk`));
+  });
 
 test("the staging library holds the perk email, waiting on James", () => {
   const e = entry("perk-added");
