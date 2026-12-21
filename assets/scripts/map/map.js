@@ -35,6 +35,8 @@
 // a drag once zoomed. At full size a swipe still scrolls the page.
 //
 // Wording is a draft for James (#138, #214).
+//
+// Length limits: exception on #791 (Rule exceptions log) until #1131.
 
 import { Camera } from "./camera.js";
 import { drawTag, drawTip, standOn } from "./draw.js";

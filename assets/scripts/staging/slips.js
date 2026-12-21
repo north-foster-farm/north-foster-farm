@@ -8,6 +8,8 @@
 //
 // #slip=<id> on any page opens the view at that page; #slips opens it
 // at the top.
+//
+// Length limits: exception on #791 (Rule exceptions log) until #1131.
 
 import { downRem } from "../utils/breakpoints.mjs";
 

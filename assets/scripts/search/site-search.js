@@ -12,6 +12,8 @@
 // the focus in the field, which folds away once the focus leaves it
 // (_search.scss); typing there opens search again, and a second Esc
 // closes it and hands the focus back to the magnifier.
+//
+// Length limits: exception on #791 (Rule exceptions log) until #1131.
 
 import { index, search } from "./match.js";
 import { readStock } from "./live-stock.js";
