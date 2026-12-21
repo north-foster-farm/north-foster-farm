@@ -56,8 +56,10 @@
   // A held-out criteria file is written before the code it tests and
   // imports a module that does not exist yet; it is outside npm test
   // and the build until its implementer renames it (#791 c7106666783).
-  // e2e/ holds no such file yet; Knip flags a pattern that matches none.
-  "ignore": ["test/**/*.criteria.mjs"],
+  // A held-out e2e spec is the same, until it is renamed to .spec.mjs
+  // (2026-12-21, #1090: the first one). Knip hints at a pattern that
+  // matches no file.
+  "ignore": ["test/**/*.criteria.mjs", "e2e/**/*.criteria.mjs"],
   // Hugo's css.PostCSS (layouts/partials/head/styles.html) runs
   // postcss-cli's binary; no script names it.
   "ignoreDependencies": ["postcss-cli"],
