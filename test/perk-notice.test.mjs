@@ -153,6 +153,28 @@ test("a notice closed with nothing to tell is logged, the address masked",
     assert.doesNotMatch(lines.join("\n"), /pat\.example@example\.com/i);
   });
 
+test("the email's start day is judged on the day it is sent",
+  async (t) => {
+    capture(t);
+
+    const later = new Date("2030-01-10T15:00:00.000Z");
+    const told = async (start) => {
+      const stores = await account();
+      const sent = [];
+
+      await addPerk(stores, PAT, "friends", { now: later, start });
+      await tellPerks(stores, PAT, {
+        now: later, env, force: true, mail: async (m) => sent.push(m),
+      });
+
+      return sent[0].text;
+    };
+
+    assert.match(await told("2030-01-11"), /January 11, 2030/);
+    assert.doesNotMatch(await told("2030-01-10"), /January 10, 2030/,
+      "a perk starting that day has begun");
+  });
+
 // A grant made under `bin/nff --no-email`, which withholds customer
 // email for the one command. The jobs that run later run without it.
 const quietGrant = async (stores, type, when = now) => {

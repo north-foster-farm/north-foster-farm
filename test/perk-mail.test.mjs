@@ -71,3 +71,16 @@ test("the staging library holds the perk email, waiting on James", () => {
   assert.equal(e.build(links).subject, "We added a perk to your account");
   assert.ok(entry("perks-added"));
 });
+
+// The start-day line's wording is a draft, so only its date is held.
+test("a perk that starts after the day it is told gives its start day",
+  () => {
+    const day = "2026-12-22";
+    const text = (start) => perkAdded([{ type: "friends", start }],
+      { links, day }).text;
+
+    assert.match(text("2027-03-03"), /March 3, 2027/);
+    assert.match(text("2026-12-23"), /December 23, 2026/);
+    assert.doesNotMatch(text(day), /December 22, 2026/, "starts today");
+    assert.doesNotMatch(text("2026-12-01"), /December 1, 2026/, "begun");
+  });

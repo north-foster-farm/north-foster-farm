@@ -96,10 +96,12 @@ const close = async (stores, email, { told, by, emailed }) => {
   });
 };
 
-const send = async (customer, perks, { notice, mail, env, stores }) => {
+const send = async (customer, perks, { notice, mail, env, stores, now }) => {
   await mail({
     to: customer.email,
-    ...perkAdded(perks, { name: customer, links: mailLinks(env) }),
+    ...perkAdded(perks, {
+      name: customer, links: mailLinks(env), day: today(now, terms.timeZone),
+    }),
     idempotencyKey: `perk-added/${addressHash(customer.email)}/${
       notice.changedAt}`,
   }, { env, stores });
@@ -126,7 +128,9 @@ export const tellPerks = async (stores, email, {
   const perks = newPerks(customer, notice, now);
   const emailed = perks.length > 0;
 
-  if (emailed) await send(customer, perks, { notice, mail, env, stores });
+  if (emailed) {
+    await send(customer, perks, { notice, mail, env, stores, now });
+  }
   await close(stores, customer.email, { told: notice, by, emailed });
 
   return emailed ? 1 : 0;
