@@ -10,7 +10,7 @@ import {
 } from "./support/order.mjs";
 
 // The minimum in force on the day the spec runs (#362): $50 from
-// 2027-01-01. Five dozen eggs ($35) is short of either.
+// 2027-02-01. Five dozen eggs ($35) is short of either.
 const { deliveryMinimum: MINIMUM } = moneyOn(terms.money,
   today(new Date(), terms.timeZone));
 const SHORT = `Delivery requires $${MINIMUM} or more after discounts.`;

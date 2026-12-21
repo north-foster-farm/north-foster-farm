@@ -13,7 +13,7 @@ const catalog = JSON.parse(readFileSync(
   new URL("../data/catalog.json", import.meta.url), "utf8"
 ));
 // The delivery minimum in force on the day the spec runs: $50 from
-// 2027-01-01 (data/delivery.json, money.changes).
+// 2027-02-01 (data/delivery.json, money.changes).
 const MINIMUM = `$${moneyFor(TODAY).deliveryMinimum}`;
 
 test.describe("order page", () => {

@@ -20,7 +20,7 @@ e2e/contact.spec.mjs #411
 e2e/policies.spec.mjs #415 #416
 e2e/order-page.spec.mjs #413
 e2e/missed-delivery.spec.mjs #304 #444
-# The $40 delivery minimum becomes $50 on 2027-01-01:
+# The $40 delivery minimum becomes $50 on 2027-02-01:
 e2e/forms.spec.mjs #362
 e2e/pricing.spec.mjs #362
 e2e/home.spec.mjs #362 #417

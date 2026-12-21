@@ -11,7 +11,7 @@ import { wordGaps } from "./support/gaps.mjs";
 import { expect, test } from "./support/order.mjs";
 
 // The delivery figures the build printed, from the same money.html
-// rule the page uses (#362): the minimum is $50 from 2027-01-01.
+// rule the page uses (#362): the minimum is $50 from 2027-02-01.
 const MONEY = moneyOn(terms.money, today(new Date(), terms.timeZone));
 
 const INVOICE_ERA = /invoice|payment link|pay to confirm/i;

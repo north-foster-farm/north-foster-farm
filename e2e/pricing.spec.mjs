@@ -5,7 +5,7 @@
 // these check that the page says them.
 //
 // The figures come from data/delivery.json for the day (#362): on
-// 2027-01-01 the minimum goes to $50 and the $50 tier ends. The tests
+// 2027-02-01 the minimum goes to $50 and the $50 tier ends. The tests
 // that read the money rules run once for each of DAYS
 // (support/money-day.mjs): today, on the real clock, and the first
 // day of every change still to come, with the site's clock moved to

@@ -20,7 +20,7 @@ import { withScope } from "./support/stock.mjs";
 const UPDATED = "Your order is updated";
 
 // One dozen is $7: enough to clear the delivery minimum in force on
-// the day the spec runs ($50 from 2027-01-01), less any bulk tier they
+// the day the spec runs ($50 from 2027-02-01), less any bulk tier they
 // reach, in cents. Six on $40, eight on $50, and neither reaches a
 // tier.
 const MONEY = moneyFor(TODAY);

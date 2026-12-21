@@ -20,14 +20,14 @@ const index = indexCatalog(catalog);
 const EGG = "NFF-CHK-EGG-LG"; // $7
 const CHICKEN = "NFF-CHK-WHL-35-39"; // $30
 
-const NEW_YEAR = "2027-01-01";
-const before = instant("2026-12-31", 23, 59, "America/New_York");
-const after = instant(NEW_YEAR, 0, 0, "America/New_York");
+const CHANGE_DAY = "2027-02-01";
+const before = instant("2027-01-31", 23, 59, "America/New_York");
+const after = instant(CHANGE_DAY, 0, 0, "America/New_York");
 
-describe("the 1 January 2027 money changes", () => {
-  it("stay off through 31 December and come on with the day", () => {
-    const old = moneyOn(terms.money, "2026-12-31");
-    const now = moneyOn(terms.money, NEW_YEAR);
+describe("the 1 February 2027 money changes", () => {
+  it("stay off through 31 January and come on with the day", () => {
+    const old = moneyOn(terms.money, "2027-01-31");
+    const now = moneyOn(terms.money, CHANGE_DAY);
 
     assert.equal(old.deliveryMinimum, 40);
     assert.deepEqual(old.bulkTiers.map((t) => t.threshold),
@@ -45,31 +45,31 @@ describe("the 1 January 2027 money changes", () => {
       money: moneyOn(terms.money, day),
     });
 
-    // $60: $5 off in 2026, nothing from the new year.
-    assert.equal(at("2026-12-31", 2).discountAmount, 500);
-    assert.equal(at(NEW_YEAR, 2).discountAmount, 0);
+    // $60: $5 off in January, nothing from February.
+    assert.equal(at("2027-01-31", 2).discountAmount, 500);
+    assert.equal(at(CHANGE_DAY, 2).discountAmount, 0);
 
     // $150 is still free delivery, with its $15 tier on top of it.
-    const free = at(NEW_YEAR, 5);
+    const free = at(CHANGE_DAY, 5);
 
     assert.equal(free.deliveryFee, 0);
     assert.equal(free.discountAmount, 1500);
-    assert.equal(at(NEW_YEAR, 4).deliveryFee, 500, "$120 pays the fee");
-    assert.equal(at(NEW_YEAR, 4).discountAmount, 1000);
+    assert.equal(at(CHANGE_DAY, 4).deliveryFee, 500, "$120 pays the fee");
+    assert.equal(at(CHANGE_DAY, 4).discountAmount, 1000);
   });
 
   it("raise the delivery minimum to $50 after discounts", () => {
     const totals = (qty) => computeTotals({
       lines: [{ sku: EGG, qty }], method: "delivery", index,
-      money: moneyOn(terms.money, NEW_YEAR),
+      money: moneyOn(terms.money, CHANGE_DAY),
     });
 
-    assert.ok(!meetsMinimum(totals(7), moneyOn(terms.money, NEW_YEAR)),
+    assert.ok(!meetsMinimum(totals(7), moneyOn(terms.money, CHANGE_DAY)),
       "$49");
-    assert.ok(meetsMinimum(totals(8), moneyOn(terms.money, NEW_YEAR)),
+    assert.ok(meetsMinimum(totals(8), moneyOn(terms.money, CHANGE_DAY)),
       "$56");
-    assert.ok(meetsMinimum(totals(6), moneyOn(terms.money, "2026-12-31")),
-      "$42 passes in 2026");
+    assert.ok(meetsMinimum(totals(6), moneyOn(terms.money, "2027-01-31")),
+      "$42 passes in January");
   });
 
   it("decide a delivery order the server takes, by the day it is placed",
@@ -81,7 +81,7 @@ describe("the 1 January 2027 money changes", () => {
         },
         lines: [{ sku: EGG, qty }],
         fulfilment: {
-          method: "delivery", date: "2027-01-07",
+          method: "delivery", date: "2027-02-04",
           delivery: {
             address1: "1 Main St", town: "Foster", zip: "02825",
             cooler: "Side porch",
@@ -109,16 +109,16 @@ describe("the 1 January 2027 money changes", () => {
 });
 
 describe("the reminder to remove the POS discount", () => {
-  it("shows from 20 December until two weeks past the change", () => {
-    assert.deepEqual(remindersOn("2026-12-19"), []);
-    assert.equal(remindersOn("2026-12-20").length, 1);
-    assert.equal(remindersOn("2026-12-31").length, 1);
-    assert.equal(remindersOn("2027-01-15").length, 1);
-    assert.deepEqual(remindersOn("2027-01-16"), []);
+  it("shows from 20 January until two weeks past the change", () => {
+    assert.deepEqual(remindersOn("2027-01-19"), []);
+    assert.equal(remindersOn("2027-01-20").length, 1);
+    assert.equal(remindersOn("2027-01-31").length, 1);
+    assert.equal(remindersOn("2027-02-15").length, 1);
+    assert.deepEqual(remindersOn("2027-02-16"), []);
   });
 
   it("names the discount, the minimum and the point of sale", () => {
-    const [text] = remindersOn("2026-12-20");
+    const [text] = remindersOn("2027-01-20");
 
     assert.match(text, /\$5 off at \$50 discount ends/);
     assert.match(text, /delivery minimum becomes \$50/);
@@ -129,11 +129,11 @@ describe("the reminder to remove the POS discount", () => {
     const stats = {};
     const links = { site: "https://x" };
     const report = (reminders) => farmMorningReport(stats, [], {
-      date: "2026-12-21", links, reminders,
+      date: "2027-01-21", links, reminders,
     });
 
-    assert.match(report(remindersOn("2026-12-21")).text, /Reminders/);
-    assert.doesNotMatch(report(remindersOn("2026-12-19")).text,
+    assert.match(report(remindersOn("2027-01-21")).text, /Reminders/);
+    assert.doesNotMatch(report(remindersOn("2027-01-19")).text,
       /Reminders/);
   });
 });
@@ -158,18 +158,18 @@ describe("the build the jobs start on the day", () => {
 
   it("waits for the day, posts once, and not again", async () => {
     const stores = testStores();
-    const eve = await run(stores, instant("2026-12-31", 23, 50,
+    const eve = await run(stores, instant("2027-01-31", 23, 50,
       "America/New_York"));
 
     assert.deepEqual(eve.posts, []);
 
-    const day = await run(stores, instant(NEW_YEAR, 0, 10,
+    const day = await run(stores, instant(CHANGE_DAY, 0, 10,
       "America/New_York"));
 
     assert.deepEqual(day.posts, [[HOOK, "POST"]]);
-    assert.deepEqual(day.report.rebuilt, [NEW_YEAR]);
+    assert.deepEqual(day.report.rebuilt, [CHANGE_DAY]);
 
-    const later = await run(stores, instant(NEW_YEAR, 9, 0,
+    const later = await run(stores, instant(CHANGE_DAY, 9, 0,
       "America/New_York"));
 
     assert.deepEqual(later.posts, []);
@@ -178,26 +178,26 @@ describe("the build the jobs start on the day", () => {
   it("tries again after a hook that failed, and gives up after a week",
     async () => {
       const stores = testStores();
-      const down = await run(stores, instant(NEW_YEAR, 0, 10,
+      const down = await run(stores, instant(CHANGE_DAY, 0, 10,
         "America/New_York"), { ok: false });
 
       assert.equal(down.posts.length, 1);
       assert.deepEqual(down.report.rebuilt, []);
       assert.ok(down.report.errors.some((e) => e.step === "rebuild"));
 
-      const up = await run(stores, instant(NEW_YEAR, 0, 25,
+      const up = await run(stores, instant(CHANGE_DAY, 0, 25,
         "America/New_York"));
 
       assert.equal(up.posts.length, 1);
 
-      const old = await run(testStores(), instant("2027-01-09", 9, 0,
+      const old = await run(testStores(), instant("2027-02-09", 9, 0,
         "America/New_York"));
 
       assert.deepEqual(old.posts, [], "too late to matter");
     });
 
   it("does nothing without a hook", async () => {
-    const none = await run(testStores(), instant(NEW_YEAR, 0, 10,
+    const none = await run(testStores(), instant(CHANGE_DAY, 0, 10,
       "America/New_York"), { hook: "" });
 
     assert.deepEqual(none.posts, []);
@@ -214,7 +214,7 @@ describe("a change to an order placed before the day", () => {
       },
       lines: [{ sku: EGG, qty: 6 }],
       fulfilment: {
-        method: "delivery", date: "2027-01-07",
+        method: "delivery", date: "2027-02-04",
         delivery: {
           address1: "1 Main St", town: "Foster", zip: "02825",
           cooler: "Side porch",
@@ -222,9 +222,9 @@ describe("a change to an order placed before the day", () => {
       },
     }, { index, terms, now: after, placed });
 
-    // $42 meets the 2026 minimum, not the 2027 one.
-    assert.ok(edit("2026-12-20T15:00:00Z").ok);
+    // $42 meets the January minimum, not the February one.
+    assert.ok(edit("2027-01-20T15:00:00Z").ok);
     assert.equal(edit(undefined).status, 422);
-    assert.equal(edit("2027-01-02T15:00:00Z").status, 422);
+    assert.equal(edit("2027-02-02T15:00:00Z").status, 422);
   });
 });

@@ -15,7 +15,7 @@ const dayOf = ({ now, placed, timeZone }) => today(
   placed ? new Date(placed) : now, timeZone
 );
 
-// The prices in force today in the farm's zone, so the 1 January
+// The prices in force today in the farm's zone, so the 1 February
 // changes (data/delivery.json, money.changes) arrive with the day;
 // an order being changed keeps those of the day it was placed.
 export const pricesOn = ({ money, now, placed, timeZone }) => moneyOn(

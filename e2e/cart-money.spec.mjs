@@ -50,7 +50,7 @@ test("the badges show whatever the way", async ({ page }) => {
 // "Delivery" lights at the minimum and "Free delivery" at the waiver,
 // each a badge of its own, on a pickup too (#278, item 6). Wings are
 // $10, and the minimum is the one in force on the day the spec runs
-// ($50 from 2027-01-01).
+// ($50 from 2027-02-01).
 const AT_MINIMUM = Math.ceil(moneyFor(TODAY).deliveryMinimum / 10);
 
 for (const [wings, delivery, free] of [
@@ -119,7 +119,7 @@ for (const width of [320, 360, 390, 414, 430]) {
 }
 
 // The first bulk tier on the day the spec runs: $50, then $100 from
-// 2027-01-01, when money.changes drops the $50 tier and the page takes
+// 2027-02-01, when money.changes drops the $50 tier and the page takes
 // its badge out (cart/badges.js, setMoney). Wings ($10) and a dozen
 // eggs ($7) come to less than a pack of drums ($8) short of it: $47
 // for $50, $97 for $100.
