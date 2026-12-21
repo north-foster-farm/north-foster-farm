@@ -1,13 +1,14 @@
 {{ define "main" }}
   {{/* #1029: a card's link opens here with its code after the #, which
        never reaches a server. scripts/gift-cards/main.js reads it,
-       keeps it in this tab, and drops it from the address bar. The
+       keeps it in this browser for a sign-in link's lifetime (#1095,
+       data-gift-keep-minutes), and drops it from the address bar. The
        wording is the copy deck's draft for James (D). */}}
   {{/* Laid out as a sibling of the account tabs (James, 2026-12-16):
        the account column, its gap and its section headings
        (_account.scss), the fields left in it as the account forms
        are. */}}
-  <section class="{{ .Type }} account">
+  <section class="{{ .Type }} account" data-gift-keep-minutes="{{ hugo.Data.accounts.signInLinkMinutes }}">
     <div class="page container py-5">
       <div class="account-wide mb-5">
         {{ partial "page-heading.html" . }}

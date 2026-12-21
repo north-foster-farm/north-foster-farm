@@ -1,9 +1,10 @@
 // The redeem page, /gift-cards/redeem/ (#1029). A card's link carries
 // its code after the #, which no server sees. The code is kept in this
-// tab (sessionStorage), so a visitor who signs in comes back to it, and
-// the # is dropped from the address bar. The card shows at once from
-// the balance endpoint. Signed in, the add field takes it. Signed out,
-// the sign-in form (scripts/login/main.js) sends a link back here.
+// browser for a sign-in link's lifetime (kept.mjs, #1095), so a
+// visitor who signs in comes back to it, even in a new tab, and the #
+// is dropped from the address bar. The card shows at once from the
+// balance endpoint. Signed in, the add field takes it. Signed out, the
+// sign-in form (scripts/login/main.js) sends a link back here.
 
 import "../login/main.js";
 import { dollars } from "../order/lib/totals.mjs";
@@ -11,36 +12,36 @@ import { me } from "../session/session.js";
 import { api } from "../utils/api.js";
 import { isBusy, whileBusy } from "../utils/busy-button.js";
 import { wireAdd } from "./add.js";
+import { keepCode, keptCode } from "./kept.mjs";
 
-const KEY = "nff-gift-code";
+// The hold's terms: this browser's localStorage, now, and the sign-in
+// link's lifetime, which the page carries (layouts/gift-cards).
+const hold = (page) => ({
+  storage: () => window.localStorage,
+  now: Date.now(),
+  minutes: Number(page.dataset.giftKeepMinutes),
+});
 
-const stored = () => {
-  try {
-    return sessionStorage.getItem(KEY) || "";
-  } catch {
-    return "";
-  }
-};
+const keep = (page, code) => keepCode(hold(page), code);
 
-const keep = (code) => {
-  try {
-    if (code) sessionStorage.setItem(KEY, code);
-    else sessionStorage.removeItem(KEY);
-  } catch {
-    // The code stays on the page all the same.
-  }
-};
-
-// The code from the link, once, or the one this tab kept.
-const codeOf = () => {
+// The code from the link, once, or the one this browser kept.
+const codeOf = (page) => {
   const fromLink = decodeURIComponent(location.hash.slice(1)).trim();
 
   if (fromLink) {
-    keep(fromLink);
+    keep(page, fromLink);
     history.replaceState(null, "", location.pathname + location.search);
   }
 
-  return fromLink || stored();
+  return fromLink || keptCode(hold(page));
+};
+
+// Asking for a sign-in link starts the link's lifetime, so the code is
+// kept again for as long.
+const keepWhileSigningIn = (page, code) => {
+  const form = page.querySelector("#login-form");
+
+  if (form) form.addEventListener("submit", () => keep(page, code));
 };
 
 const balanceOf = (code) => api("/api/gift-cards/balance", {
@@ -90,7 +91,7 @@ const start = async () => {
 
   if (!page) return;
 
-  const code = codeOf();
+  const code = codeOf(page);
 
   wireCheck(page);
   if (code) {
@@ -103,6 +104,7 @@ const start = async () => {
 
   if (!who.signedIn) {
     page.querySelector("[data-gift-signed-out]").hidden = !code;
+    if (code) keepWhileSigningIn(page, code);
 
     return;
   }
@@ -110,7 +112,7 @@ const start = async () => {
   const signedIn = page.querySelector("[data-gift-signed-in]");
   const wired = wireAdd(signedIn, {
     added: () => {
-      keep("");
+      keep(page, "");
       page.querySelector("[data-gift-order]").hidden = false;
     },
   });
