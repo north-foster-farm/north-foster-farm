@@ -1181,6 +1181,15 @@
     padding: 1.5rem;
   }
 
+  // The gift card dialog's chosen amount, drawn from its aria-pressed
+  // alone (#1130, #505): filled as Bootstrap's active outline button,
+  // so it shows with no focus or pointer on it.
+  .order-gift-preset[aria-pressed="true"] {
+    border-color: var(--bs-btn-active-border-color);
+    background-color: var(--bs-btn-active-bg);
+    color: var(--bs-btn-active-color);
+  }
+
   // The gift card dialog's error, under the field it is about or, when
   // it is about none, above the buttons (James, 2026-12-16).
   .order-gift-error {
