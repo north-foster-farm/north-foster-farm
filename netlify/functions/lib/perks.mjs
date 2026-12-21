@@ -15,7 +15,7 @@ import { normalizeEmail, validEmail } from "./auth.mjs";
 import { now as clock } from "./clock.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
-import { noticeAfter } from "./perk-notice.mjs";
+import { grantMark, noticeAfter } from "./perk-notice.mjs";
 import { allCustomers, getCustomer, saveCustomer } from "./records.mjs";
 import terms from "./terms.mjs";
 
@@ -91,10 +91,11 @@ const holderFor = async (stores, address, type, now) => {
   return { customer, made: !existing };
 };
 
-// The perk a grant makes.
+// The perk a grant makes, marked `quiet` under --no-email
+// (lib/perk-notice.mjs).
 const grant = (type, { from, end, by, now }) => ({
   type, start: from, end: end || null, setBy: by || "cli",
-  setAt: now.toISOString(),
+  setAt: now.toISOString(), ...grantMark(),
 });
 
 // Where the open perk of `type` sits on the record, with a missing
@@ -145,7 +146,7 @@ export const addPerk = async (stores, email, type, {
   const perk = grant(type, { from, end, by, now });
 
   await saveChange(stores, customer, {
-    perks: [...perksOf(customer), perk], now, open: tell,
+    perks: [...perksOf(customer), perk], now, open: tell && !perk.quiet,
     line: {
       event: "perk.added", by: perk.setBy, record: maskEmail(address), type,
       start: perk.start, end: perk.end,

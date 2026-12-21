@@ -9,6 +9,9 @@ import {
 } from "../netlify/functions/lib/invites.mjs";
 import { runJobs } from "../netlify/functions/lib/jobs.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
+import {
+  withholdCustomerEmail,
+} from "../netlify/functions/lib/payments.mjs";
 import { tellPerks } from "../netlify/functions/lib/perk-notice.mjs";
 import { addPerk, removePerk } from "../netlify/functions/lib/perks.mjs";
 import {
@@ -148,4 +151,63 @@ test("a notice closed with nothing to tell is logged, the address masked",
     assert.equal(closed[0].before.since, now.toISOString());
     assert.equal(closed[0].after, null);
     assert.doesNotMatch(lines.join("\n"), /pat\.example@example\.com/i);
+  });
+
+// A grant made under `bin/nff --no-email`, which withholds customer
+// email for the one command. The jobs that run later run without it.
+const quietGrant = async (stores, type, when = now) => {
+  withholdCustomerEmail(true);
+  try {
+    await addPerk(stores, PAT, type, { now: when });
+  } finally {
+    withholdCustomerEmail(false);
+  }
+};
+
+test("--no-email with --now sends no perk email, then or later",
+  async (t) => {
+    capture(t);
+
+    const stores = await account();
+    const sent = [];
+
+    withholdCustomerEmail(true);
+    try {
+      await addPerk(stores, PAT, "friends", { now });
+      assert.equal(await tellPerks(stores, PAT, {
+        now, env, force: true, mail: async (m) => sent.push(m),
+      }), 0);
+    } finally {
+      withholdCustomerEmail(false);
+    }
+    assert.deepEqual(sent, [], "nothing at once");
+    assert.deepEqual(await perkMailAt(stores, new Date(+now + HOUR)), [],
+      "nothing from the jobs");
+  });
+
+test("--no-email without --now opens no notice the jobs send",
+  async (t) => {
+    capture(t);
+
+    const stores = await account();
+
+    await quietGrant(stores, "friends");
+    assert.equal(await noticeOf(stores), undefined);
+    assert.deepEqual(await perkMailAt(stores, new Date(+now + HOUR)), []);
+  });
+
+test("a perk added under --no-email is left out of an open notice",
+  async (t) => {
+    capture(t);
+
+    const stores = await account();
+
+    await addPerk(stores, PAT, "free-delivery", { now });
+    await quietGrant(stores, "minimum-waived", new Date(+now + 1000));
+
+    const sent = await perkMailAt(stores, new Date(+now + HOUR));
+
+    assert.equal(sent.length, 1, "the earlier perk is still told");
+    assert.match(sent[0].text, /Free delivery/);
+    assert.doesNotMatch(sent[0].text, /minimum/i);
   });

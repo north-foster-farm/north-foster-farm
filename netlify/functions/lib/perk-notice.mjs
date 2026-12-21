@@ -8,6 +8,9 @@
 // still apply or are still to come, so a perk removed before it goes
 // is left out, and a notice with nothing left to say closes unsent.
 // A perk granted before #1099 opened no notice and is never told.
+// Under `bin/nff --no-email` (lib/payments.mjs) a grant is marked
+// `quiet`: it opens no notice, no later email names it, and nothing is
+// sent at once.
 
 import {
   PERKS, perksOf,
@@ -17,6 +20,7 @@ import { addressHash } from "./address-key.mjs";
 import { log } from "./log.mjs";
 import { sendMail } from "./mail.mjs";
 import { maskEmail } from "./mask.mjs";
+import { customerEmailWithheld } from "./payments.mjs";
 import { perkAdded } from "./perk-mail.mjs";
 import { allCustomers, getCustomer, saveCustomer } from "./records.mjs";
 import { mailLinks } from "./site.mjs";
@@ -25,6 +29,10 @@ import terms from "./terms.mjs";
 // How long after an account's latest perk change its email goes
 // (James, 2026-12-17).
 export const PERK_WAIT = 30 * 60_000;
+
+// What a grant made now adds to its perk: `quiet` under --no-email.
+export const grantMark = () => (customerEmailWithheld()
+  ? { quiet: true } : {});
 
 const noticeOf = (customer) => (customer && customer.perkNotice
   && customer.perkNotice.since ? customer.perkNotice : null);
@@ -46,10 +54,11 @@ export const noticeAfter = (customer, change, { open = true } = {}) => {
 const isDue = (notice, now) =>
   now.getTime() - Date.parse(notice.changedAt) >= PERK_WAIT;
 
-// A perk the email names: added since the notice opened, not removed,
-// and not past its last day.
+// A perk the email names: added since the notice opened, not quiet,
+// not removed, and not past its last day.
 const isNew = (perk, notice, day) => !!PERKS[perk.type] && !perk.removedAt
-  && String(perk.setAt) >= notice.since && (!perk.end || perk.end >= day);
+  && !perk.quiet && String(perk.setAt) >= notice.since
+  && (!perk.end || perk.end >= day);
 
 const newPerks = (customer, notice, now) => {
   const day = today(now, terms.timeZone);
@@ -102,7 +111,8 @@ const send = async (customer, perks, { notice, mail, env, stores }) => {
 };
 
 // Tells the account its new perks if its notice is due, or at once
-// with `force`, and closes the notice. -> how many emails went, 0 or 1.
+// with `force`, and closes the notice. Under --no-email nothing goes
+// and the notice stays for the jobs. -> how many emails went, 0 or 1.
 export const tellPerks = async (stores, email, {
   now = new Date(), mail = sendMail, env = process.env, force = false,
   by = "cli",
@@ -110,7 +120,8 @@ export const tellPerks = async (stores, email, {
   const customer = await getCustomer(stores, email);
   const notice = noticeOf(customer);
 
-  if (!notice || !(force || isDue(notice, now))) return 0;
+  if (!notice || customerEmailWithheld()) return 0;
+  if (!(force || isDue(notice, now))) return 0;
 
   const perks = newPerks(customer, notice, now);
   const emailed = perks.length > 0;

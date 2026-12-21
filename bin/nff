@@ -67,12 +67,12 @@ import { USAGE as SUPPLY_USAGE, supplyCommand } from "./supply/waive.mjs";
 
 const USAGE = `Usage:
   --no-email skips a customer's transactional emails (an order's
-  notice, a cancellation, a refund, an address decision). Each unsent
-  email is noted on the order as suppressed (history
-  mail.suppressed.<name>), so the jobs never send it later. The
-  farm's own notices still go. It does not cover the retention and
-  farm-news emails, so jobs run, audience import and audience welcome
-  refuse it.
+  notice, a cancellation, a refund, an address decision, a perk's).
+  Each unsent email is noted on the order as suppressed (history
+  mail.suppressed.<name>), and a perk added is marked quiet, so the
+  jobs never send it later. The farm's own notices still go. It does
+  not cover the retention and farm-news emails, so jobs run, audience
+  import and audience welcome refuse it.
   bin/nff customers list              every customer. May clean up old
                                       copies of records (#758)
   bin/nff customers show <email>
@@ -963,8 +963,9 @@ if (flags.record && flags.record !== "false") {
 }
 
 // --no-email, on any command: no customer is sent an email (an order's
-// notice, an address decision, a refund's). Each send is noted on the
-// order as suppressed; the farm's own notices still go.
+// notice, an address decision, a refund's, a perk's). Each send is
+// noted on the order as suppressed, and a perk added is marked quiet
+// and never told (lib/perk-notice.mjs); the farm's own notices go.
 if (flags["no-email"] && flags["no-email"] !== "false") {
   const refusal = noEmailRefusal(words[0], words[1]);
 
@@ -2202,7 +2203,8 @@ const run = async () => {
       start: flags.start || null, end: flags.end || null,
       by: userInfo().username, owner: flagOn(flags.owner),
     });
-    // The perk email (#1099) goes with the jobs after the wait, or now.
+    // The perk email (#1099) goes with the jobs after the wait, or now,
+    // and never for a perk added under --no-email.
     const { PERK_WAIT, tellPerks } = await import(
       "../netlify/functions/lib/perk-notice.mjs");
     const told = flagOn(flags.now)
@@ -2211,8 +2213,9 @@ const run = async () => {
     return out(`Added ${r.perk.type} for ${rest[0]}, from ${r.perk.start}${
       r.perk.end ? ` through ${r.perk.end}` : " until removed"}${
       r.made ? ". Made their customer record" : ""}. ${told ? "Emailed."
-      : `The email goes ${PERK_WAIT / 60_000} minutes after the last ` +
-        "perk change."}`);
+      : r.perk.quiet ? "No email for it (--no-email)."
+        : `The email goes ${PERK_WAIT / 60_000} minutes after the last ` +
+          "perk change."}`);
   }
   case "perks list": {
     const list = await perks.listPerks(stores, {
