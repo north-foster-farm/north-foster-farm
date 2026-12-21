@@ -232,7 +232,8 @@ downloads this machine's archive, refuses it unless its checksum
 matches, and unpacks it into `node_modules/.dart-sass`, linked as
 `node_modules/.bin/sass`. npm scripts, the commit hook, the tests and
 `bin/dev` find that `sass` before Homebrew's. `bin/prod` on Netlify and
-`.github/actions/setup-hugo` in CI run the same script. To move to a
+`.github/actions/setup-hugo` in CI run the same script, and `bin/prod`
+then refuses a PATH that puts another `sass` first. To move to a
 new release, put its version and both archives' SHA-256 in
 `dart-sass.json` and run `npm install`.
 

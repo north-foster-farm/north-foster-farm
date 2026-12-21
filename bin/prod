@@ -3,7 +3,8 @@
 # dart-sass.json pins, in this repository's node_modules/.bin, through
 # bin/dart-sass.mjs. That script checks the archive's SHA-256 before it
 # unpacks anything, and does nothing when npm install already put the
-# pinned release there.
+# pinned release there. Then it refuses any other sass ahead of that one
+# on PATH, the PATH Hugo runs on next.
 
 set -eo pipefail
 
@@ -25,3 +26,19 @@ installed_version="$( \
   | cut -d'"' -f4 \
 )";
 echo "☞ sass --embedded --version: $installed_version"
+
+# Hugo runs in this shell's caller, on the same PATH, so the sass first
+# on it must be the pinned one.
+echo "☞ Checking the sass first on PATH..."
+pinned_version="$("$root/node_modules/.bin/sass" --version)"
+found="$(command -v sass || true)"
+found_version="$( { [ -n "$found" ] && "$found" --version; } 2>/dev/null \
+  || echo "none")"
+
+if [ "$found_version" != "$pinned_version" ]; then
+  echo >&2 "bin/prod: the sass first on PATH (${found:-none}) is Dart Sass" \
+    "$found_version, not the pinned $pinned_version. Put" \
+    "$root/node_modules/.bin first on PATH before the build runs Hugo."
+  exit 1
+fi
+echo "☞ $found is Dart Sass $found_version, the pinned release."

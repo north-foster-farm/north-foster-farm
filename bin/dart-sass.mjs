@@ -5,15 +5,18 @@
 // install and npm ci run it (the postinstall script), bin/prod runs it
 // on Netlify, and .github/actions/setup-hugo runs it in CI.
 //
-// It downloads the archive for this machine, refuses one whose SHA-256
-// differs from the pin before writing anything, and does nothing when
-// that archive is already unpacked. DART_SASS_BASE_URL replaces the
-// releases URL, for the tests.
+// It does nothing when that archive is already unpacked. Otherwise it
+// removes any other sass it installed, so a failed update leaves none,
+// downloads the archive for this machine, refuses one whose SHA-256
+// differs from the pin before writing anything, and unpacks it beside
+// node_modules/.dart-sass before renaming it into place.
+// DART_SASS_BASE_URL replaces the releases URL, for the tests.
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
-  existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync,
+  symlinkSync, writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 
@@ -24,6 +27,8 @@ const UNPACKED = join(MODULES, ".dart-sass");
 const MARKER = join(UNPACKED, "archive.sha256");
 const LINK = join(MODULES, ".bin", "sass");
 const RELEASES = "https://github.com/sass/dart-sass/releases/download";
+// The system's tar, never one a PATH puts first.
+const TAR = "/usr/bin/tar";
 const TIMEOUT = 120_000;
 
 // Dart Sass names its archives for macOS "macos", where Node says
@@ -79,32 +84,35 @@ const verify = (bytes, archive, url) => {
   }
 };
 
+// Any sass this script installed before, which is not the pinned one.
 const remove = () => {
   rmSync(LINK, { force: true });
   rmSync(UNPACKED, { recursive: true, force: true });
 };
 
 // The archive holds one folder, dart-sass/, whose launcher runs the
-// Dart VM and snapshot in src/ beside it, through any symlink.
-const unpack = (bytes, pin) => {
-  remove();
-  mkdirSync(UNPACKED, { recursive: true });
-  const tar = spawnSync("tar",
-    ["-xzf", "-", "--strip-components=1", "-C", UNPACKED],
-    { input: bytes, encoding: "utf8" });
-
+// Dart VM and snapshot in src/ beside it, through any symlink. It is
+// unpacked and checked in a folder beside node_modules/.dart-sass, then
+// renamed into place with its marker, so a half-unpacked one never is.
+const unpack = (bytes, pin, archive) => {
   mkdirSync(join(MODULES, ".bin"), { recursive: true });
-  symlinkSync(join("..", ".dart-sass", "sass"), LINK);
-  const version = versionOf(LINK);
+  const staged = mkdtempSync(`${UNPACKED}-`);
+  const tar = spawnSync(TAR,
+    ["-xzf", "-", "--strip-components=1", "-C", staged],
+    { input: bytes, encoding: "utf8" });
+  const version = versionOf(join(staged, "sass"));
 
   if (tar.status !== 0 || version !== pin.version) {
     const found = version ? `Dart Sass ${version}` : "a sass that won't run";
     const message = `the archive unpacked to ${found}, not Dart Sass ` +
-      `${pin.version}. ${tar.stderr ?? ""}`;
+      `${pin.version}. ${tar.stderr ?? tar.error?.message ?? ""}`;
 
-    remove();
+    rmSync(staged, { recursive: true, force: true });
     fail(message.trim());
   }
+  writeFileSync(join(staged, "archive.sha256"), `${archive.sha}\n`);
+  renameSync(staged, UNPACKED);
+  symlinkSync(join("..", ".dart-sass", "sass"), LINK);
 };
 
 const install = async () => {
@@ -114,13 +122,13 @@ const install = async () => {
   if (isUnpacked(pin, archive)) {
     return `Dart Sass ${pin.version} is already in node_modules/.bin.`;
   }
+  remove();
   const base = process.env.DART_SASS_BASE_URL || RELEASES;
   const url = `${base.replace(/\/+$/, "")}/${pin.version}/${archive.file}`;
   const bytes = await download(url);
 
   verify(bytes, archive, url);
-  unpack(bytes, pin);
-  writeFileSync(MARKER, `${archive.sha}\n`);
+  unpack(bytes, pin, archive);
 
   return `Dart Sass ${pin.version} installed in node_modules/.bin, its ` +
     "checksum matching dart-sass.json.";
