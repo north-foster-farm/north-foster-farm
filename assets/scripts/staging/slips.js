@@ -9,9 +9,9 @@
 // #slip=<id> on any page opens the view at that page; #slips opens it
 // at the top.
 
-import { down } from "../utils/breakpoints.mjs";
+import { downRem } from "../utils/breakpoints.mjs";
 
-const NARROW = down("md");
+const NARROW = downRem("md");
 const BASE = "/api/staging/slips";
 const TODAYS = {
   id: "today", name: "Today's packet",

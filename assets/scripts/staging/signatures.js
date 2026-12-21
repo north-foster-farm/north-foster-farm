@@ -10,7 +10,7 @@
 // #signature=<id> on any page opens the library at that variant;
 // #signatures opens it at the top.
 
-import { down } from "../utils/breakpoints.mjs";
+import { downRem } from "../utils/breakpoints.mjs";
 
 const PREVIEW = (html) => `<!doctype html><meta charset="utf-8">` +
   `<base target="_blank"><body style="margin:12px;background:#fff">${html}`;
@@ -18,7 +18,7 @@ const PREVIEW = (html) => `<!doctype html><meta charset="utf-8">` +
 const HINT = "Copy puts this signature on the clipboard as rich text, " +
   "with plain text beside it.";
 
-const NARROW = down("md");
+const NARROW = downRem("md");
 
 export const mountSignatures = ({ root, api, aloneUrl, onOpen }) => {
   const qs = (sel) => root.querySelector(sel);
