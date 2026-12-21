@@ -13,6 +13,10 @@
 // `links` is mailLinks(env) from site.mjs: { orders, contact, admin,
 // order }. Any of them may be null (accounts off, no admin URL) and
 // the row leaves it out.
+//
+// Over the 300-line file limit by the exceptions logged on #791 (Rule
+// exceptions log), which end with #1131 (Rebuild the frame that holds
+// touched files to the limits).
 
 import accounts from "../../../data/accounts.json" with { type: "json" };
 import catalog from "../../../data/catalog.json" with { type: "json" };
