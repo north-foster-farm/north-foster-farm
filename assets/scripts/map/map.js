@@ -46,6 +46,7 @@ import { hashTarget } from "./seasons.mjs";
 import { MARGIN, inFrame } from "./stand.mjs";
 import { tagFacts, toneOf, zipOf } from "./tag.mjs";
 import { FIT_MAX_ZOOM, FIT_PAD_PX, PIN_PX, pannedBy } from "./view.mjs";
+import { up as fromWidth } from "../utils/breakpoints.mjs";
 
 // A pointer that moves further than this is dragging, not tapping.
 const SLOP = 6;
@@ -114,7 +115,7 @@ const wire = (map) => {
 
   // The list beside the map ends where the map does, and scrolls. On a
   // phone it sits below the map and the page scrolls instead.
-  const side = matchMedia("(min-width: 992px)");
+  const side = matchMedia(fromWidth("lg"));
   const fitList = () => {
     if (!list) return;
     if (list.hidden || !side.matches) {

@@ -7,6 +7,7 @@
 // moves; section-pick.mjs chooses.
 
 import { all } from "./dom.js";
+import { up } from "../../utils/breakpoints.mjs";
 import {
   barEdge, barTitle, inCatalog, pickSection,
 } from "./section-pick.mjs";
@@ -68,8 +69,8 @@ const findParts = () => {
     titles: all(document, "[data-topbar-title]"),
     bars: all(document, ".order-topbar, .order-total-bar"),
     heading: document.querySelector(".page-heading h1"),
-    wide: window.matchMedia("(min-width: 992px)"),
-    xl: window.matchMedia("(min-width: 1200px)"),
+    wide: window.matchMedia(up("lg")),
+    xl: window.matchMedia(up("xl")),
     ...outline(nav, catalog),
     cartHeading: document.getElementById("order-cart-heading"),
   };
