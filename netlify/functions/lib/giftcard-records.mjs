@@ -19,6 +19,10 @@
 // that carries it, and never logged. A new code replaces the old one,
 // which stops working.
 //
+// Over the 300-line file limit by the exception logged on #791 (Rule
+// exceptions log), which ends with #1145 (Split giftcard-records.mjs to
+// meet the size limits).
+//
 // Every write that changes a card is a compare-and-swap (swapCard), so
 // two writers never both take it. The rest of the card's life is
 // lib/giftcards.mjs.
@@ -185,6 +189,14 @@ const FOUR_FROM = 2027;
 const numberOf = (year, n) =>
   `${year}-${String(n).padStart(Number(year) < FOUR_FROM ? 3 : 4, "0")}`;
 
+// The first number of the year a number entered by hand names, as an
+// example of that year's form: 2027-0001 when it names no year.
+const firstOf = (number) => {
+  const year = /^(\d{4})-/.exec(String(number));
+
+  return numberOf(year ? year[1] : FOUR_FROM, 1);
+};
+
 // A number entered by hand (`giftcards issue --number`), checked before
 // anything is written: the form its year's count makes, so no card is
 // filed under two forms (2027-001 and 2027-0001), and a count from 1.
@@ -197,7 +209,7 @@ export const checkNumber = (number) => {
 
   if (!found || numberOf(found[1], Number(found[2])) !== found[0]) {
     throw new Error("A gift card number is YYYY-NNN through 2026 and " +
-      "YYYY-NNNN from 2027, such as 2027-0001.");
+      `YYYY-NNNN from 2027, such as ${firstOf(number)}.`);
   }
   if (Number(found[2]) === 0) {
     throw new Error(`A gift card number counts from 1: the first of ${

@@ -20,6 +20,10 @@
 // write is logged by the library and asked for on production
 // (bin/confirm.mjs). A plain code is shown only where a command must
 // hand one over: `issue --no-send`. Keep it off GitHub.
+//
+// Over the 300-line file limit by the exception logged on #791 (Rule
+// exceptions log), which ends with #1145 (Split giftcard-records.mjs to
+// meet the size limits).
 
 import {
   closeSync, fchmodSync, openSync, unlinkSync, writeSync,
