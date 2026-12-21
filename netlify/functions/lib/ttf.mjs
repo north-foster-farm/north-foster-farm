@@ -129,39 +129,46 @@ const postscriptName = (name) => {
   return null;
 };
 
-// -> { name, file, advance(code), ascent, descent, capHeight, bbox,
-// italicAngle, bold }: widths and heights in thousandths of the size.
-// Throws when the font's licence bits forbid embedding it.
-export const readWoff = (woff) => {
-  const tables = woffTables(woff);
-  const table = (t) => {
-    if (!tables.has(t)) throw new Error(`ttf: no ${t} table`);
+// The TrueType file a PDF embeds: the one place that says what an
+// embedded font holds.
+const embeddable = (tables) => sfnt(tables);
 
-    return tables.get(t).data;
-  };
-  const head = table("head");
-  const hhea = table("hhea");
-  const hmtx = table("hmtx");
-  const os2 = table("OS/2");
-  const post = table("post");
+// A lookup of one table's data by tag, throwing when it is missing.
+const tableOf = (tables) => (t) => {
+  if (!tables.has(t)) throw new Error(`ttf: no ${t} table`);
+
+  return tables.get(t).data;
+};
+
+// Font units to thousandths of the size.
+const scaleOf = (head) => {
   const upm = head.readUInt16BE(18);
-  const scale = (v) => Math.round(v * 1000 / upm);
-  const metrics = hhea.readUInt16BE(34);
+
+  return (v) => Math.round(v * 1000 / upm);
+};
+
+// A character's advance width, by its Unicode code.
+const advanceOf = (table) => {
+  const scale = scaleOf(table("head"));
+  const hmtx = table("hmtx");
+  const metrics = table("hhea").readUInt16BE(34);
   const glyphOf = glyphMap(table("cmap"));
 
-  // Restricted licence: bit 1 alone, with no looser bit beside it.
-  if ((os2.readUInt16BE(8) & 0x000f) === 0x0002) {
-    throw new Error("ttf: the font's licence forbids embedding it");
-  }
+  return (code) => {
+    const g = Math.min(glyphOf(code), metrics - 1);
+
+    return scale(hmtx.readUInt16BE(g * 4));
+  };
+};
+
+// The font's heights, box, slant and weight.
+const metricsOf = (table) => {
+  const head = table("head");
+  const os2 = table("OS/2");
+  const post = table("post");
+  const scale = scaleOf(head);
 
   return {
-    name: postscriptName(table("name")) || "Font",
-    file: sfnt(tables),
-    advance: (code) => {
-      const g = Math.min(glyphOf(code), metrics - 1);
-
-      return scale(hmtx.readUInt16BE(g * 4));
-    },
     ascent: scale(os2.readInt16BE(68)),
     descent: scale(os2.readInt16BE(70)),
     capHeight: scale(os2.readUInt16BE(0) >= 2 ? os2.readInt16BE(88)
@@ -169,5 +176,27 @@ export const readWoff = (woff) => {
     bbox: [36, 38, 40, 42].map((at) => scale(head.readInt16BE(at))),
     italicAngle: post.readInt16BE(4) + post.readUInt16BE(6) / 65536,
     bold: os2.readUInt16BE(4) >= 600,
+  };
+};
+
+// -> { name, file, advance(code), ascent, descent, capHeight, bbox,
+// italicAngle, bold }: widths and heights in thousandths of the size.
+// Throws when the font's licence bits forbid embedding it.
+export const readWoff = (woff) => {
+  const tables = woffTables(woff);
+  const table = tableOf(tables);
+  const advance = advanceOf(table);
+  const metrics = metricsOf(table);
+
+  // Restricted licence: bit 1 alone, with no looser bit beside it.
+  if ((table("OS/2").readUInt16BE(8) & 0x000f) === 0x0002) {
+    throw new Error("ttf: the font's licence forbids embedding it");
+  }
+
+  return {
+    name: postscriptName(table("name")) || "Font",
+    file: embeddable(tables),
+    advance,
+    ...metrics,
   };
 };
