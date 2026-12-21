@@ -107,8 +107,9 @@ const MONTHS = ["January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December"];
 
 // "through the end of 2027" for a perk ending on December 31,
-// "through March 3, 2027" otherwise.
-const through = (end) => {
+// "through March 3, 2027" otherwise. The perk email says it too
+// (lib/perk-mail.mjs).
+export const through = (end) => {
   const [y, m, d] = end.split("-").map(Number);
 
   return m === 12 && d === 31 ? `through the end of ${y}`

@@ -47,4 +47,7 @@ export const mailLinks = (env = process.env) => ({
   admin: (env.ADMIN_URL || "https://admin.northfosterfarm.com")
     .replace(/\/+$/, ""),
   order: `${siteUrl(env)}/order/`,
+  // The account page itself, for an email about the account (the perk
+  // email, #1099), which only an account gets.
+  account: `${siteUrl(env)}/account/`,
 });
