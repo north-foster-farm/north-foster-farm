@@ -1093,8 +1093,7 @@ export const creditGranted = (entry, {
 
   if (links.order) blocks.push(button("Start an order", links.order));
   blocks.push(
-    p("Credit pays for products and delivery fees, not a gift card. " +
-      "At checkout, check \"Use credit\"."),
+    p("At checkout, select \"Use credit\"."),
     customerFooter(links)
   );
 
