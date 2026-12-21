@@ -13,6 +13,14 @@ const yearOn = (day) => `${Number(day.slice(0, 4)) + 1}${day.slice(4)}`;
 
 const field = (root, name) => qs(root, `[data-gift-${name}]`);
 
+// The preset buttons, drawn from data/gift-cards.json.
+const presets = (root) => all(root, "[data-gift-preset]");
+
+// The lowest preset's dollars, as its button holds them.
+const lowest = (root) => String(Math.min(
+  ...presets(root).map((b) => Number(b.value))
+));
+
 // A field out of the way: hidden, and its inputs disabled.
 const stowed = (box, off) => {
   box.hidden = off;
@@ -53,13 +61,28 @@ export class GiftDialog {
     root.addEventListener("click", (e) => {
       const preset = e.target.closest("[data-gift-preset]");
 
-      if (preset) field(root, "amount").value = preset.value;
+      if (preset) {
+        field(root, "amount").value = preset.value;
+        this.press();
+      }
       if (e.target.closest("[data-gift-save]")) this.save();
       if (e.target.closest("[data-gift-cancel], [data-gift-close]")) {
         root.close();
       }
     });
     root.addEventListener("change", () => this.arrange());
+    field(root, "amount").addEventListener("input", () => this.press());
+  }
+
+  // The preset whose dollars are the amount shows as pressed, and every
+  // other one as not: a typed amount off every preset presses none.
+  // aria-pressed is the state, and the stylesheet draws it (#505).
+  press() {
+    const amount = field(this.root, "amount").value.trim();
+
+    for (const b of presets(this.root)) {
+      b.setAttribute("aria-pressed", String(b.value === amount));
+    }
   }
 
   // The fields the way asks for: an email address and a send day for
@@ -77,7 +100,9 @@ export class GiftDialog {
     const c = card || {};
 
     this.index = index;
-    field(root, "amount").value = c.amount ? String(c.amount) : "";
+    field(root, "amount").value = c.amount ? String(c.amount)
+      : lowest(root);
+    this.press();
     field(root, "anonymous").checked = !!c.anonymous;
     qs(root, `[data-gift-by][value='${c.by === "print" ? "print"
       : "email"}']`).checked = true;

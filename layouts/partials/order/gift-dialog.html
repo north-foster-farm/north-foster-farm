@@ -15,9 +15,11 @@
     <legend class="form-label fs-6">Amount</legend>
     <div class="d-flex flex-wrap gap-2 mb-2">
       {{/* The first amount takes the focus as the dialog opens, as it
-           did before the close control came first (#1068). */}}
+           did before the close control came first (#1068). The preset
+           matching the amount is pressed, and a new card opens on the
+           lowest (#1130, order/form/gift-dialog.js). */}}
       {{ range $i, $preset := $caps.presets }}
-        <button type="button" class="btn btn-sm btn-outline-primary" value="{{ $preset }}" data-gift-preset{{ if eq $i 0 }} autofocus{{ end }}>${{ $preset }}</button>
+        <button type="button" class="btn btn-sm btn-outline-primary order-gift-preset" value="{{ $preset }}" aria-pressed="false" data-gift-preset{{ if eq $i 0 }} autofocus{{ end }}>${{ $preset }}</button>
       {{ end }}
     </div>
     <label class="form-label" for="gift-amount">Or type an amount, ${{ $caps.min }} to ${{ $caps.max }}</label>
