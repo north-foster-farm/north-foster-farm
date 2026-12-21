@@ -155,16 +155,16 @@ runs the `lint-and-test` check (`.github/workflows/ci.yml`), and
 `staging` is fast-forwarded to a `next` commit that passed it, and
 `main` to a `staging` commit James has OKed here. When each moves,
 and the full e2e suite that gates `main`, is the #502 rule in
-"Promoting to staging and e2e" in `docs/cloud-lanes.md` (2026-11-01:
+"Promoting to staging and e2e" in `docs/release.md` (2026-11-01:
 the copy here moved there, #494). None of the three ever
 takes a merge commit or a rebase-merge, and `main` moves only by a
 fast-forward: a release to the head of a release branch cut at a
 commit `staging` was held at, whether `staging` still stands there or
 has moved on (`bin/nff promote main release/<name>`, #902,
 2026-12-15), and a hotfix today to `staging`'s head ("Hotfix" in
-`docs/cloud-lanes.md`). Promotion moves a branch to a SHA already
+`docs/release.md`). Promotion moves a branch to a SHA already
 checked, so the commit that ships is the commit that was tested
-("Releasing to `main`" in `docs/cloud-lanes.md`; 2026-11-22: this
+("Releasing to `main`" in `docs/release.md`; 2026-11-22: this
 said a fast-forward from `staging`, whose head a release no longer
 has to be). `staging` is held at that commit, the cut, until the full
 e2e run has passed on it and the release branch exists (James,

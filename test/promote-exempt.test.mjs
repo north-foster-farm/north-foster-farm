@@ -159,7 +159,7 @@
 //
 // RECORDED CHECKS (not tests; the coordinator checks them)
 //
-// Box 8. docs/cloud-lanes.md, "Promoting to staging and e2e", point 7,
+// Box 8. docs/release.md, "Promoting to staging and e2e", point 7,
 // states the exemption: a failed full run is accepted only when every
 // failed test is named in e2e/staging-exempt.json, with a reason, a
 // date and an approver, an entry James approves in the pull request

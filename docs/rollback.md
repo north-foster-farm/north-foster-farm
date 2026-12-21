@@ -38,7 +38,7 @@ for every release.)
    path applies, including `lint-and-test` (2026-12-15, #902: the
    release branch was a merge commit until linear history reached
    `main`). Whether a fix ships by it or by "Hotfix" in
-   `docs/cloud-lanes.md` falls under the open question on the hotfix
+   `docs/release.md` falls under the open question on the hotfix
    path (entry 7 of "Where the current flow conflicts" there).
 4. **Check production** with the live checks on #237 (the launch
    guide's, which is no longer a file),
@@ -78,16 +78,16 @@ been put at that commit, after James has looked, and
 `bin/nff promote` moves `main` to it on his go (James, 2026-11-23:
 "Really the release is blocked until a release branch exists and the
 full e2e suite passes."). `main` is never pushed by hand. The rule is
-"Releasing to `main`" in `docs/cloud-lanes.md`. The coordinator runs
+"Releasing to `main`" in `docs/release.md`. The coordinator runs
 these steps.
 
 Step 8's tag needs a tool that is not built ("Not built yet" in
-`docs/cloud-lanes.md`; 2026-12-15: this named the rebase step 1 may
+`docs/release.md`; 2026-12-15: this named the rebase step 1 may
 call for too, which `bin/nff rebase-staging` now does). Where a
 step says so, the coordinator stops there and tells James. No
 by-hand command stands in for a missing tool. Step 2's plain push of
 `staging` to a cut below `next`'s head is the one move by hand, by
-design, and bounded ("Not built yet" in `docs/cloud-lanes.md`).
+design, and bounded ("Not built yet" in `docs/release.md`).
 
 `<cut>` is the release commit's full SHA, `<name>` the release
 branch's short name (a lowercase letter or digit, then lowercase
@@ -132,7 +132,7 @@ checkout of this repository, so each command runs as written.
    `success`. A run that stood down because `staging` had moved also
    ends green, with `Run` skipped, and does not count. Whether a run
    whose every failure is exempt under point 7 of "Promoting to
-   staging and e2e" in `docs/cloud-lanes.md` counts as passed is not
+   staging and e2e" in `docs/release.md` counts as passed is not
    settled: it is James's open question. `promote` counts it so
    today.
 

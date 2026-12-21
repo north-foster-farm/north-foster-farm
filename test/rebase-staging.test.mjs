@@ -831,12 +831,12 @@ describe("bin/nff rebase-staging (#890)", () => {
       + "logged");
   });
 
-  it("6. docs/rollback.md and docs/cloud-lanes.md name the command in "
+  it("6. docs/rollback.md and docs/release.md name the command in "
     + "place of the \"not by hand\" notice", () => {
     const NOTICE = [/Not built: #890/, /until #890 lands/,
       /#890 builds the command/];
 
-    for (const name of ["rollback.md", "cloud-lanes.md"]) {
+    for (const name of ["rollback.md", "release.md"]) {
       const text = readFileSync(join(ROOT, "docs", name), "utf8");
 
       assert.ok(text.includes(COMMAND), `docs/${name} names ${COMMAND}`);
@@ -845,8 +845,8 @@ describe("bin/nff rebase-staging (#890)", () => {
       }
     }
 
-    const lanes = readFileSync(join(ROOT, "docs", "cloud-lanes.md"), "utf8");
-    const unbuilt = lanes.split(/^## /m)
+    const release = readFileSync(join(ROOT, "docs", "release.md"), "utf8");
+    const unbuilt = release.split(/^## /m)
       .find((part) => part.startsWith("Not built yet")) ?? "";
 
     assert.doesNotMatch(unbuilt, /#890|guarded rebase/i,

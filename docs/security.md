@@ -56,27 +56,20 @@ James approved this rule on #303 on 2026-10-27 (#497). It covers
 the `bin/nff` commands and every server action: Netlify functions,
 scheduled jobs and webhooks.
 
-- **Log:** every change to a production record made by a person or
-  the CLI. Each line records the time, who acted (CLI, farm, host or
-  customer), the action, the target, and the values before and after.
-  Money and membership changes are always logged.
-- **Don't log:** reads, `--dry-run` and previews, scheduled jobs that
-  changed nothing, and anything on staging or development unless it's
-  needed for debugging. Staging's lines are kept for that debugging:
-  its functions and `bin/nff --staging` (`bin/ship-log.mjs`) ship to
-  their own dataset, `dev-northfosterfarm.com`, never production's
+The rule itself is the workflow's ("Production writes are logged":
+what is logged, what never is, the masking, and that a new write
+ships with its log line and a test; 2026-12-21: the copy here moved
+there). What is this site's:
+
+- **Who acted** is one of CLI, farm, host or customer.
+- **Staging's lines are kept for debugging.** Its functions and
+  `bin/nff --staging` (`bin/ship-log.mjs`) ship to their own dataset,
+  `dev-northfosterfarm.com`, never production's
   (`northfosterfarm.com`), and previews and development have no Axiom
   keys, so they ship nothing (2026-11-01, #494: the rule now names
   what the code does; 2026-11-12, #571: the dataset names are the
   ones Netlify holds, where this said `nff-site-staging`).
-- **Never in a log:** secrets or tokens, payment details, or a full
-  email address, phone number or street address. Mask addresses as in
-  #496, keeping the first three and last three characters of each
-  part.
-- **Log records are append-only** and follow the retention rules for
-  customer data.
-- Any new command or action that changes production records ships
-  with its log line and a test, as part of the definition of done.
+- **Log records follow the retention rules for customer data.**
 
 `netlify/functions/lib/log.mjs` already scrubs every line on its way
 in: named personal fields are removed and an email address in any
@@ -135,20 +128,11 @@ part updates faster than another.
    in its own. They pass the full suite like any change. A major bump
    waits for James.
 5. **A new dependency needs James's approval** (#303, 2026-10-27).
-   New dependencies are allowed when they provide clear value,
-   especially where a well-tested package replaces code that could
-   break in subtle ways (encoders, parsers, crypto, date handling and
-   similar). Lean toward fewer dependencies: if a small amount of
-   simple code does the job, write it. James has the final say on
-   every new package. Before adding one, post a short proposal: the
-   package, its version and license, how well it's maintained, what it
-   replaces, and why it beats hand-rolling. Don't add it until James
-   approves. Approved packages run their latest stable release, held
-   at an older one only for a compelling, written reason (James,
-   2026-11-21, #778; this said "Approved packages are pinned";
-   corrected 2026-11-22). The proposal and the pull
-   request that adds the package also state how big its own
-   dependency tree is. No automation checks this.
+   The rule, with what the proposal holds, is the workflow's
+   ("Dependencies"; 2026-12-21: the copy here moved there). This
+   site adds one thing: the proposal and the pull request that adds
+   the package also state how big its own dependency tree is. No
+   automation checks this.
 
 Where installing a patched version would pull in young transitive
 packages, adopt an older patched version, or hold the transitive one
@@ -285,7 +269,7 @@ this said three rulesets, none with a bypass actor):
 - `no force-push or deletion: next, staging, main` (25361439).
   `bin/nff hotfix start` and `finish` narrow it to `main` alone for
   their force-pushes and restore it after ("Hotfix" in
-  `docs/cloud-lanes.md`), as `bin/nff rebase-staging` does. Inside
+  `docs/release.md`), as `bin/nff rebase-staging` does. Inside
   that window each `gh` call and `git push` times out after
   `NFF_WINDOW_TIMEOUT_MS`, five minutes by default, and the command
   kills it, restores the ruleset and exits non-zero (2026-12-15,
@@ -358,7 +342,7 @@ check belongs to its SHA. So:
   audits the commit's own lockfile first: reported now, blocking once
   `AUDIT_BLOCKS` is set, because a check that passed earlier cannot
   see an advisory published since. When to promote is the #502 rule
-  in "Promoting to staging and e2e" in `docs/cloud-lanes.md`
+  in "Promoting to staging and e2e" in `docs/release.md`
   (2026-11-01: the copy here moved there, #494). `promote main`
   checks its point 7: the commit must be the head of a successful
   E2E staging run on
@@ -372,7 +356,7 @@ check belongs to its SHA. So:
   commit `staging` was held at, whether `staging` still stands there
   or has moved on. It never makes a merge commit and never
   force-pushes `main`, and `main` is never pushed by hand. The rule
-  is "Releasing to `main`" in `docs/cloud-lanes.md` and the steps are
+  is "Releasing to `main`" in `docs/release.md` and the steps are
   in `docs/rollback.md` (James, 2026-11-22). Its guards:
   - The head descends from `main` with no merge commit between them.
   - `staging` was once pushed or force-pushed to exactly that commit
