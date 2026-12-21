@@ -8,6 +8,7 @@ import {
   addInvite, finishInvite, linkRecord, listInvites,
 } from "../netlify/functions/lib/invites.mjs";
 import { runJobs } from "../netlify/functions/lib/jobs.mjs";
+import { maskEmail } from "../netlify/functions/lib/mask.mjs";
 import { tellPerks } from "../netlify/functions/lib/perk-notice.mjs";
 import { addPerk, removePerk } from "../netlify/functions/lib/perks.mjs";
 import {
@@ -123,4 +124,28 @@ test("an invite's perk opens no notice, and no jobs run tells it",
       .map((p) => p.type), ["friends"], "the invite granted the perk");
     assert.equal(await noticeOf(stores), undefined);
     assert.deepEqual(await perkMailAt(stores, new Date(+now + HOUR)), []);
+  });
+
+test("a notice closed with nothing to tell is logged, the address masked",
+  async (t) => {
+    const lines = capture(t);
+    const stores = await account();
+
+    await addPerk(stores, PAT, "friends", { now });
+    await removePerk(stores, PAT, "friends", { now: new Date(+now + 1000) });
+    assert.equal(await tellPerks(stores, PAT, {
+      now, env, force: true, by: "james", mail: async () => {},
+    }), 0);
+    assert.equal(await noticeOf(stores), undefined);
+
+    const closed = lines.filter((l) => l.includes("perk.notice_closed"))
+      .map((l) => JSON.parse(l));
+
+    assert.equal(closed.length, 1);
+    assert.equal(closed[0].account, maskEmail(PAT));
+    assert.equal(closed[0].by, "james");
+    assert.equal(closed[0].emailed, false);
+    assert.equal(closed[0].before.since, now.toISOString());
+    assert.equal(closed[0].after, null);
+    assert.doesNotMatch(lines.join("\n"), /pat\.example@example\.com/i);
   });
