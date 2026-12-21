@@ -11,7 +11,7 @@
 // these tests in. Delete the hash test below once #658 is closed.
 // (2026-12-15: the hash test is gone. #658 closed on 2026-11-20, and
 // the spec changed to take the delivery minimum in force on the day it
-// runs, $50 from 2027-01-01. Box 6 is the one left here.)
+// runs, $50 from 2027-02-01. Box 6 is the one left here.)
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
