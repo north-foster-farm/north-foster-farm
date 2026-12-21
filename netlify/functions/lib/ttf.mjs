@@ -66,75 +66,109 @@ const directory = (n) => {
   return dir;
 };
 
+// Each table as { t, data, offset }, sorted by tag, placed after the
+// directory on 4-byte boundaries, with head's checkSumAdjustment zeroed.
+const laidOut = (tables) => {
+  const tags = [...tables.keys()].sort();
+  let offset = 12 + tags.length * 16;
+
+  return tags.map((t) => {
+    const data = Buffer.from(tables.get(t).data);
+
+    if (t === "head") data.writeUInt32BE(0, 8);
+
+    const entry = { t, data, offset };
+
+    offset += padded(data).length;
+
+    return entry;
+  });
+};
+
+// One table's 16-byte record in the directory, the i-th.
+const writeRecord = (dir, { t, data, offset }, i) => {
+  const at = 12 + i * 16;
+
+  dir.write(t, at, "latin1");
+  dir.writeUInt32BE(checksum(data), at + 4);
+  dir.writeUInt32BE(offset, at + 8);
+  dir.writeUInt32BE(data.length, at + 12);
+};
+
 // The tables back into one TrueType file, each on a 4-byte boundary,
 // with every checksum worked out afresh: the head table's
 // checkSumAdjustment makes the whole file sum to 0xB1B0AFBA.
 const sfnt = (tables) => {
-  const tags = [...tables.keys()].sort();
-  const dir = directory(tags.length);
-  const parts = [dir];
-  let offset = dir.length;
-  let headAt = 0;
+  const entries = laidOut(tables);
+  const dir = directory(entries.length);
 
-  tags.forEach((t, i) => {
-    const data = Buffer.from(tables.get(t).data);
-    const at = 12 + i * 16;
+  entries.forEach((entry, i) => writeRecord(dir, entry, i));
 
-    if (t === "head") data.writeUInt32BE(0, 8);
-    if (t === "head") headAt = offset;
-    dir.write(t, at, "latin1");
-    dir.writeUInt32BE(checksum(data), at + 4);
-    dir.writeUInt32BE(offset, at + 8);
-    dir.writeUInt32BE(data.length, at + 12);
-    parts.push(padded(data));
-    offset += padded(data).length;
-  });
-
-  const file = Buffer.concat(parts);
+  const file = Buffer.concat([dir, ...entries.map((e) => padded(e.data))]);
+  const headAt = entries.find((e) => e.t === "head")?.offset ?? 0;
 
   file.writeUInt32BE((0xb1b0afba - checksum(file)) >>> 0, headAt + 8);
 
   return file;
 };
 
-// Unicode -> glyph id, from the Windows Unicode cmap (format 4).
-const glyphMap = (cmap) => {
+// Whether the cmap encoding record at `at` is Windows Unicode BMP (3, 1).
+const isWindowsUnicode = (cmap, at) => cmap.readUInt16BE(at) === 3
+  && cmap.readUInt16BE(at + 2) === 1;
+
+// The offset of the Windows Unicode format 4 subtable, the last such
+// record's, throwing when there is none.
+const subtableOf = (cmap) => {
   let sub = null;
 
   for (let i = 0, n = cmap.readUInt16BE(2); i < n; i += 1) {
     const at = 4 + i * 8;
 
-    if (cmap.readUInt16BE(at) === 3 && cmap.readUInt16BE(at + 2) === 1) {
-      sub = cmap.readUInt32BE(at + 4);
-    }
+    if (isWindowsUnicode(cmap, at)) sub = cmap.readUInt32BE(at + 4);
   }
   if (sub === null || cmap.readUInt16BE(sub) !== 4) {
     throw new Error("ttf: no Windows Unicode cmap");
   }
 
+  return sub;
+};
+
+// Where a format 4 subtable's segment count and four arrays sit.
+const segmentsOf = (cmap, sub) => {
   const segs = cmap.readUInt16BE(sub + 6) / 2;
   const ends = sub + 14;
   const starts = ends + segs * 2 + 2;
   const deltas = starts + segs * 2;
-  const ranges = deltas + segs * 2;
+
+  return { segs, ends, starts, deltas, ranges: deltas + segs * 2 };
+};
+
+// A code's glyph id from segment s, the first whose end is at or above it.
+const segmentGlyph = (cmap, map, s, code) => {
+  const start = cmap.readUInt16BE(map.starts + s * 2);
+
+  if (code < start) return 0;
+
+  const delta = cmap.readInt16BE(map.deltas + s * 2);
+  const range = cmap.readUInt16BE(map.ranges + s * 2);
+
+  if (!range) return (code + delta) & 0xffff;
+
+  const at = map.ranges + s * 2 + range + (code - start) * 2;
+  const glyph = cmap.readUInt16BE(at);
+
+  return glyph ? (glyph + delta) & 0xffff : 0;
+};
+
+// Unicode -> glyph id, from the Windows Unicode cmap (format 4).
+const glyphMap = (cmap) => {
+  const map = segmentsOf(cmap, subtableOf(cmap));
 
   return (code) => {
-    for (let s = 0; s < segs; s += 1) {
-      if (code > cmap.readUInt16BE(ends + s * 2)) continue;
-
-      const start = cmap.readUInt16BE(starts + s * 2);
-
-      if (code < start) return 0;
-
-      const delta = cmap.readInt16BE(deltas + s * 2);
-      const range = cmap.readUInt16BE(ranges + s * 2);
-
-      if (!range) return (code + delta) & 0xffff;
-
-      const at = ranges + s * 2 + range + (code - start) * 2;
-      const glyph = cmap.readUInt16BE(at);
-
-      return glyph ? (glyph + delta) & 0xffff : 0;
+    for (let s = 0; s < map.segs; s += 1) {
+      if (code <= cmap.readUInt16BE(map.ends + s * 2)) {
+        return segmentGlyph(cmap, map, s, code);
+      }
     }
 
     return 0;
