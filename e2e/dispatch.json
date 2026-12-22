@@ -85,6 +85,7 @@
     "assets/scripts/fake/**",
     "assets/scripts/order/lib/**",
     "assets/scripts/order/draft.js",
+    "assets/scripts/gift-cards/kept.mjs",
     "assets/scripts/order/celebrate.js",
     "assets/scripts/news/farm-list.js",
     "assets/scripts/news/hide.js",
@@ -883,7 +884,8 @@
         "e2e/giftcards-cart-2.spec.mjs",
         "e2e/giftcards-cart-3.spec.mjs",
         "e2e/giftcards-cart-4.spec.mjs",
-        "e2e/giftcards-cart-5.spec.mjs"
+        "e2e/giftcards-cart-5.spec.mjs",
+        "e2e/giftcards-signout.spec.mjs"
       ],
       "pages": [
         "/account/"
@@ -2527,7 +2529,8 @@
       ],
       "specs": [
         "e2e/giftcards-cards.spec.mjs",
-        "e2e/giftcards-new-tab.spec.mjs"
+        "e2e/giftcards-new-tab.spec.mjs",
+        "e2e/giftcards-signout.spec.mjs"
       ],
       "pages": [
         "/gift-cards/redeem/",
@@ -2578,6 +2581,14 @@
       ],
       "specs": [
         "e2e/giftcards-new-tab.spec.mjs"
+      ]
+    },
+    {
+      "paths": [
+        "e2e/giftcards-signout.spec.mjs"
+      ],
+      "specs": [
+        "e2e/giftcards-signout.spec.mjs"
       ]
     },
     {

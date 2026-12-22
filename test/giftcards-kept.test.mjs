@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import {
-  KEY, keepCode, keptCode,
+  KEY, dropCode, keepCode, keptCode,
 } from "../assets/scripts/gift-cards/kept.mjs";
 
 const CODE = "ABCD-EFGH-JKLM-NPQR";
@@ -68,6 +68,16 @@ describe("the gift card code's hold", () => {
     assert.equal(items.has(KEY), false);
   });
 
+  it("drops the hold when told to, and minds nothing kept", () => {
+    const { items, storage } = browser();
+
+    keepCode({ storage, now: NOW, minutes: 15 }, CODE);
+    dropCode({ storage });
+
+    assert.equal(items.has(KEY), false);
+    assert.doesNotThrow(() => dropCode({ storage }));
+  });
+
   it("keeps nothing without a positive lifetime", () => {
     for (const minutes of [0, -1, Number.NaN, undefined]) {
       const { items, storage } = browser();
@@ -98,6 +108,7 @@ describe("the gift card code's hold", () => {
     assert.equal(keptCode({ storage: blocked, now: NOW }), "");
     assert.doesNotThrow(() =>
       keepCode({ storage: blocked, now: NOW, minutes: 15 }, CODE));
+    assert.doesNotThrow(() => dropCode({ storage: blocked }));
   });
 
   it("the redeem page carries the sign-in link's lifetime", () => {

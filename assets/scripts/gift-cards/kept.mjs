@@ -9,7 +9,8 @@
 // signInLinkMinutes, which the page passes in), counted from the last
 // time the page kept it. The redeem page keeps it again when the
 // visitor asks for a link, so the code outlives the link it waits on
-// and no longer. Adding the card drops it.
+// and no longer. Adding the card drops it, and so does whatever forgets
+// the customer at this browser (order/draft.js, forgetCustomer).
 
 export const KEY = "nff-gift-code";
 
@@ -57,6 +58,13 @@ export const keptCode = ({ storage, now }) => {
   forget(store);
 
   return "";
+};
+
+// Drops whatever is kept, in time or not.
+export const dropCode = ({ storage }) => {
+  const store = slot(storage);
+
+  if (store) forget(store);
 };
 
 // Keeps `code` for `minutes` from `now`, or drops the hold when `code`
