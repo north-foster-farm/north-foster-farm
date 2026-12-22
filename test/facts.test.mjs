@@ -41,8 +41,35 @@ describe("one source for every fact (Q21b)", () => {
       "p(\"At checkout, select \\\"Use credit\\\".\")").length, 1, copy);
     assert.equal(values("netlify/x.mjs",
       "p('At checkout, select \"Use credit\".')").length, 1, copy);
+    for (const quoted of ["“Use credit”", "&quot;Use credit&quot;",
+      "&#34;Use credit&#34;", "‘Use credit’"]) {
+      assert.equal(values("layouts/x.html",
+        `<p>At checkout, select ${quoted}.</p>`).length, 1, quoted);
+    }
+    assert.equal(values("netlify/x.mjs",
+      "p(\"At checkout, SELECT 'use credit'.\")").length, 1, copy);
     assert.deepEqual(values("assets/scripts/x.js",
       "label = `Use credit (${dollars(cents)})`"), []);
+    assert.deepEqual(values("data/emails/credit.json",
+      "{ \"useCredit\": \"At checkout, select \\\"Use credit\\\".\" }"), []);
+  });
+
+  it("finds the Use credit sentence in any email data but its source", () => {
+    const line = "{ \"useIt\": \"At checkout, select \\\"Use credit\\\".\" }";
+    assert.equal(values("data/emails/launch.json", line).length, 1);
+    assert.deepEqual(values("data/emails/credit.json", line), []);
+  });
+
+  it("finds the Use credit sentence quoted with HTML entities", () => {
+    for (const quoted of ["&ldquo;Use credit&rdquo;",
+      "&#x22;Use credit&#x22;", "&#X22;Use credit&#X22;"]) {
+      assert.equal(values("layouts/x.html",
+        `<p>At checkout, select ${quoted}.</p>`).length, 1, quoted);
+    }
+    for (const other of ["select a use credit option", "Use credit ($5.50)"]) {
+      assert.ok(!scan("layouts/x.html", `<p>${other}</p>`)
+        .some((f) => f.fact === "use credit"), other);
+    }
   });
 
   it("reads a dollar amount whole", () => {
