@@ -22,6 +22,7 @@
 
 import accounts from "../../../data/accounts.json" with { type: "json" };
 import catalog from "../../../data/catalog.json" with { type: "json" };
+import creditMail from "../../../data/emails/credit.json" with { type: "json" };
 import aliases from "../../../data/skuAliases.json" with { type: "json" };
 import terms from "./terms.mjs";
 import {
@@ -1092,7 +1093,7 @@ export const creditGranted = (entry, {
 
   if (links.order) blocks.push(button("Start an order", links.order));
   blocks.push(
-    p("At checkout, select \"Use credit\"."),
+    p(creditMail.useCredit),
     customerFooter(links)
   );
 

@@ -7,6 +7,7 @@
 // email that carries one, in the button's link and as
 // XXXX-XXXX-XXXX-XXXX, and nowhere else.
 
+import creditMail from "../../../data/emails/credit.json" with { type: "json" };
 import { dollars } from "../../../assets/scripts/order/lib/totals.mjs";
 import { ANONYMOUS } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import { company } from "./company.mjs";
@@ -30,10 +31,6 @@ export const NO_EXPIRY = "This gift card has no expiration date and " +
 // balance" and "Use gift card balance").
 const NO_EXPIRY_BALANCE = "Your credit has no expiration date and " +
   "carries no fees.";
-
-// The credit email's sentence (James, 2026-12-21, on "Shorten the
-// credit email's last paragraph": an approved wording holds everywhere).
-const USE_IT = "At checkout, select \"Use credit\".";
 
 // The page that adds a card, the code in the link's fragment, which
 // never reaches the server's request log.
@@ -140,7 +137,8 @@ export const giftCard = (card, code, { links = {} } = {}) => {
     button("Add this gift card to your account", redeemUrl(links.site, code)),
     p("Your email address is your account with us. Sign in any time with a " +
       "link we email you. There's no password."),
-    p(`Once the card is added, it's credit on your account. ${USE_IT}`),
+    p(`Once the card is added, it's credit on your account. ${
+      creditMail.useCredit}`),
     ...details(code, [`Value: ${value}`, `Card number: ${card.number}`]),
     row([["Contact us", contactUrl(links)]]),
   ];
@@ -162,7 +160,7 @@ export const giftCardAdded = ({ name, amount, number, balance }, {
     p(first ? `${first}, ${added}` : `We${added.slice(2)}`),
     p(`**Your credit is now ${dollars(balance)}.**`),
     button("Start an order", links.order),
-    p(USE_IT),
+    p(creditMail.useCredit),
     p(NO_EXPIRY_BALANCE),
     customerFooter(links),
   ];
