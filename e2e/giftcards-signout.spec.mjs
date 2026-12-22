@@ -6,9 +6,6 @@
 // account deletion. test/giftcards-signout.test.mjs tests storage alone
 // on every commit.
 //
-// Held out by its name until the box is built. Turn it on by renaming
-// it to giftcards-signout.spec.mjs and naming it in e2e/dispatch.json.
-//
 // Every answer is canned, so this runs on a local build as on staging
 // and no card is issued. In each test a signed-in customer opens a
 // card's link, their session goes, and then the same browser is looked

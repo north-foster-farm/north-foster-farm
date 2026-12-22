@@ -8,6 +8,7 @@
 // idempotency key from the pair, so a retry of one attempt finds what
 // it made and a new attempt never collides with an old one.
 
+import { dropCode } from "../gift-cards/kept.mjs";
 import { signedOut } from "./lib/cart-sync.mjs";
 
 const DRAFT = "nff-order-draft";
@@ -193,8 +194,12 @@ export class Draft {
 // draft and leaves the cart, so the next person at this browser starts
 // clean (lib/cart-sync.mjs, signedOut). The draft is then a guest's,
 // with no owner. Also run when a session ended any other way, or the
-// draft belongs to another account (session/cart-sync.js).
+// draft belongs to another account (session/cart-sync.js). A kept gift
+// card code goes too (#1095), before the draft is read, since a
+// customer with no cart may still have one.
 export const forgetCustomer = () => {
+  dropCode({ storage: () => window.localStorage });
+
   const current = read(DRAFT);
 
   if (!current) return;

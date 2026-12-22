@@ -6,10 +6,6 @@
 // here, on every commit. The redeem page itself, and an account
 // deletion, need a browser: e2e/giftcards-signout.spec.mjs.
 //
-// Held out by its name until the box is built. Run it now with
-//   node --import ./test/setup.mjs --test test/giftcards-signout.criteria.mjs
-// and turn it on by renaming it to giftcards-signout.test.mjs.
-//
 // A session that ended is known to the next page by the order draft's
 // tag, the account it was saved under (#149), so those tests leave a
 // tagged cart. Without one, that page cannot tell the last customer

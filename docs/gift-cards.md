@@ -400,7 +400,24 @@ blank card left over is voided or kept for the next market.
 field and shows the card's number and balance. Signed in, one button
 adds it. Signed out, the page asks for an email address and sends the
 sign-in link. The link returns to this page, with the code kept in
-the browser's session storage, never in the link.
+the browser, never in the link.
+
+The code waits in local storage under `nff-gift-code`
+(`assets/scripts/gift-cards/kept.mjs`), where a link opened in a new
+tab finds it. It lasts as long as a sign-in link (`signInLinkMinutes`
+in `data/accounts.json`), counted afresh when the visitor asks for
+one. Whichever comes first drops it:
+
+- the card is added;
+- its time runs out, and the redeem page next looks for it;
+- the customer signs out or deletes the account;
+- a page finds the order draft tagged for an account that isn't
+  signed in here, as after a session that ended.
+
+The last two go through `forgetCustomer` in
+`assets/scripts/order/draft.js`. A session that ended with no order
+draft leaves no tag, so the code stays until its time runs out.
+(2026-12-22: this said session storage, which a new tab can't read.)
 
 `POST /api/gift-cards/redeem` needs a session. It moves the card's
 whole balance to the account (`lib/giftcard-claims.mjs`): the card
