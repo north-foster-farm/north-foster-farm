@@ -35,6 +35,16 @@ describe("one source for every fact (Q21b)", () => {
       "North Foster Farm is a small family farm"), []);
   });
 
+  it("finds a copy of the Use credit sentence, however it is quoted", () => {
+    const copy = "copy of data/emails/credit.json";
+    assert.equal(values("netlify/x.mjs",
+      "p(\"At checkout, select \\\"Use credit\\\".\")").length, 1, copy);
+    assert.equal(values("netlify/x.mjs",
+      "p('At checkout, select \"Use credit\".')").length, 1, copy);
+    assert.deepEqual(values("assets/scripts/x.js",
+      "label = `Use credit (${dollars(cents)})`"), []);
+  });
+
   it("reads a dollar amount whole", () => {
     assert.deepEqual(values("content/x.md", "$55 or $400"), []);
     assert.deepEqual(values("content/x.md", "$50 or $5.00"), ["$5", "$50"]);

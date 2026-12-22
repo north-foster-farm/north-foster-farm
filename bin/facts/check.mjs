@@ -152,6 +152,13 @@ export const knownFacts = () => {
     add("market place", m, market.where.split(", ").slice(0, 2).join(", "));
   }
 
+  // The credit email's sentence, which every email that gives credit
+  // reads (James, 2026-12-21: an approved wording holds everywhere),
+  // quoted however a copy might quote it.
+  const e = "data/emails/credit.json";
+  add("use credit", e, json(e).useCredit,
+    /select \\?["“]Use credit\\?["”]/, /^(?!data\/)/);
+
   return facts;
 };
 
