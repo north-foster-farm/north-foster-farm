@@ -62,6 +62,22 @@ const days = (s) => new RegExp(`(?<!\\w)${s}s?(?!\\w)`);
 // front matter, and its copy names the farm as prose.
 const CODE = /^(layouts|assets|netlify)\//;
 
+// A quote as a copy might write it: straight, escaped, curly or an
+// HTML entity, by name, decimal or hex.
+const ENTITY = "&(?:quot|apos|[lr][ds]quo|#3[49]|#x2[27]);";
+const QUOTE = `(?:\\\\?["'“”‘’]|${ENTITY})`;
+
+// The credit email's sentence, which every email that gives credit
+// reads (James, 2026-12-21: an approved wording holds everywhere),
+// found in any case and any quotes in every file but its source.
+const useCreditFact = () => {
+  const source = "data/emails/credit.json";
+
+  return { fact: "use credit", source, value: json(source).useCredit,
+    pattern: new RegExp(`select ${QUOTE}Use credit${QUOTE}`, "i"),
+    only: new RegExp(`^(?!${escape(source)}$)`) };
+};
+
 // What to look for, derived from the sources, each with where it
 // belongs.
 export const knownFacts = () => {
@@ -152,14 +168,7 @@ export const knownFacts = () => {
     add("market place", m, market.where.split(", ").slice(0, 2).join(", "));
   }
 
-  // The credit email's sentence, which every email that gives credit
-  // reads (James, 2026-12-21: an approved wording holds everywhere),
-  // quoted however a copy might quote it.
-  const e = "data/emails/credit.json";
-  add("use credit", e, json(e).useCredit,
-    /select \\?["“]Use credit\\?["”]/, /^(?!data\/)/);
-
-  return facts;
+  return [...facts, useCreditFact()];
 };
 
 // Comments out, strings and markup kept, line numbers kept.
