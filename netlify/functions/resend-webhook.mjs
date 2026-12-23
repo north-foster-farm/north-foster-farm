@@ -23,6 +23,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import { onFeedback, onSent } from "./lib/breaker.mjs";
+import { closedBy } from "./lib/closed-address.mjs";
 import { mark } from "./lib/health.mjs";
 import { json } from "./lib/http.mjs";
 import { log } from "./lib/log.mjs";
@@ -94,8 +95,19 @@ export const applyEvent = async (stores, event, {
 
   if (!left) return { handled: false, reason: "ignored" };
 
+  // An address a rename closes is resolved to the new one first, and
+  // the rename's own delete of the old contact, once its `resend` step
+  // has started, changes nothing (#1044 criteria 26 and 34).
+  const closed = await closedBy(stores, contact.email);
+
+  if (closed && event.type === "contact.deleted"
+    && closed.record.steps?.resend?.startedAt) {
+    return { handled: false, reason: "moved" };
+  }
+
   const at = contact.updated_at || event.created_at || now.toISOString();
-  const record = await resendLeft(stores, contact.email, at, now);
+  const record = await resendLeft(stores, closed ? closed.to : contact.email,
+    at, now);
 
   if (!record) return { handled: false, reason: "unknown contact" };
 

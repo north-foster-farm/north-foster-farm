@@ -111,12 +111,13 @@ import {
   changedAfterPrint, packingDaily, packingEve,
 } from "./packing.mjs";
 import { confirmationSent, sendForOrder } from "./payments.mjs";
-import { addressHash } from "./address-key.mjs";
+import { addressHash, listLatest } from "./address-key.mjs";
 import { STRANDED_MS, stuckMoves, sweepStrandedCredit } from "./credit.mjs";
 import {
   CHECKOUT, attemptsSwept, freedByDrop, heldForPayment, keptJob,
   passUnrecorded, untagDropped,
 } from "./checkout-job.mjs";
+import { RENAME, adoptRenames } from "./rename-job.mjs";
 import { tellUntoldGrants } from "./credit-notice.mjs";
 import { tellDuePerks } from "./perk-notice.mjs";
 import { finishClaims, scrubCards } from "./giftcards.mjs";
@@ -125,6 +126,7 @@ import { SEND } from "./giftcard-send.mjs";
 import { forgetSent } from "./giftcard-limit.mjs";
 import { scrubLeftovers } from "./giftcard-scrub.mjs";
 import { alertHeld } from "./giftcard-held.mjs";
+import { closedBy } from "./closed-address.mjs";
 import { resumeStalled } from "./job-base.mjs";
 import { maskEmail } from "./mask.mjs";
 import { DRAIN_MS, drainSquareQueue } from "./member-id.mjs";
@@ -162,7 +164,7 @@ export const TOMORROW_REPORT_HOUR = 18;
 // The jobs on lib/job-base.mjs, which the run resumes and bin/nff jobs
 // acts on, in the order docs/resumable-jobs.md, "Build order", moves
 // them onto the base.
-export const JOBS = [SEND, CHECKOUT];
+export const JOBS = [SEND, CHECKOUT, RENAME];
 
 const tz = terms.timeZone;
 
@@ -567,10 +569,16 @@ export const runJobs = async (stores, {
   // on a clock that runs from `realNow`. A record's fault is the run's.
   // It runs before the sends below, so a send that fails in this run
   // is tried again by the next one, not at once.
+  const jobOptions = { clock: leaseClock, now: () => now, by, env, mail,
+    drivers: Object.fromEntries(Object.entries({ square, paypal,
+      fetchImpl }).filter(([, driver]) => Boolean(driver))) };
+
+  // A rename cut short before the base, its new record marked
+  // `renamedFrom`, finished through its job (lib/rename-job.mjs).
+  report.renamesAdopted = (await step("renamesAdopted",
+    () => adoptRenames(stores, jobOptions))) || 0;
   report.jobs = await step("resumeStalled", () => resumeStalled(stores,
-    JOBS, { clock: leaseClock, now: () => now, by, env, mail,
-      drivers: Object.fromEntries(Object.entries({ square, paypal,
-        fetchImpl }).filter(([, driver]) => Boolean(driver))) }));
+    JOBS, jobOptions));
   for (const e of report.jobs?.errors || []) {
     fail(`${e.name}/${e.key}`, "jobs", e.error);
   }
@@ -669,14 +677,32 @@ export const runJobs = async (stores, {
   return report;
 };
 
-// One credit.moving_stuck alert for each ledger frozen too long, and
-// none again for the same freeze: a mark per address, keyed by its
-// hash, holds the freeze it told. -> the masked addresses told.
+const MOVING = "credit.moving/";
+
+// A told freeze's mark gone once its ledger is no longer frozen
+// (2026-12-16, phase 3 of #1044: the marks stayed).
+const dropEndedMarks = async (stores, by) => {
+  const frozen = new Set((await listLatest(stores.customers, "credit",
+    { by })).map(({ value }) => value)
+    .filter((ledger) => ledger && ledger.movingTo)
+    .map((ledger) => addressHash(ledger.email)));
+
+  for (const { key } of await stores.jobs.list(`health/${MOVING}`)) {
+    if (!frozen.has(key.split("/").pop())) await stores.jobs.delete(key);
+  }
+};
+
+// One credit.moving_stuck alert for each ledger frozen too long by a
+// move from before the base (a job's freeze is its job's to finish),
+// and none again for the same freeze: a mark per address, keyed by its
+// hash, holds the freeze it told, and goes when the freeze does. -> the
+// masked addresses told.
 const tellStuckMoves = async (stores, { now, by, env, mail, fetchImpl }) => {
   const told = [];
 
+  await dropEndedMarks(stores, by);
   for (const ledger of await stuckMoves(stores, { now, by })) {
-    const name = `credit.moving/${addressHash(ledger.email)}`;
+    const name = `${MOVING}${addressHash(ledger.email)}`;
     const last = await readMark(stores, name);
 
     if (last && last.since === ledger.movingSince) continue;
@@ -975,6 +1001,9 @@ export const sweepMadeCustomers = async (stores, {
 
   for (const made of await listMadeCustomers(stores)) {
     if (!(Date.parse(made.at) < cutoff)) continue;
+    // A closed address is left alone until its rename ends (#1044
+    // criterion 35).
+    if (await closedBy(stores, made.email)) continue;
     // Only the switch ages a note out: a report run (remove false, the
     // switch unset) forgets nothing the next real run would delete.
     if (!remove && paused

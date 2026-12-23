@@ -30,6 +30,7 @@ import { validateOrder } from "../../assets/scripts/order/lib/validate.mjs";
 import { today } from "../../assets/scripts/order/lib/zoned.mjs";
 import { saveCart } from "./lib/account.mjs";
 import { sameSite, sessionFrom } from "./lib/auth.mjs";
+import { currentAddress } from "./lib/closed-address.mjs";
 import { METHODS, announceNew, ownRecord } from "./lib/checkout.mjs";
 import {
   collided, keptJob, placeByJob, settlesFirst, stageOf,
@@ -99,8 +100,10 @@ export { ID_LENGTH, orderId };
 // the money when there is any (balance-spend.mjs answerPayment). Only
 // ever this submission's own record (checked by `own` first). Each
 // card line held by its inbox's count (`held`, its numbers) is marked
-// so, for the page to say the farm sends it.
-const paidResponse = (order, held = new Set()) => {
+// so, for the page to say the farm sends it. `typed`, when given, is
+// the address the customer typed for a closed one (lib/closed-
+// address.mjs), which the page names in place of the new one.
+const paidResponse = (order, held = new Set(), typed = null) => {
   const p = answerPayment(paymentsOf(order));
 
   return json(200, {
@@ -113,7 +116,7 @@ const paidResponse = (order, held = new Set()) => {
     customer: {
       firstName: order.customer.firstName || "",
       name: order.customer.name,
-      email: order.customer.email,
+      email: typed ?? order.customer.email,
     },
     payment: {
       via: p.via,
@@ -146,6 +149,32 @@ const clearCart = async (stores, session, now) => {
     });
   }
 };
+
+// An order naming a closed address is recorded for the new one as its
+// customer (lib/closed-address.mjs). Its card lines keep what the buyer
+// typed, and each card goes to its recipient's current address
+// (lib/giftcard-cart.mjs). Its Farm News box subscribes no one, since
+// whoever typed the closed address has not proved the new inbox (#1044
+// criterion 34). -> the address typed, for the answer
+const readdress = async (stores, payload) => {
+  const typed = payload.customer && typeof payload.customer.email
+    === "string" ? payload.customer.email : null;
+
+  if (typed !== null) {
+    payload.customer.email = await currentAddress(stores, typed);
+    if (payload.customer.email !== typed) payload.customer.marketing = false;
+  }
+
+  return typed;
+};
+
+// The order's customer, with the address typed (`typed`) when it was a
+// closed one recorded for the new address: every email about the order
+// goes to it and names only it (lib/payments.mjs sendForOrder). -> the
+// fields to spread, or none
+const typedOf = (customer, typed) => (typed !== null
+  && String(typed).trim().toLowerCase() !== customer.email
+  ? { customer: { ...customer, typed } } : {});
 
 // Places one attempt of a submission.
 const place = async (req, {
@@ -221,6 +250,12 @@ const place = async (req, {
     return record;
   };
 
+  // The address the customer typed, which the answer names: a closed
+  // one's order is recorded for the new address, and the page shows
+  // only what was typed.
+  let typed = payload.customer && typeof payload.customer.email
+    === "string" ? payload.customer.email : null;
+
   // Nothing goes back to the page but this submission's own record;
   // another's is refused and the farm alerted (#253).
   const own = async (record) => {
@@ -229,7 +264,10 @@ const place = async (req, {
         stage: "answer", env, mail, now,
       });
 
-      return paidResponse(owned, await heldOf(stores, owned));
+      const shown = typed !== null && await currentAddress(stores, typed)
+        === owned.customer.email ? typed : null;
+
+      return paidResponse(owned, await heldOf(stores, owned), shown);
     } catch (error) {
       if (error && error.name === "OrderCollisionError") return collided();
       throw error;
@@ -272,6 +310,8 @@ const place = async (req, {
   // A signed-in customer's discount group comes from their record,
   // never from the payload.
   const session = await sessionFrom(stores, req, { now });
+
+  typed = await readdress(stores, payload);
   // Nothing applies by itself (#1029): a balance comes off only when
   // the request's `use` chose it, and only for a signed-in account.
   const use = readUse(payload.use);
@@ -497,6 +537,7 @@ const place = async (req, {
     id,
     submittedAt: now.toISOString(),
     ...result.order,
+    ...typedOf(result.order.customer, typed),
     lines,
     pass: waived ? pass.code : null,
     passWaivesFee: waived && waivesFee(pass),
