@@ -1,5 +1,10 @@
 {
-  "_source": "RECORDED from GitHub on 2026-11-18 by the e2e-dispatch-tests lane with gh 2.104.0, for #610. dispatch: POST /repos/north-foster-farm/north-foster-farm/actions/workflows/e2e.yml/dispatches with ref lane/e2e-dispatch-tests, inputs.specs 'not-a-spec' (refused by the plan job, so the run cost nothing) and return_run_details true. runQueued: GET .../actions/runs/44258741746 just after that dispatch. runPassed and jobsPassed: GET .../actions/runs/44254918243 and its /jobs?per_page=100 (passed, lane/cloud-607). runFailed and jobsFailed: the same for 44240337650 (failed on one test at two widths, lane/membership). The failed shard's log, GET .../actions/jobs/134586466966/logs, is e2e-dispatch-failed.txt beside this file, and the failed gate job e2e-named's, GET .../actions/jobs/134592256785/logs, is e2e-dispatch-gate.txt. Scrubbed: commit author names and emails, and the actor's login. Otherwise as GitHub sent them.",
+  "_source": {
+    "service": "github",
+    "recorded": "2026-11-18",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
+    "by": "RECORDED from GitHub on 2026-11-18 by the e2e-dispatch-tests lane with gh 2.104.0, for #610. dispatch: POST /repos/north-foster-farm/north-foster-farm/actions/workflows/e2e.yml/dispatches with ref lane/e2e-dispatch-tests, inputs.specs 'not-a-spec' (refused by the plan job, so the run cost nothing) and return_run_details true. runQueued: GET .../actions/runs/44258741746 just after that dispatch. runPassed and jobsPassed: GET .../actions/runs/44254918243 and its /jobs?per_page=100 (passed, lane/cloud-607). runFailed and jobsFailed: the same for 44240337650 (failed on one test at two widths, lane/membership). The failed shard's log, GET .../actions/jobs/134586466966/logs, is e2e-dispatch-failed.txt beside this file, and the failed gate job e2e-named's, GET .../actions/jobs/134592256785/logs, is e2e-dispatch-gate.txt. Scrubbed: commit author names and emails, and the actor's login. Otherwise as GitHub sent them."
+  },
   "dispatch": {
     "request": {
       "method": "POST",

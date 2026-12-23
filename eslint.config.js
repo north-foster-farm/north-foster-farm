@@ -157,7 +157,10 @@ module.exports = [
   },
   {
     // The CLIs have no extension; they are ES modules all the same.
-    "files": ["bin/nff", "bin/gh-shot", "bin/fixtures/scrub"],
+    "files": [
+      "bin/nff", "bin/gh-shot", "bin/fixtures/scrub", "bin/fixtures/age",
+      "bin/fixtures/pretest",
+    ],
     "languageOptions": {
       "sourceType": "module",
     },

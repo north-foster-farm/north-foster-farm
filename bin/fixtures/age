@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+// Lists every recorded fixture with its route and its age (#1062):
+//
+//   bin/fixtures/age          a line each: path, route, age in days
+//   bin/fixtures/age --json   [{ path, route, age, stale, orphan }]
+//
+// A fixture 14 days old or more is stale, whatever its route. A Square
+// fixture is an orphan when no recorder case makes it (it is missing
+// from recorder-cases.txt) and it is not routed by hand. It exits 0
+// whatever it finds: the listing is a reminder, never a gate.
+//
+// NFF_FIXTURES_DIR reads another fixtures folder in place of
+// test/fixtures, and NFF_FIXTURES_TODAY (YYYY-MM-DD) stands in for the
+// clock: a malformed one is refused. It reads no env file.
+
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const REAL = fileURLToPath(new URL("../../test/fixtures", import.meta.url));
+const CASES = "recorder-cases.txt";
+const DAY = 86_400_000;
+export const STALE_DAYS = 14;
+
+export const fixturesDir = () => process.env.NFF_FIXTURES_DIR || REAL;
+
+const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value)
+  && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+  && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+
+// Today, or NFF_FIXTURES_TODAY. A malformed one is refused, never read
+// as a date that leaves nothing stale.
+const today = () => {
+  const given = process.env.NFF_FIXTURES_TODAY;
+
+  if (given === undefined || given === "") {
+    return new Date().toISOString().slice(0, 10);
+  }
+  if (!isDate(given)) {
+    throw new Error("NFF_FIXTURES_TODAY must be a real date written"
+      + " YYYY-MM-DD, such as 2026-12-15.");
+  }
+
+  return given;
+};
+
+// Text from a fixture, as one line with no control character, so a
+// route cannot move the cursor, start a line or pass for a workflow
+// command.
+const isControl = (char) => {
+  const code = char.codePointAt(0);
+
+  return code < 0x20 || (code >= 0x7f && code <= 0x9f);
+};
+export const plain = (text) => [...String(text)]
+  .map((char) => (isControl(char) ? " " : char)).join("");
+
+// Text from a fixture as a Markdown table cell that renders as itself:
+// no link, image, tag, code span or cell break.
+export const cell = (text) => plain(text).replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;").replace(/>/g, "&gt;")
+  .replace(/[\\`*_[\]()|!#~]/g, (char) => `\\${char}`);
+
+// Every .json file under dir, schema/ aside (the site's own JSON-LD),
+// as paths relative to dir.
+export const jsonPaths = (dir) => {
+  const walk = (at) => readdirSync(at, { withFileTypes: true })
+    .flatMap((item) => {
+      const path = join(at, item.name);
+
+      if (item.isDirectory()) return walk(path);
+
+      return item.name.endsWith(".json") ? [relative(dir, path)] : [];
+    });
+
+  if (!existsSync(dir)) return [];
+
+  return walk(dir).filter((path) => !path.startsWith("schema/")).sort();
+};
+
+// The fixtures the recorder makes: the folder's own list, or the
+// repository's when the folder has none.
+const recorderCases = (dir) => {
+  const own = join(dir, CASES);
+  const file = existsSync(own) ? own : join(REAL, CASES);
+
+  if (!existsSync(file)) return new Set();
+
+  return new Set(readFileSync(file, "utf8").split("\n")
+    .filter((line) => line && !line.startsWith("#")));
+};
+
+const sourceOf = (dir, path) => {
+  try {
+    const source = JSON.parse(readFileSync(join(dir, path), "utf8"))._source;
+
+    return source && typeof source === "object" ? source : {};
+  } catch {
+    return {};
+  }
+};
+
+const daysBetween = (from, to) => {
+  const start = Date.parse(`${from}T00:00:00Z`);
+
+  return Number.isNaN(start) ? null
+    : Math.round((Date.parse(`${to}T00:00:00Z`) - start) / DAY);
+};
+
+// -> [{ path, route, age, stale, orphan }], route and age null when the
+// file does not say.
+export const listing = (dir = fixturesDir()) => {
+  const cases = recorderCases(dir);
+  const now = today();
+
+  return jsonPaths(dir).map((path) => {
+    const source = sourceOf(dir, path);
+    const route = typeof source.route === "string" ? source.route : null;
+    const age = typeof source.recorded === "string"
+      ? daysBetween(source.recorded, now) : null;
+    const byHand = String(route).startsWith("hand:");
+
+    return {
+      path, route, age,
+      stale: age !== null && age >= STALE_DAYS,
+      orphan: path.startsWith("square/") && !byHand && !cases.has(path),
+    };
+  });
+};
+
+// One fixture as a line of text.
+export const line = ({ path, route, age, stale, orphan }) => [
+  `  ${plain(path)}`,
+  route ? plain(route) : "no route",
+  age === null ? "no date" : `${age} days`,
+  ...(stale ? ["STALE"] : []),
+  ...(orphan ? ["no recorder case"] : []),
+].join("  ");
+
+const main = () => {
+  const list = listing();
+
+  if (process.argv.includes("--json")) {
+    console.log(JSON.stringify(list, null, 2));
+    return;
+  }
+  for (const entry of list) console.log(line(entry));
+  const stale = list.filter((entry) => entry.stale).length;
+  const orphans = list.filter((entry) => entry.orphan).length;
+
+  console.log(`${list.length} fixtures: ${stale} ${STALE_DAYS} days old`
+    + ` or more, ${orphans} with no recorder case.`);
+};
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    main();
+  } catch (error) {
+    console.error(`bin/fixtures/age: ${error.message}`);
+  }
+  process.exitCode = 0;
+}

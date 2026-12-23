@@ -616,7 +616,7 @@ describe("bin/nff promote main and the staging exemption (#654)", () => {
       }
       assert.ok(source.requests.some((q) => q.includes(
         "activity?ref=refs/heads/staging")));
-      assert.match(JSON.parse(text("check-runs-green.json"))._source,
+      assert.match(JSON.parse(text("check-runs-green.json"))._source.by,
         /^RECORDED from GitHub on 2026-11-18/);
 
       // The composed log only drops recorded lines and recounts: the

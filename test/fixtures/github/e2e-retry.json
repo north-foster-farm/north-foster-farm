@@ -1,6 +1,7 @@
 {
   "_source": {
     "recorded": "2026-11-20",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
     "by": "the e2e-cmd-tests lane, with gh, read-only, for #693",
     "branch": "scratch/retry-fixture, deleted after recording: e2e/zz-retry-flaky.spec.mjs fails while testInfo.retry is 0, e2e/zz-retry-fails.spec.mjs fails every try; neither opens a page. e2e-run.yml ran --retries=2. Its e2e-staging.yml ran only those specs with --retries=2 on its own concurrency group, with no secret: no deploy wait, no sweep, no alert, and E2E_BASE_URL at localhost, so nothing reached staging.",
     "requests": [
