@@ -138,14 +138,24 @@ Where installing a patched version would pull in young transitive
 packages, adopt an older patched version, or hold the transitive one
 with `overrides` in `package.json`.
 
-Overrides in force (2026-12-15; this said none):
+Overrides in force (2026-12-23; css-select is new, #1168), both for
+svgo 4.1.0, the latest. svgo gave the same output before and after each
+was added, on every tracked SVG (`npm run check:svg`) and on a
+selector-heavy sample.
 
+- **css-select 7.0.0**, for six domutils advisories
+  (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr, GHSA-qx47-vpjg-465w,
+  GHSA-f3vc-4w2g-4762, GHSA-5pwf-qwq7-cwxj and GHSA-pvqx-4ghw-x6gp),
+  which cover domutils up to 4.0.2. svgo asks for `css-select ^6`,
+  which asks for `domutils ^3`. css-select 7.0.0 asks for
+  `domutils ^4.0.2`, and the lockfile holds 4.1.2. npm's own suggestion,
+  svgo 0.7.2, is a downgrade: never take it. Drop the override once svgo
+  asks for css-select 7 itself.
 - **css-what 8.1.0**, for GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942
-  and GHSA-9j36-46c5-8qff, fixed only in 8.1.0. svgo 4.1.0, the
-  latest, and its css-select 6.0.0 ask for `css-what ^7`. svgo gives
-  the same output on every tracked SVG (`npm run check:svg`) and on a
-  selector-heavy sample under either major. Drop the override once
-  svgo asks for a patched css-what itself.
+  and GHSA-9j36-46c5-8qff, fixed only in 8.1.0. svgo asks for
+  `css-what ^7` itself, apart from css-select, so the css-select
+  override does not replace this one. Drop it once svgo asks for a
+  patched css-what itself.
 
 The last before it, minimatch 11.0.3 for GHSA-g3hv-75wg-m249 (#522),
 went on 2026-11-22, once ESLint 10.15.0 asked for the patched
