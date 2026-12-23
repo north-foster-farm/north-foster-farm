@@ -4,6 +4,7 @@
 // email. It has its own.
 
 import { addressHash, listLatest } from "./address-key.mjs";
+import { movingHashes } from "./closed-address.mjs";
 import {
   CREDIT, getLedger, kindOf, leftOf, markTold,
 } from "./credit.mjs";
@@ -90,18 +91,19 @@ export const tellOneAccount = async (stores, email, options) => {
 // For the jobs: every account with a grant not yet told is told, so a
 // send that failed at the settlement goes out on the next run, once.
 // A ledger closed for its account's deletion is told nothing: the
-// account is going (#1029).
+// account is going (#1029). Nor is one a move is writing (#1044).
 // -> how many were sent.
 export const tellUntoldGrants = async (stores, {
   now = new Date(), mail = sendMail, env = process.env, by = "site",
 } = {}) => {
+  const moving = await movingHashes(stores);
   let sent = 0;
 
   for (const { value: ledger } of await listLatest(
     stores.customers, "credit", { by }
   )) {
     if (!ledger || !Array.isArray(ledger.entries) || ledger.movingTo
-      || ledger.closing) continue;
+      || ledger.closing || moving.has(addressHash(ledger.email))) continue;
     if (!untold(ledger).length) continue;
     sent += await tellOneAccount(stores, ledger.email, { now, mail, env });
   }

@@ -31,10 +31,11 @@
 
 import { createHash, randomBytes } from "node:crypto";
 
+import { landMove } from "./account-move.mjs";
 import { addressHash, listLatest } from "./address-key.mjs";
 import {
   CREDIT, GIFT_CARD, HoldPending, closeLedger, dropClosing, getLedger,
-  kindOf, leftOf, markReissued, mergeLedger, reopenLedger, seedLedger,
+  kindOf, leftOf, markReissued, reopenLedger, seedLedger,
   unsettledHolds, worth,
 } from "./credit.mjs";
 import { finishOwedFor, settleClosed } from "./giftcard-claims.mjs";
@@ -46,6 +47,8 @@ import { sendBalance, sendKept } from "./giftcard-emails.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { getCustomer } from "./records.mjs";
+import { MERGE } from "./merge-job.mjs";
+import { RENAME } from "./rename-job.mjs";
 
 // A closing undone and made again keys new cards: its date differs.
 const keyOf = ({ email, entries, closing }) => `reissue-${createHash(
@@ -66,18 +69,25 @@ const pieces = (amount) => {
   return out;
 };
 
+// The jobs that freeze a ledger to move it (`movingBy`).
+const MOVERS = [RENAME, MERGE];
+
 // Every move into `email` still under way, landed, and one out of it
-// taken where it was going: the money is the account's either way.
-const landMoves = async (stores, email, { now, by }) => {
+// taken where it was going: the money is the account's either way. A
+// move a job froze is finished through that job (2026-12-16, phase 3
+// of #1044: this called mergeLedger for every move).
+const landMoves = async (stores, email, { now, by, env, mail }) => {
+  const options = { now, by, env, mail };
+
   for (const { value } of await listLatest(stores.customers, "credit")) {
     if (value && value.movingTo === email) {
-      await mergeLedger(stores, value.email, email, { by, now });
+      await landMove(stores, value, MOVERS, options);
     }
   }
 
   const own = await getLedger(stores, email);
 
-  if (own.movingTo) await mergeLedger(stores, email, own.movingTo, { by, now });
+  if (own.movingTo) await landMove(stores, own, MOVERS, options);
 };
 
 // The ledger closed, with everything owed to it landed first and every
@@ -85,8 +95,8 @@ const landMoves = async (stores, email, { now, by }) => {
 // a hold for an order not yet recorded (HoldPending): read after the
 // close, which refuses every new spend, so none is missed, and its
 // give-back finds the money on the ledger. -> the closed ledger
-const closed = async (stores, email, { now, by }) => {
-  await landMoves(stores, email, { now, by });
+const closed = async (stores, email, { now, by, env, mail }) => {
+  await landMoves(stores, email, { now, by, env, mail });
   await finishOwedFor(stores, email, { now });
 
   await closeLedger(stores, email, { now });
@@ -185,7 +195,7 @@ export const reissueBalance = async (stores, email, {
 } = {}) => {
   await checkCodeSecret(stores, email, { env });
 
-  const ledger = await closed(stores, email, { now, by });
+  const ledger = await closed(stores, email, { now, by, env, mail });
   const amount = worth(ledger.entries, GIFT_CARD);
   const credit = worth(ledger.entries, CREDIT);
 

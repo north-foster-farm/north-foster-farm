@@ -16,6 +16,7 @@ import { createHash, createHmac } from "node:crypto";
 
 import { Encrypter } from "age-encryption";
 
+import { isTombstone } from "./address-key.mjs";
 import { alert, ping } from "./health.mjs";
 import { log } from "./log.mjs";
 import { deployContext } from "./store.mjs";
@@ -62,8 +63,9 @@ export const dump = async (stores, {
 // a person would count.
 export const countsOf = (backup) => {
   const all = backup.stores;
-  const under = (name, prefix) =>
-    (all[name] || []).filter((r) => r.key.startsWith(prefix));
+  // A tombstone a job left (base property 38) is no record.
+  const under = (name, prefix) => (all[name] || [])
+    .filter((r) => r.key.startsWith(prefix) && !isTombstone(r.value));
 
   return {
     keys: Object.fromEntries(Object.entries(all)
