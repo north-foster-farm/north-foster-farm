@@ -143,10 +143,20 @@ const seedGap = (area, d) => {
   for (const path of AREAS[area].copies) seed(path, `${block.join("\n")}\n`);
 };
 
+// The clean lines go in files of CLEAN_PER_FILE lines at most, each
+// well under the 1 MiB past which jscpd skips a file, so every line is
+// read however large the area grows. `fresh` numbers them across the
+// files, so no two are alike.
+const CLEAN_PER_FILE = 5000;
+const cleanPath = (area, part) =>
+  AREAS[area].clean.replace(/(\.[a-z]+)$/, `-${part}$1`);
 const seedClean = (area, count) => {
-  const block = Array.from({ "length": count },
-    (_, i) => AREAS[area].fresh(i));
-  seed(AREAS[area].clean, `${block.join("\n")}\n`);
+  for (let from = 0, part = 0; from < count;
+    from += CLEAN_PER_FILE, part += 1) {
+    const block = Array.from({ "length": Math.min(CLEAN_PER_FILE,
+      count - from) }, (_, i) => AREAS[area].fresh(from + i));
+    seed(cleanPath(area, part), `${block.join("\n")}\n`);
+  }
 };
 
 const up2 = (figure) => Math.ceil(figure * 100 - 1e-9) / 100;

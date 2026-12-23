@@ -28,6 +28,7 @@ import {
   phoneOk, zipInfo,
 } from "../../../assets/scripts/order/lib/validate.mjs";
 import { addressHash, dropOldForms } from "./address-key.mjs";
+import { currentAddress } from "./closed-address.mjs";
 import {
   cancelOrder as cancelAndRefund, refundPreview,
 } from "./admin.mjs";
@@ -745,7 +746,7 @@ export const getCart = async (stores, customer) => ({
 // one. No payload means the cart was cleared. A time ahead of the
 // server's clock is brought back to it, and the device takes that time
 // as its own, so a fast clock cannot win every race after.
-export const saveCart = async (stores, customer, body, {
+const saveCartFor = async (stores, customer, body, {
   now = new Date(),
 } = {}) => {
   const b = body && typeof body === "object" ? body : {};
@@ -782,6 +783,17 @@ export const saveCart = async (stores, customer, body, {
 
   return { ok: true, cart, kept: true, owner };
 };
+
+// `customer` at the address it stands for now.
+const atCurrent = async (stores, customer) => (customer && customer.email
+  ? { ...customer, email: await currentAddress(stores, customer.email) }
+  : customer);
+
+// A cart saved for `customer`, at the address it stands for now: a
+// closed one's lands at the address it moves to (lib/closed-address.mjs,
+// #1044 criterion 17).
+export const saveCart = async (stores, customer, body, options) =>
+  saveCartFor(stores, await atCurrent(stores, customer), body, options);
 
 // A return or problem report on an order. The farm answers by email
 // and settles it in the CLI.
@@ -825,7 +837,7 @@ export const requestReturn = async (stores, customer, id, request, {
 };
 
 // A message to the farm, with the customer's details attached.
-export const sendSupport = async (stores, customer, request, {
+const sendSupportFor = async (stores, customer, request, {
   now = clock(), env = process.env, mail = sendMail,
 } = {}) => {
   const r = request && typeof request === "object" ? request : {};
@@ -851,3 +863,9 @@ export const sendSupport = async (stores, customer, request, {
 
   return { ok: true, id };
 };
+
+// A help message from `customer`, at the address it stands for now, as
+// saveCart's.
+export const sendSupport = async (stores, customer, request, options) =>
+  sendSupportFor(stores, await atCurrent(stores, customer), request,
+    options);

@@ -83,6 +83,7 @@ import { testStores } from "../netlify/functions/lib/store.mjs";
 import * as mailTemplates from "../netlify/functions/lib/templates.mjs";
 import terms from "../netlify/functions/lib/terms.mjs";
 import { groupsCredit } from "./groups-credit-run.mjs";
+import { ledgersLeft } from "./ledger-move.mjs";
 
 const root = join(import.meta.dirname, "..");
 const TZ = terms.timeZone;
@@ -681,7 +682,7 @@ test("9. Deleting an account says what happens to the credit",
     const told = sent.filter((m) => [m.to].flat().includes(PAT));
 
     assert.equal(gone.ok, true, JSON.stringify(gone));
-    assert.deepEqual(await holder.stores.customers.list("credit/"), []);
+    assert.deepEqual(await ledgersLeft(holder.stores), []);
     assert.equal(told.length, 1, "one email to the address");
     assert.match(told[0].text, /\$50(?![\d.])/);
     lacks("deletion email", told[0], FORBIDDEN);

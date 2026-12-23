@@ -13,6 +13,7 @@ import {
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { normalizeEmail, validEmail } from "./auth.mjs";
 import { now as clock } from "./clock.mjs";
+import { refuseClosed } from "./closed-address.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { grantMark, noticeAfter } from "./perk-notice.mjs";
@@ -54,6 +55,8 @@ const blankRecord = (email, now) => ({
 // Refuses a grant that cannot be made, naming why.
 const checkAdd = (address, type, { start, end, owner, from }) => {
   if (!validEmail(address)) throw new Error("Give an email address.");
+  // A rename's closed address takes no perk (#1044 criterion 35).
+  await refuseClosed(stores, address, { now });
   checkType(type);
   checkDay(start, "--start");
   checkDay(end, "--end");
@@ -164,6 +167,7 @@ export const removePerk = async (stores, email, type, {
 } = {}) => {
   const address = normalizeEmail(email);
 
+  await refuseClosed(stores, address, { now });
   checkType(type);
 
   const customer = await getCustomer(stores, address);
