@@ -7,14 +7,13 @@
 // before and after, who acted, and an address only masked.
 
 import { listLatest } from "./address-key.mjs";
-import { GIFT_CARD, worth } from "./credit.mjs";
+import { GIFT_CARD, copiedBy, worth } from "./credit.mjs";
 import { SCRUB_AFTER_YEARS } from "./forget.mjs";
 import { grantOwed } from "./giftcard-claims.mjs";
 import {
   blankCard, cardBalance, checkAmount, getCard, openKey, swapCard,
 } from "./giftcard-records.mjs";
 import { allCards, scrubWhere } from "./giftcard-scrub.mjs";
-import { refOf } from "./group-log.mjs";
 import { log } from "./log.mjs";
 
 export {
@@ -274,10 +273,10 @@ const rowOf = (card) => ({
 });
 
 // Whether a ledger's grants are counted here: not for a frozen source
-// whose target holds them already.
+// whose target holds them already, copied by its own move (`copiedBy`).
 const counted = (ledger, ledgers) => !ledger.movingTo
   || !ledgers.some((other) => (other.entries || [])
-    .some((e) => e.mergedFrom === refOf(ledger.email)));
+    .some((e) => copiedBy(e, ledger)));
 
 // What a ledger's gift card money counts here. A closed ledger's new
 // cards (`reissued`) count once written, so the ledger keeps only the

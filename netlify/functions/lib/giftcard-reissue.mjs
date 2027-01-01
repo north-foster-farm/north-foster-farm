@@ -31,10 +31,13 @@
 
 import { createHash, randomBytes } from "node:crypto";
 
+import {
+  landLive, landMove, landSaved as landSavedOf,
+} from "./account-move.mjs";
 import { addressHash, listLatest } from "./address-key.mjs";
 import {
   CREDIT, GIFT_CARD, HoldPending, closeLedger, dropClosing, getLedger,
-  kindOf, leftOf, markReissued, mergeLedger, reopenLedger, seedLedger,
+  kindOf, leftOf, markReissued, reopenLedger, seedLedger,
   unsettledHolds, worth,
 } from "./credit.mjs";
 import { finishOwedFor, settleClosed } from "./giftcard-claims.mjs";
@@ -46,16 +49,18 @@ import { sendBalance, sendKept } from "./giftcard-emails.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
 import { getCustomer } from "./records.mjs";
+import { MERGE } from "./merge-job.mjs";
+import { RENAME } from "./rename-job.mjs";
 
 // A closing undone and made again keys new cards: its date differs.
-const keyOf = ({ email, entries, closing }) => `reissue-${createHash(
+export const keyOf = ({ email, entries, closing }) => `reissue-${createHash(
   "sha256").update(`${addressHash(email)}:${closing || ""}:${JSON
   .stringify(entries.filter((e) => kindOf(e) === GIFT_CARD)
     .map((e) => [e.id, leftOf(e)]))}`)
   .digest("hex").slice(0, 32)}`;
 
 // `amount` in pieces of no more than one card's cap.
-const pieces = (amount) => {
+export const pieces = (amount) => {
   const most = CAPS.max * 100;
   const out = [];
 
@@ -66,18 +71,34 @@ const pieces = (amount) => {
   return out;
 };
 
+// The jobs that freeze a ledger to move it (`movingBy`).
+const MOVERS = [RENAME, MERGE];
+
 // Every move into `email` still under way, landed, and one out of it
-// taken where it was going: the money is the account's either way.
-const landMoves = async (stores, email, { now, by }) => {
+// taken where it was going: the money is the account's either way. A
+// move a job froze is finished through that job (2026-12-16, phase 3
+// of #1044: this called mergeLedger for every move).
+// The moves a deletion's `start` saved, landed for its rerun with no
+// address (lib/account-move.mjs landSaved).
+export const landSaved = (stores, moves, options) =>
+  landSavedOf(stores, moves, MOVERS, options);
+
+export const landMoves = async (stores, email, {
+  now, by, env, mail, drivers = {},
+}) => {
+  const options = { now, by, env, mail, drivers };
+
+  await landLive(stores, email, MOVERS, options);
+
   for (const { value } of await listLatest(stores.customers, "credit")) {
     if (value && value.movingTo === email) {
-      await mergeLedger(stores, value.email, email, { by, now });
+      await landMove(stores, value, MOVERS, options);
     }
   }
 
   const own = await getLedger(stores, email);
 
-  if (own.movingTo) await mergeLedger(stores, email, own.movingTo, { by, now });
+  if (own.movingTo) await landMove(stores, own, MOVERS, options);
 };
 
 // The ledger closed, with everything owed to it landed first and every
@@ -85,8 +106,8 @@ const landMoves = async (stores, email, { now, by }) => {
 // a hold for an order not yet recorded (HoldPending): read after the
 // close, which refuses every new spend, so none is missed, and its
 // give-back finds the money on the ledger. -> the closed ledger
-const closed = async (stores, email, { now, by }) => {
-  await landMoves(stores, email, { now, by });
+const closed = async (stores, email, { now, by, env, mail }) => {
+  await landMoves(stores, email, { now, by, env, mail });
   await finishOwedFor(stores, email, { now });
 
   await closeLedger(stores, email, { now });
@@ -132,7 +153,7 @@ export const checkCodeSecret = async (stores, email, { env }) => {
 // ledger (`reissued`) before any card is written, so the report counts
 // each piece once, on the ledger until its card is written. A rerun
 // takes the numbers the ledger holds.
-const numbersFor = async (stores, ledger, keys, at) => {
+export const numbersFor = async (stores, ledger, keys, at) => {
   if (ledger.reissued) return ledger.reissued;
 
   const numbers = [];
@@ -185,7 +206,7 @@ export const reissueBalance = async (stores, email, {
 } = {}) => {
   await checkCodeSecret(stores, email, { env });
 
-  const ledger = await closed(stores, email, { now, by });
+  const ledger = await closed(stores, email, { now, by, env, mail });
   const amount = worth(ledger.entries, GIFT_CARD);
   const credit = worth(ledger.entries, CREDIT);
 

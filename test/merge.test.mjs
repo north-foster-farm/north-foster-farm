@@ -45,10 +45,11 @@ import { refOf } from "../netlify/functions/lib/group-log.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
 import { addPerk } from "../netlify/functions/lib/perks.mjs";
 import {
-  byEmailKey, cartKey, getCustomer, getOrder, ordersFor, saveCheckout,
-  saveCustomer, saveOrder,
+  byEmailKey, cartKey, getCartOf, getCustomer, getOrder, ordersFor,
+  saveCheckout, saveCustomer, saveOrder,
 } from "../netlify/functions/lib/records.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
+import { tombstoned } from "./job-merge-kit.mjs";
 import { recorded } from "./recorded.mjs";
 import { resendFake } from "./resend-fixture.mjs";
 
@@ -270,7 +271,11 @@ describe("customers merge (#776)", () => {
         "the target had no group, so it takes the source's");
       assert.deepEqual(await stores.customers.get(cartKey(into)), cart,
         "the target's cart was empty, so it takes the source's");
-      assert.equal(await stores.customers.get(cartKey(from)), null);
+      // The source's cart ends as a tombstone (docs/resumable-jobs.md,
+      // base property 38): no cart reads there.
+      assert.equal(await getCartOf(stores, from), null, "no cart there");
+      assert.ok(tombstoned(await stores.customers.get(cartKey(from)),
+        "merge"), "the source's cart a tombstone");
 
       // Support messages move; the target's stay.
       assert.equal(await stores.customers.get(`support/${from}/m1`), null);

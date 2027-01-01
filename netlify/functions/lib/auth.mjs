@@ -22,6 +22,7 @@
 import { createHash, randomBytes } from "node:crypto";
 
 import { deleteAuth, putAuth } from "./auth-records.mjs";
+import { closedBy } from "./closed-address.mjs";
 import { now as clock, real } from "./clock.mjs";
 import { sendMail } from "./mail.mjs";
 import {
@@ -67,6 +68,10 @@ const secret = () => randomBytes(32).toString("base64url");
 // Blobs does not give a live session id. The id lives only in the
 // customer's cookie.
 export const sessionKey = (id) => `session/${hash(id)}`;
+
+// The hash a session's key holds, by which a rename's record names
+// the session that followed its link (lib/rename-job.mjs).
+export const sessionRef = (id) => hash(id);
 
 // A sliding-window hit counter in the auth store, shared by every
 // per-address, per-account and per-IP limit in this file and in
@@ -141,6 +146,9 @@ export const requestLink = async (stores, { email, next, cart }, {
   const address = normalizeEmail(email);
 
   if (!validEmail(address)) return { ok: false, reason: "invalid" };
+  // A closed address (lib/closed-address.mjs) takes no link: the
+  // request is answered as any other, and nothing is sent.
+  if (await closedBy(stores, address)) return { ok: false, reason: "closed" };
 
   if (limit) {
     // Real time: a tester's clock must not reopen the limit. A group's
@@ -208,7 +216,10 @@ const lookupToken = async (stores, token) => {
   const key = `token/${hash(token)}`;
   const found = await stores.auth.get(key);
 
-  return found ? { key, found } : { reason: "unknown" };
+  if (!found) return { reason: "unknown" };
+
+  // A link to a closed address is answered as expired.
+  return { key, found, closed: Boolean(await closedBy(stores, found.email)) };
 };
 
 // An expired link says so; one that was to change the email address
@@ -237,7 +248,7 @@ export const peekToken = async (stores, token, { now = clock() } = {}) => {
   const look = await lookupToken(stores, token);
 
   if (look.reason) return { ok: false, reason: look.reason };
-  if (now.getTime() > look.found.expires) {
+  if (look.closed || now.getTime() > look.found.expires) {
     return expired(look.found);
   }
 
@@ -252,7 +263,7 @@ export const verifyToken = async (stores, token, { now = clock() } = {}) => {
 
   await deleteAuth(stores, look.key, look.found);
 
-  if (now.getTime() > look.found.expires) {
+  if (look.closed || now.getTime() > look.found.expires) {
     return expired(look.found);
   }
 
@@ -321,25 +332,55 @@ export const cookieFrom = (req) => {
   return match ? match[1] : null;
 };
 
+// A session at a closed address (lib/closed-address.mjs) is signed
+// out, but for the one that followed the rename's link, which its
+// record's state names: that one is at the new address, moved here if the job
+// has not moved it yet. -> the session as it stands, or null.
+// A deletion's closed address is read only for its own second request
+// (`deleting`, criterion 23), and makes no customer record there.
+const openSession = async (stores, key, session, id, deleting) => {
+  const closed = await closedBy(stores, session.email);
+
+  if (!closed) return session;
+  if (closed.job === "deletion") {
+    return deleting ? { ...session, closed: true } : null;
+  }
+  if (closed.record.state?.session !== sessionRef(id)) return null;
+
+  const moved = { ...session, email: closed.to };
+
+  await putAuth(stores, key, moved, { before: session });
+
+  return moved;
+};
+
 // -> { id, email, customer, via, expires } for a live session on the
 // request, else null. `expires` is when it ends (ms since the epoch),
 // so a stamp put back can end with it (#985).
-export const sessionFrom = async (stores, req, { now = clock() } = {}) => {
+export const sessionFrom = async (stores, req, {
+  now = clock(), deleting = false,
+} = {}) => {
   const id = cookieFrom(req);
 
   if (!id || !/^[A-Za-z0-9_-]{20,64}$/.test(id)) return null;
 
   const key = sessionKey(id);
-  const session = await stores.auth.get(key);
+  const found = await stores.auth.get(key);
 
-  if (!session) return null;
-  if (now.getTime() > session.expires) {
-    await deleteAuth(stores, key, session);
+  if (!found) return null;
+  if (now.getTime() > found.expires) {
+    await deleteAuth(stores, key, found);
 
     return null;
   }
 
-  const customer = await ensureCustomer(stores, session.email, now);
+  const session = await openSession(stores, key, found, id, deleting);
+
+  if (!session) return null;
+
+  const customer = session.closed
+    ? await getCustomer(stores, session.email) || { email: session.email }
+    : await ensureCustomer(stores, session.email, now);
 
   return {
     id, email: session.email, customer, via: session.via,

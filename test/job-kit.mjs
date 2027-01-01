@@ -213,3 +213,61 @@ export const everyWriteCut = async (setup, act, check, {
 
   return writes;
 };
+
+const READS = ["get", "getTagged"];
+
+// A run held just after a read of its store returns: the first read
+// that `pick(name, method, key, value)` picks, `name` the store's and
+// `value` what the read found. The run waits
+// there, its read in hand, until `wake()`, and after `kill()` every
+// write it makes refuses, as a run gone does. A fence's read of the
+// job's record is such a read, so this cuts between a fence and the
+// write after it (docs/resumable-jobs.md, base property 38).
+// -> the controller, its `stores` the held run's
+export const readStall = (stores, pick) => {
+  const c = { gone: false, armed: true, waiting: null, onWait: null };
+  const wait = () => new Promise((go) => {
+    c.waiting = go;
+    c.onWait?.();
+  });
+  const read = (name, store, method) => async (key, ...rest) => {
+    const value = await store[method](key, ...rest);
+
+    if (c.armed && pick(name, method, key, value)) {
+      c.armed = false;
+      await wait();
+    }
+
+    return value;
+  };
+  const write = (store, method) => async (key, ...rest) => {
+    if (c.gone) throw new Error(`${method} ${key}: the run is gone`);
+
+    return store[method](key, ...rest);
+  };
+  const wrap = (name, store) => ({ ...store,
+    ...Object.fromEntries(READS.map((method) => [method,
+      read(name, store, method)])),
+    ...Object.fromEntries(WRITES.map((method) => [method,
+      write(store, method)])) });
+
+  c.stores = Object.fromEntries(Object.entries(stores).map(([name, s]) =>
+    [name, typeof s?.get === "function" ? wrap(name, s) : s]));
+  c.reached = () => new Promise((done) => {
+    if (c.waiting) done();
+    else c.onWait = done;
+  });
+  c.wake = () => {
+    const go = c.waiting;
+
+    c.waiting = null;
+    c.onWait = null;
+    go?.();
+  };
+  c.kill = () => {
+    c.gone = true;
+    c.wake();
+  };
+
+  return c;
+};

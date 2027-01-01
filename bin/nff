@@ -88,7 +88,7 @@ const USAGE = `Usage:
                                       Resend contact (a sync never
                                       changes a contact's name)
   bin/nff customers delete <email>
-  bin/nff customers forget <email> [--apply]
+  bin/nff customers forget <email> [--apply] [--resume]
                                       delete a customer's details:
                                       orders stay, re-pointed to the
                                       deleted household; the rest goes.
@@ -106,15 +106,16 @@ const USAGE = `Usage:
                                       deleting an old copy its hash
                                       already replaced. A dry run
                                       unless --apply
-  bin/nff customers rename <old> <new> [--apply]
+  bin/nff customers rename <old> <new> [--apply] [--resume]
                                       a customer's email changed: the
                                       record, orders, links, credit
                                       and gift card money, the Resend
                                       contact and the Square customer
                                       move, and sessions end. A dry
                                       run unless --apply. Run it again
-                                      to finish one cut short
-  bin/nff customers merge <from> <into> [--apply]
+                                      to finish one cut short;
+                                      --resume passes its park
+  bin/nff customers merge <from> <into> [--apply] [--resume]
                                       fold one account into another
                                       (#776): <from>'s orders, perks,
                                       credit, messages and links move
@@ -123,7 +124,9 @@ const USAGE = `Usage:
                                       and Square customer go; sessions
                                       end. A dry run unless --apply.
                                       If it fails, rerun it before
-                                      changing either record
+                                      changing either record; parked,
+                                      rerun it with --resume once the
+                                      other move is done
   bin/nff sessions end-all [--yes]    end every customer session; asks
                                       first unless --yes, and emails
                                       the developer
@@ -159,6 +162,13 @@ const USAGE = `Usage:
                                       it cannot map, is safe to run
                                       twice, touches neither Square nor
                                       money
+  bin/nff migrate stranded-credit [--apply]
+                                      point each order whose credit
+                                      an earlier merge moved at the
+                                      ledger that holds its spend; a
+                                      dry run unless --apply, and an
+                                      order no ledger holds is listed
+                                      and left as it is
   bin/nff orders show <id>
   bin/nff orders cancel <id> --reason <why> | --reason-text "..." |
                              --no-reason [--no-refund] [--amount 12.34]
@@ -341,7 +351,7 @@ const USAGE = `Usage:
   bin/nff giftcards redeem <number> --amount N [--note ".."]
                                       takes N whole dollars off a card
                                       at the stall, logged
-  bin/nff giftcards claim <number> --to <email>
+  bin/nff giftcards claim <number> --to <email> [--new-address]
                                       adds the card's balance to that
                                       account, logged
   bin/nff giftcards void <number> [--reason ".."] [--refunded]
@@ -441,6 +451,8 @@ const USAGE = `Usage:
                                       logged and emailed;
                                       the key is late, mistake, short or
                                       thanks, or --reason-text "..."
+                                      [--new-address] at an address a
+                                      merge left with no account
   bin/nff groups close <key>          close any round whose close has
                                       passed and settle rewards now;
                                       the jobs do this on their own
@@ -599,6 +611,8 @@ const USAGE = `Usage:
                                       a parked one included
   bin/nff jobs drop <name> <key>      deletes one's record; nothing it
                                       did is undone
+  bin/nff jobs heal <name> <key>      finishes a move a job left frozen
+                                      after its credit was copied
   bin/nff jobs square [--apply]       the site's Square orders a failed
                                       payment left open a day or more;
                                       a report unless --apply, which
@@ -1518,6 +1532,7 @@ const run = async () => {
   case "jobs stuck":
   case "jobs resume":
   case "jobs drop":
+  case "jobs heal":
     return jobsCommand(action, rest, {
       stores, out, confirm: (command) => confirmed(command, {
         context, flags, ask: process.stdin.isTTY ? askLine : null,
@@ -1612,16 +1627,35 @@ const run = async () => {
     }));
   case "customers rename":
     return out(await admin.renameCustomer(stores, rest[0], rest[1], {
-      apply: !!flags.apply, by: userInfo().username,
+      apply: !!flags.apply, by: userInfo().username, runner: "cli",
+      resume: !!flags.resume && flags.resume !== "false",
     }));
-  case "customers merge":
-    return out(await admin.mergeCustomer(stores, rest[0], rest[1], {
+  case "customers merge": {
+    const report = await admin.mergeCustomer(stores, rest[0], rest[1], {
       apply: !!flags.apply, by: userInfo().username,
-    }));
-  case "customers forget":
-    return out(await admin.forgetCustomer(stores, rest[0], {
-      apply: !!flags.apply, by: userInfo().username,
-    }));
+      resume: !!flags.resume && flags.resume !== "false",
+    });
+
+    return out(report.status === "busy" ? `Running elsewhere until ${
+      report.until}. Try again after that.` : report);
+  }
+  case "customers forget": {
+    const report = await admin.forgetCustomer(stores, rest[0], {
+      apply: !!flags.apply, by: userInfo().username, runner: "cli",
+      resume: !!flags.resume && flags.resume !== "false",
+    });
+
+    // A deletion that followed a rename away (#1044 criterion 29): the
+    // follow, then the followed deletion's own result.
+    if (!report.followed) return out(report);
+    out(`Followed the account to ${report.followed}, where it was ` +
+      "renamed.");
+    // That deletion parked, running elsewhere or stopped, in words.
+    if (report.standing) return out(report.standing);
+
+    return out(Object.fromEntries(Object.entries(report)
+      .filter(([name]) => name !== "followed")));
+  }
   case "customers delete":
     await admin.removeCustomer(stores, rest[0], { by: userInfo().username });
 
@@ -1674,6 +1708,13 @@ const run = async () => {
     const used = [...taken, ...registry.codes];
 
     return out(newCode(used, randomInt));
+  }
+  case "migrate stranded-credit": {
+    const { migrateCommand } = await import("./migrate.mjs");
+
+    return migrateCommand("stranded-credit", rest, {
+      stores, flags, out, by: userInfo().username,
+    });
   }
   case "migrate scheduled-pickup": {
     const { migrateScheduledPickup } = await import(
@@ -2564,12 +2605,14 @@ const run = async () => {
 
     const ledger = await credit.getLedger(stores, rest[0]);
     const gift = (e) => credit.kindOf(e) === credit.GIFT_CARD;
-    const balance = (kind) => dollars(credit.balanceOf(ledger, now, kind));
+    // True totals, mid-move too (#1044 criterion 30).
+    const balance = (kind) => dollars(credit.worth(ledger.entries, kind));
 
     out(`${ledger.email}  credit ${balance(credit.CREDIT)}  gift card ${
       balance(credit.GIFT_CARD)}`);
     // A move cut short: `customers rename` run again finishes it.
     if (ledger.movingTo) out(`  moving to ${ledger.movingTo}`);
+    if (ledger.movingFrom) out("  moving here from another address");
     for (const e of ledger.entries) {
       out(`  ${e.grantedAt.slice(0, 10)}  ${dollars(e.amount)}  ${
         gift(e) ? `gift card ${e.from.card}`

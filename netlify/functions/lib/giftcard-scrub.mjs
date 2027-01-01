@@ -70,6 +70,12 @@ export const scrubWhere = async (stores, due, { now, why }) => {
 const destination = (card) => (card.recipient && card.recipient.email
   ? card.recipient : card.buyer);
 
+// A sale's Square ids without the buyer's own: the Square customer,
+// the card's last four and the receipt, which names the buyer.
+const BUYER_IDS = /^(?:customer_?id|last_?4|last_?four|receipt_?url)$/i;
+const withoutBuyer = (square) => Object.fromEntries(Object.entries(square)
+  .filter(([key]) => !BUYER_IDS.test(key)));
+
 // A card naming a deleted address, as the deletion leaves it, or null
 // for no change: `has(who)` says whether `who` is that address, and
 // `own` holds the ids of the deleted account's own orders. A card
@@ -87,9 +93,12 @@ const forDeleted = (card, { has, own, now }) => {
       ...card, scrubOnSend: at, ...(buyer ? { messageOnSend: at } : {}),
     };
   }
+  // One it bought, not yet sent, goes anonymous at once, its message
+  // and its day kept for the send (#1044 phase 6, criterion 16).
   if (deliveryOwed(card) && buyer) {
     return card.messageOnSend ? null
-      : { ...card, buyer: null, messageOnSend: at };
+      : { ...card, buyer: null, anonymous: true, messageOnSend: at,
+        ...(card.square ? { square: withoutBuyer(card.square) } : {}) };
   }
 
   return names(card) ? scrubbed(card, now) : null;
@@ -190,15 +199,18 @@ const forgetRecipient = (stores, stored, has, now) => (stored.order
 
 // The cards naming `email`, for an account deleted, each gone card's
 // line in its buyer's order first, so a rerun finds it. `orders` holds
-// the ids of the account's own orders. -> the numbers changed.
+// the ids of the account's own orders. A card someone else bought for
+// the address after `since` (the deletion's start) is kept, as any new
+// one is (#1044 phase 6, criterion 23). -> the numbers changed.
 export const scrubFor = async (stores, email, {
-  now = new Date(), orders = new Set(),
+  now = new Date(), orders = new Set(), since = null,
 } = {}) => {
   const address = String(email || "").trim().toLowerCase();
   const has = (who) => !!who && who.email === address;
   const done = [];
 
   for (const card of await allCards(stores)) {
+    if (since && card.soldAt > since && !has(card.buyer)) continue;
     await forgetRecipient(stores, card, has, now);
     if (await swapCard(stores, card.number,
       (stored) => forDeleted(stored, { has, own: orders, now }))) {

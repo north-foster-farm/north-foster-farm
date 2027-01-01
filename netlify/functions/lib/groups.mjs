@@ -33,6 +33,7 @@ import {
   addDays, today,
 } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { normalizeEmail } from "../../../assets/scripts/utils/email.js";
+import { refuseClosed } from "./closed-address.mjs";
 import { noteJoin } from "./group-log.mjs";
 import { log } from "./log.mjs";
 import { newPassCode } from "./passes.mjs";
@@ -115,11 +116,14 @@ export const setGroupCode = async (stores, key, {
 };
 
 // The host's email address, for the reward and the walk-in sales;
-// null clears it. Printed nowhere public. -> the record.
+// null clears it. Printed nowhere public. An address a rename closes
+// is refused with the rename's busy words, writing nothing (#1044
+// criterion 35). -> the record.
 export const setGroupHost = async (stores, key, email, {
   now = new Date(),
 } = {}) => {
   if (!groupOf(key)) throw new Error(`Unknown group "${key}".`);
+  if (email) await refuseClosed(stores, normalizeEmail(email), { now });
 
   const stored = (await getGroupRecord(stores, key)) || {
     key, code: null, codeSetAt: null, previous: [], host: null,

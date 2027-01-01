@@ -51,6 +51,7 @@ import {
   validateOrder,
 } from "../../../assets/scripts/order/lib/validate.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
+import { currentAddress } from "./closed-address.mjs";
 import { orderId } from "./order-id.mjs";
 import { publicOrder } from "./account.mjs";
 import {
@@ -378,9 +379,13 @@ export const createFarmOrder = async (stores, body, {
       Object.keys(TENDERS).join(", ")}.` });
   }
 
-  const planned = await planFarmOrder(stores, body, {
-    now, env, group, kept, walkIn,
-  });
+  // An order for an address a rename closes is the new address's, and
+  // joins no group there (#1044 criterion 35).
+  const typed = body.customer?.email;
+  const current = typed ? await currentAddress(stores, typed) : typed;
+  const planned = await planFarmOrder(stores, typed ? {
+    ...body, customer: { ...body.customer, email: current },
+  } : body, { now, env, group, kept, walkIn });
 
   if (!planned.ok) return planned;
 
@@ -433,8 +438,9 @@ export const createFarmOrder = async (stores, body, {
   // A buying group's order makes its customer a member (#471), as a
   // paid order with the code does; its host is one by the group's
   // record (#772), never by an order: one tagged `byHost` when placed
-  // joins no one.
-  if (order.group && order.group.key && !order.group.byHost) {
+  // joins no one, nor one that typed a closed address.
+  if (order.group && order.group.key && !order.group.byHost
+    && current === typed) {
     await joinGroup(stores, order.customer.email, order.group.key, {
       now, via: walkIn ? "walk-in" : "farm",
     });

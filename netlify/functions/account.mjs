@@ -77,7 +77,13 @@ export const handle = async (req, {
 
   if (closed) return closed;
 
-  const session = await sessionFrom(stores, req, { now });
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/\/+$/, "");
+  // A deletion's second request is the one a session at its closed
+  // address is still read for (#1044 phase 6, criterion 23).
+  const session = await sessionFrom(stores, req, {
+    now, deleting: req.method === "POST" && path === "/api/account/delete",
+  });
 
   // No live session: the stamp goes too, so the page stops thinking
   // it is signed in (#149).
@@ -86,8 +92,6 @@ export const handle = async (req, {
       { "Set-Cookie": clearStampHeader() });
   }
 
-  const url = new URL(req.url);
-  const path = url.pathname.replace(/\/+$/, "");
   const customer = session.customer;
   const opts = { now, env, mail, square, ip };
   // What the customer did while signed in counts as an interaction
@@ -196,13 +200,12 @@ export const handle = async (req, {
     }
 
     const result = await forgetCustomer(stores, customer.email, {
-      apply: true, env, now, ...(news ? { news } : {}),
+      apply: true, env, now, mail, ...(news ? { news } : {}),
       ...(fetchImpl ? { fetchImpl } : {}),
     });
 
     if (!result.ok) {
-      return json(result.wait === "square" ? 503 : 409,
-        { message: result.message });
+      return json(409, { message: result.message });
     }
 
     return new Response(JSON.stringify({ ok: true }), {

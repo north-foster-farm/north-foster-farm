@@ -940,8 +940,7 @@ manager and `bin/nff env push`. Changing it, or `MAINTENANCE_SECRET`
 while it stands in, changes the codes of a deletion stopped part way,
 whose first email may have gone out: change it only when no ledger is
 closing. The jobs finish or drop a stopped deletion an hour on, so
-none waits long. Nothing else reads it, and a code already made keeps
-working.
+none waits long. A code already made keeps working.
 
 **`MAINTENANCE_SECRET`** signs the phone links that flip maintenance
 mode (`docs/maintenance.md`). Whoever holds a link can flip it.

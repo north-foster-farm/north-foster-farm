@@ -21,7 +21,7 @@ import { createSession, COOKIE } from "../netlify/functions/lib/auth.mjs";
 import {
   CLOSED_MS, GIFT_CARD, LedgerClosing, MOVED_MS, closeLedger, creditBalance,
   creditKey, dropClosedMarks, grantCredit, grantGiftCard, markClosed,
-  mergeLedger, restoreCredit, spendCredit,
+  restoreCredit, spendCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import {
   ORDER_PENDING, finishDeletions, forgetCustomer,
@@ -48,9 +48,16 @@ import * as square from "../netlify/functions/lib/square.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 import { handle } from "../netlify/functions/gift-cards.mjs";
 import { giftcardsCommand } from "../bin/giftcards.mjs";
+import { landedMove, ledgersLeft } from "./ledger-move.mjs";
 
 const NOW = new Date("2026-12-12T15:00:00Z");
 const PAT = "pat.extra@example.com";
+// James's final message (2026-12-15), never edited.
+const FINAL = "There was a problem deleting your account. The NFF " +
+  "team has been notified, and your request will be handled as soon as " +
+  "possible. You'll receive one final email from us confirming that your " +
+  "account has been deleted. If you have questions in the meantime, get " +
+  "in touch.";
 const SAM = "sam.extra@example.com";
 const ENV = { URL: "https://x", GIFT_CARD_CODE_SECRET: "test-only-secret" };
 const RECIPIENT = { name: "Rae Recipient", email: "rae.extra@example.com" };
@@ -112,7 +119,7 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
       ...c, claimed: { ...c.claimed, grantedAt: null },
     }));
     await stores.orders.set(openKey(card.number), { since: NOW.toISOString() });
-    await mergeLedger(stores, PAT, SAM, { by: "test", now: NOW });
+    await landedMove(stores, PAT, SAM, { by: "test", now: NOW });
 
     assert.deepEqual(await finishClaims(stores, { now: NOW }),
       [card.number]);
@@ -218,7 +225,10 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
     });
 
     assert.equal(r.ok, false);
-    assert.equal(r.wait, "giftcard");
+    // Parked `no-secret`, answered with James's final message and no
+    // "try again" (docs/resumable-jobs.md, Account deletion, criterion
+    // 5, James, 2026-12-15).
+    assert.equal(r.message, FINAL);
     assert.equal(JSON.stringify([...stores.customers.data,
       ...stores.orders.data]), before);
   });
@@ -485,7 +495,7 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
       env: ENV, mail, now: new Date(NOW.getTime() + CLOSED_MS),
     }), [maskEmail(PAT)]);
     assert.equal(sent.length, 1);
-    assert.deepEqual(await stores.customers.list("credit/"), []);
+    assert.deepEqual(await ledgersLeft(stores), []);
   });
 
   it("an empty ledger's move mark is kept a week", async (t) => {
@@ -494,7 +504,7 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
     const stores = testStores();
     const later = (ms) => new Date(NOW.getTime() + ms);
 
-    await mergeLedger(stores, PAT, SAM, { by: "test", now: NOW });
+    await landedMove(stores, PAT, SAM, { by: "test", now: NOW });
     assert.equal((await stores.customers.list("credit-moved/")).length, 1);
     assert.equal(await dropClosedMarks(stores, { now: later(MOVED_MS - 1) }),
       0);
@@ -523,7 +533,7 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
     assert.equal(await gift(stores, PAT), 3000, "the ledger open again");
     await restoreCredit(stores, PAT, { ...hold, amount: 2000 });
     assert.equal((await forget()).ok, true);
-    assert.deepEqual(await stores.customers.list("credit/"), []);
+    assert.deepEqual(await ledgersLeft(stores), []);
   });
 });
 

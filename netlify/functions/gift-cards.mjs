@@ -30,7 +30,9 @@ import { createHash } from "node:crypto";
 
 import { sameSite, sessionFrom } from "./lib/auth.mjs";
 import { now as clock, real } from "./lib/clock.mjs";
-import { GIFT_CARD, creditBalance } from "./lib/credit.mjs";
+import {
+  CREDIT, GIFT_CARD, creditBalance, worth,
+} from "./lib/credit.mjs";
 import { CAPS, cardBalance, findByCode, redeemCard } from "./lib/giftcards.mjs";
 import { tellAdded } from "./lib/giftcard-emails.mjs";
 import { json, readJson } from "./lib/http.mjs";
@@ -142,7 +144,11 @@ const balanceOf = async (stores, code, { keys, at }) => {
 };
 
 const redeemOf = async (stores, code, { keys, at, email, now, env, mail }) => {
-  const result = await redeemCard(stores, { code, email, now });
+  let left = null;
+  const result = await redeemCard(stores, { code, email, now,
+    granted: (ledger) => {
+      left = worth(ledger.entries, CREDIT) + worth(ledger.entries, GIFT_CARD);
+    } });
 
   if (result.status === "invalid") return missed();
   await kept(stores, { keys, at }, null);
@@ -153,7 +159,8 @@ const redeemOf = async (stores, code, { keys, at, email, now, env, mail }) => {
   const giftCard = await creditBalance(stores, email, now, GIFT_CARD);
 
   if (result.status === "added") {
-    await tellAdded(stores, email, result, { env, mail, now });
+    await tellAdded(stores, email, { ...result, balance: left },
+      { env, mail, now });
 
     return json(200, { ...result, giftCard });
   }

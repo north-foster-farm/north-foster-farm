@@ -25,12 +25,14 @@ import {
   addDays, instant, today,
 } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { applyChange, planChange } from "./account.mjs";
+import { currentAddress } from "./closed-address.mjs";
 import { grantCredit } from "./credit.mjs";
 import { tellOneAccount } from "./credit-notice.mjs";
 import {
-  GROUPS, getGroupRecord, memberKeyOf, roundOccurrence, roundOrders,
-  roundSummary,
+  GROUPS, getGroupRecord, groupKey, memberKeyOf, roundOccurrence,
+  roundOrders, roundSummary,
 } from "./groups.mjs";
+import { alert } from "./health.mjs";
 import { sendMail } from "./mail.mjs";
 import { OPEN, getCustomer } from "./records.mjs";
 import * as squareApi from "./square.mjs";
@@ -41,6 +43,16 @@ export const CHOICES = ["keep", "share"];
 const LOOK_BACK = 60;
 
 export const roundKey = (key, round) => `round/${key}/${round}`;
+
+// A reward to keep with no host on record: the claim let go, the
+// reward waiting, in today's words.
+export class NoHost extends Error {
+  constructor(key) {
+    super(`The host of ${key} has no email address on record: ` +
+      `bin/nff groups set ${key} host=<email>`);
+    this.name = "NoHost";
+  }
+}
 
 export const getRound = (stores, key, round) =>
   stores.orders.get(roundKey(key, round));
@@ -295,9 +307,10 @@ export const settleReward = async (stores, group, prior, next, {
     ? claimed.settled.kind
     : (claimed.choice ? claimed.choice.kind : "keep");
   const from = (what) => ({ group: group.key, round: prior.round, kind: what });
-  const grant = (email, amount, what) => grantCredit(stores, email, {
-    amount, from: from(what), now,
-  });
+  // A host or member whose address a rename closes is granted at the
+  // address it moves to (lib/closed-address.mjs, #1044 criterion 26).
+  const grant = async (email, amount, what) => grantCredit(stores,
+    await currentAddress(stores, email), { amount, from: from(what), now });
   let shares = [];
   let leftover = 0;
   let settledAs = kind;
@@ -326,8 +339,7 @@ export const settleReward = async (stores, group, prior, next, {
 
     if (!record || !record.host) {
       await letGo();
-      throw new Error(`The host of ${group.key} has no email address on ` +
-        "record: bin/nff groups set " + `${group.key} host=<email>`);
+      throw new NoHost(group.key);
     }
     shares = [{ email: record.host, real: null,
       amount: claimed.reward.amount }];
@@ -365,15 +377,42 @@ export const settleReward = async (stores, group, prior, next, {
   return settled;
 };
 
+// A reward that waits for a host (#1044 criterion 28), told once per
+// cause: the group record's `hostSetAt` when its host became null,
+// kept as `noHostTold` once told. One already told is `waiting`; one
+// not yet told raises `rounds.no_host` and is an error this once. A
+// group with no record yet is an error every run, as before.
+const noHost = async (stores, group, prior, error, { now, env, mail }) => {
+  const record = await getGroupRecord(stores, group.key);
+  const entry = { group: group.key, round: prior.round };
+
+  if (!record) return { errors: { ...entry, error: error.message } };
+
+  const cause = record.hostSetAt ?? null;
+
+  if (Object.hasOwn(record, "noHostTold") && record.noHostTold === cause) {
+    return { waiting: entry };
+  }
+  await alert(stores, "rounds.no_host", {
+    group: group.key, round: prior.round,
+    reward: dollars(prior.reward.amount), error: error.message,
+  }, { env, mail, now, mute: `rounds.no_host/${group.key}` });
+  await stores.orders.set(groupKey(group.key),
+    { ...record, noHostTold: cause });
+
+  return { errors: { ...entry, error: error.message } };
+};
+
 // The rounds of every group whose close has passed and that have no
 // record yet are closed, and every reward whose next round is closed
 // is settled. Idempotent, so the jobs run it every time.
-// -> { closed: [...], settled: [...], errors: [{ group, round, error }] }
+// -> { closed: [...], settled: [...], waiting: [{ group, round }],
+//      errors: [{ group, round, error }] }
 export const workRounds = async (stores, {
   now = new Date(), terms, env = process.env, mail = sendMail,
   square = squareApi,
 }) => {
-  const report = { closed: [], settled: [], errors: [] };
+  const report = { closed: [], settled: [], waiting: [], errors: [] };
   const day = today(now, terms.timeZone);
 
   for (const group of GROUPS) {
@@ -424,6 +463,14 @@ export const workRounds = async (stores, {
           shares: done.settled.shares.length, leftover: done.settled.leftover,
         });
       } catch (error) {
+        if (error instanceof NoHost) {
+          const told = await noHost(stores, group, prior, error,
+            { now, env, mail });
+
+          if (told.waiting) report.waiting.push(told.waiting);
+          if (told.errors) report.errors.push(told.errors);
+          continue;
+        }
         report.errors.push({ group: group.key, round: prior.round,
           error: String((error && error.message) || error) });
       }

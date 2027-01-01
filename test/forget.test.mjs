@@ -392,7 +392,12 @@ describe("forgetCustomer and the Square profile", () => {
     });
 
     assert.equal(r.ok, false);
-    assert.match(r.message, /payment system/);
+    // James's final message (2026-12-15, #1044), never edited.
+    assert.equal(r.message, "There was a problem deleting your account. " +
+      "The NFF team has been notified, and your request will be handled " +
+      "as soon as possible. You'll receive one final email from us " +
+      "confirming that your account has been deleted. If you have " +
+      "questions in the meantime, get in touch.");
     assert.ok(await getCustomer(stores, PAT));
     assert.equal((await getOrder(stores, "A")).customer.email, PAT);
   });

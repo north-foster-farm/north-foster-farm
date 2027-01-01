@@ -45,6 +45,12 @@ const both = async (stores, email) => ({
     credit.GIFT_CARD),
 });
 
+// What the ledger at `email` holds, mid-move or not.
+const held = async (stores, email) => ({
+  credit: await credit.heldBalance(stores, email),
+  giftCard: await credit.heldBalance(stores, email, credit.GIFT_CARD),
+});
+
 // The console lines the call writes.
 const logged = async (t, fn) => {
   const lines = [];
@@ -197,7 +203,8 @@ const crashOnce = (stores, method, key) => {
   let crashed = false;
 
   store[method] = async (at, ...rest) => {
-    if (!crashed && at === key) {
+    if (!crashed && at === key
+      && (method !== "swap" || rest[0]?.tombstone === true)) {
       crashed = true;
       throw new Error("store down");
     }
@@ -260,7 +267,12 @@ describe("a move cut short", () => {
     await frozenAt(stores);
     assert.deepEqual((await credit.getLedger(stores, NEW)).entries, []);
 
-    await rename(stores);
+    // Run again once the dead run's claim has lapsed (a CLI run's lease
+    // is 2 minutes): until then the rerun answers busy.
+    await renameCustomer(stores, PAT, NEW, {
+      apply: true, env: ENV, now: NOW,
+      clock: () => new Date(Date.now() + 5 * 60_000),
+    });
 
     assert.deepEqual(await both(stores, NEW),
       { credit: 1_000, giftCard: 2_500 });
@@ -273,11 +285,13 @@ describe("a move cut short", () => {
 
       await saveCustomer(stores, { email: PAT, name: "Pat" });
       await seed(stores);
-      crashOnce(stores, "delete", credit.creditKey(PAT));
+      crashOnce(stores, "swap", credit.creditKey(PAT));
 
       await assert.rejects(rename(stores), /store down/);
       await frozenAt(stores);
-      assert.deepEqual(await both(stores, NEW),
+      // What the new ledger holds: mid-move a page shows $0 (#1044
+      // criterion 30).
+      assert.deepEqual(await held(stores, NEW),
         { credit: 1_000, giftCard: 2_500 }, "copied to the new first");
 
       const { lines } = await logged(t, () => rename(stores));
@@ -320,8 +334,9 @@ describe("a move cut short", () => {
           amount: 1_000, card: "GC-8T3V-6H1P", now: NOW,
         }),
         void: () => credit.voidCredit(stores, PAT, { now: NOW }),
-        elsewhere: () => credit.mergeLedger(stores, PAT,
-          "pat.other@example.com"),
+        elsewhere: () => credit.freezeLedger(stores, PAT,
+          "pat.other@example.com", { movingBy: "merge",
+            movingRun: "another-run", now: NOW }),
       };
 
       for (const [name, write] of Object.entries(writes)) {
@@ -332,26 +347,6 @@ describe("a move cut short", () => {
         now: ny("2026-11-27"),
       }), [], "the sweep leaves a frozen ledger to its move");
     });
-});
-
-describe("a move that fails", () => {
-  it("unfreezes the old ledger when the new one holds none of it, " +
-    "logged", async (t) => {
-    const stores = testStores();
-
-    await seed(stores);
-    crashOnce(stores, "create", credit.creditKey(NEW));
-
-    const { lines } = await logged(t, () => credit.mergeLedger(stores, PAT,
-      NEW).catch((error) => error));
-    const thawed = lines.filter((l) => l.includes("credit.thawed"));
-
-    assert.equal((await credit.getLedger(stores, PAT)).movingTo, undefined);
-    assert.equal(thawed.length, 1);
-    assert.equal(JSON.parse(thawed[0]).record, maskEmail(PAT));
-    assert.deepEqual(await both(stores, PAT),
-      { credit: 1_000, giftCard: 2_500 });
-  });
 });
 
 describe("a whole restore", () => {
@@ -407,9 +402,13 @@ describe("a rename run again", () => {
 
     await saveCustomer(stores, { email: PAT, name: "Pat" });
     await seed(stores);
-    crashOnce(stores, "delete", `customer/${addressHash(PAT)}`);
+    crashOnce(stores, "swap", `customer/${addressHash(PAT)}`);
     await assert.rejects(rename(stores), /store down/);
-    assert.ok((await getCustomer(stores, NEW)).renamedFrom, "marked");
+    // 2026-12-16: the rename's job record holds a rename cut short, so
+    // the new record is never marked (docs/resumable-jobs.md, "Email
+    // change and the farm's rename"). This expected the mark here.
+    assert.equal((await getCustomer(stores, NEW)).renamedFrom, undefined,
+      "never marked");
 
     await rename(stores);
 

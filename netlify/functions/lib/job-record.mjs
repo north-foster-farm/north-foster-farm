@@ -7,6 +7,8 @@
 import { createHash, randomUUID } from "node:crypto";
 
 import { alert } from "./health.mjs";
+import { fenceOf, fencedDrivers, fencedMail, fencedStores } from
+  "./job-fence.mjs";
 import { log } from "./log.mjs";
 import {
   CLEARING_MS, LEASE, keyWord, passedOn, same, wordOf,
@@ -66,20 +68,38 @@ const NO_RENEW = async () => {
   throw new TypeError("Only a step's run may renew its claim.");
 };
 
+// What a fenced job's steps write and call through: its stores but the
+// jobs', its drivers' fetch and its mail, each past the fence first
+// (property 38, lib/job-fence.mjs). A job without `fence: true` is given
+// them as they are.
+const reachOf = (held) => {
+  const { stores, opts } = held;
+
+  if (held.job.fence !== true) {
+    return { stores, mail: opts.mail, drivers: opts.drivers };
+  }
+
+  const fence = fenceOf(held);
+
+  return { stores: fencedStores(stores, fence),
+    mail: fencedMail(opts.mail, fence),
+    drivers: fencedDrivers(opts.drivers, fence), fence };
+};
+
 // What a job's own functions are given (docs/resumable-jobs.md, "A
 // job"), frozen. The input is held in memory only.
 export const contextOf = (held, input, again = false, renew = NO_RENEW) =>
   Object.freeze({
-    stores: held.stores, input, state: copyOf(held.record.state),
+    ...reachOf(held), input, state: copyOf(held.record.state),
     record: copyOf(held.record), now: held.opts.now(),
     clock: held.opts.clock, opts: passedOn(held.opts), by: held.opts.by,
-    env: held.opts.env, mail: held.opts.mail, runner: held.opts.runner,
+    env: held.opts.env, runner: held.opts.runner,
     again, resumed: held.resumed, passed: held.passed === true,
     passedFrom: held.passed === true ? held.prior?.parked?.reason ?? null
       : null,
     passedPark: held.passed === true ? copyOf(held.prior?.parked ?? null)
       : null,
-    drivers: held.opts.drivers, renew,
+    renew,
   });
 
 // A write whose answer may be lost reaches here as a throw: made when
@@ -323,17 +343,33 @@ const factsOf = async (job, stores, record) => {
   return found;
 };
 
-export const tell = async (held, reason, detail) => {
-  const { stores, job, record, opts } = held;
-  const kind = `job.${job.name}.${reason}`;
-  const mute = `${kind}/${record.key}`;
+// What an alert of `reason` for `record` carries, and how it is sent:
+// { detail, options } for health.alert, `opts` the run's `env`, `mail`
+// and `clock`. A job's own notice outside its parks (`notices`) is
+// raised with it under its kind as written, so the guide's scan sees
+// it.
+export const noticeOf = async ({ job, stores, record, opts }, reason,
+  detail = {}) => {
+  const mute = `job.${job.name}.${reason}/${record.key}`;
   const facts = await factsOf(job, stores, record);
+  const rerun = Object.hasOwn(job.reruns ?? {}, reason)
+    ? job.reruns[reason] : job.rerun;
 
-  await alert(stores, kind, masked({
-    job: job.name, key: record.key, ...facts, ...detail,
-    ...(job.rerun ? { rerun: job.rerun } : {}),
-  }), { env: opts.env, mail: opts.mail, now: opts.clock(), mute,
-    ref: refOf(mute), heldFor: "for this job and key" });
+  return {
+    detail: masked({
+      job: job.name, key: record.key, ...facts, ...detail,
+      ...(rerun ? { rerun } : {}),
+    }),
+    options: { env: opts.env, mail: opts.mail, now: opts.clock(), mute,
+      ref: refOf(mute), heldFor: "for this job and key" },
+  };
+};
+
+export const tell = async (held, reason, detail) => {
+  const kind = `job.${held.job.name}.${reason}`;
+  const { detail: told, options } = await noticeOf(held, reason, detail);
+
+  await alert(held.stores, kind, told, options);
 };
 
 // The record of an unfinished job, or null: a marked one reads as gone.

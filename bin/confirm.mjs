@@ -139,6 +139,10 @@ const DESTRUCTIVE = {
   },
   "audience sync": { does: "sync the audience, running",
     unless: "dry-run", whole: true },
+  "migrate stranded-credit": {
+    does: "re-address the orders whose credit a merge moved",
+    apply: true, whole: true,
+  },
   "migrate scheduled-pickup": {
     does: "rewrite every Stage 1 pickup order, running", unless: "dry-run",
     whole: true,
