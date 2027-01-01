@@ -25,7 +25,11 @@ const subjects = async (stores) => (await runOp(stores, {
 
 describe("the quiet-account ops", () => {
   it("seeds a customer last seen years ago, and refuses a second seed",
-    async () => {
+    async (t) => {
+      t.mock.timers.enable({
+        apis: ["Date"], now: Date.parse("2026-06-15T12:00:00Z"),
+      });
+
       const stores = testStores();
       const made = await runOp(stores, {
         op: "customerSeedQuiet", email: "Old@Example.com", years: 3,
@@ -34,7 +38,8 @@ describe("the quiet-account ops", () => {
       assert.equal(made.status, 200);
       assert.equal(made.body.customer.email, "old@example.com");
       assert.equal(made.body.customer.marketing, true);
-      assert.ok(made.body.customer.createdAt < "2024");
+      assert.ok(made.body.customer.createdAt <= "2023-06-15T12:00:00.000Z",
+        "at least three years before now");
 
       const twice = await runOp(stores, {
         op: "customerSeedQuiet", email: "old@example.com",
