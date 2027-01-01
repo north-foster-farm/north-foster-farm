@@ -989,6 +989,23 @@ exported writes, that `drop-ledger` had no other caller, that any
 error from Resend or Square failed its step, and that following the
 old link resumed the job.)
 
+**Where it lives.** (2026-12-16: these seams were left to the build.)
+
+- The job is `JOBS`' entry named `rename` in lib/jobs.mjs, its record
+  `job/rename/<addressHash(from)>` in the jobs store, and its input
+  `{ from, to, notify }`.
+- `renameCustomer` keeps its signature and report, and takes
+  `runner` (`cli` from the command, `request` from
+  `finishEmailChange`), `resume` (the command's `--resume`) and
+  `mail` (for a park's alert).
+- A rerun that meets a live claim throws, and the command prints:
+  "This rename is busy in another run. Nothing changed. Run it again
+  in a minute." The customer's link meeting one is answered as a
+  rename cut short is (choice I, Open choices), since the other run
+  finishes it.
+- A park's alert is the base's: "Site alert: job.rename.<reason>" to
+  DEV_NOTIFICATIONS_EMAIL, through the run's `mail`.
+
 - **Terms:** `{ notify }`, true for the customer's change, so a
   rename the farm began and the jobs finish never emails the old
   address.
@@ -999,17 +1016,34 @@ old link resumed the job.)
   frozen, the old one frozen toward another address). It ends
   `already` when the old record is gone and the new one exists, where
   today a rerun throws "No such customer.". It hands back today's
-  report.
+  report. Its `out` holds `hosted`, the keys of the groups whose
+  `host` is the old address, fixed before anything moves, as the
+  merge's plan is. (2026-12-16: added with the `hosts` step.)
 - **Steps:**
   1. `record`: the new customer record, the old one's with the new
-     address. One there already that this job wrote (equal but for
+     address, written by `create`, which succeeds only where no
+     record stands, so of two renames into one address exactly one
+     wins (2026-12-16: this was a read, then a plain set, so both
+     could write). One there already that this job wrote (equal but for
      its time) is the rerun, and any other refuses (`taken`), before
-     anything has moved.
+     anything has moved. Its `out` is `state.base`: for each field of
+     the old record it copied, the field's name and a short hash of
+     its value, which criterion 32's carry-over compares against. A
+     hash holds no address. (2026-12-16: added.)
   2. `freeze`: the old ledger frozen toward the new address by
      compare-and-swap, with `movingBy: "rename"`, or for an empty
-     ledger today's `credit-moved/<hash>` mark, written once. A
-     freeze that refuses here, after `start` read it clear, parks
-     the job (`move-refused`).
+     ledger today's `credit-moved/<hash>` mark, written once. The
+     new address's ledger is marked `movingFrom` the old address's
+     hash in the same step, and `drop-ledger` clears that mark
+     (criterion 30). A freeze that refuses here, after `start` read
+     it clear, parks the job (`move-refused`). The old ledger's
+     `movingTo` holds the whole new address, as today's freeze writes
+     it, on purpose: a lookup at the old address resolves through it
+     (`followLedger`), the ledger already holds its own address, and
+     the mark goes with the ledger at `drop-ledger`. Only `movingFrom`,
+     on the ledger that stays, is a hash. Criterion 18 covers the
+     job's records, not ledgers.
+     (2026-12-16: was unstated.)
   3. `copy`: the grants added to the new ledger, each marked
      `mergedFrom`, by compare-and-swap. A failure resumes, and the
      freeze is never thawed.
@@ -1019,26 +1053,42 @@ old link resumed the job.)
      runs this job.
   5. `orders`: each order re-addressed and its old index entry
      deleted (`readdressOrders`), `creditFrom` with it.
-  6. `support`, 7. `auth`, 8. `limits` (the email-change limit), 9.
+  6. `hosts`: each group in `hosted` given the new address as its
+     host (`setGroupHost`), then its `host.set` audit line, each
+     checked on its own, as the merge's `hosts` step does
+     (criterion 36), and only where the host is still the old
+     address.
+  7. `support`, 8. `auth`, 9. `limits` (the email-change limit), 10.
      `cart`: as today.
-  10. `resend`, 11. `square` (outside): today's calls. Any error is
+  11. `resend`, 12. `square` (outside): today's calls. Any error is
       the step's outcome, `"not reached: ..."` in the report and in
       `state.missed`, as today, and the rename goes on.
-  12. `notify` (outside, only when `terms.notify`): the old address
+     `moveContact` keeps a withdrawal: when the new address already
+     has a contact and the old one's is unsubscribed, the new one is
+     set unsubscribed too, where today it is left as it was
+     (criterion 34).
+  13. `notify` (outside, only when `terms.notify`): the old address
       told under `email-changed-<createdAt>`. A failure is logged
       `email.change_notice_failed` and is the step's outcome, as
       today.
-  13. `drop-record`: `deleteCustomer` at the old address, its cart
-      and member-id index with it.
+  14. `drop-record`: `deleteCustomer` at the old address, its cart
+      and member-id index with it. The address is closed (The old
+      address in the window, below), so nothing was made there since
+      the steps before it ran, and it reads nothing afresh.
+      (2026-12-16: the final pass this held is gone.)
 - **The money step:** none.
-- **Parks:** `move-refused`. Guide: "Another move or a deletion holds
-  one of the two ledgers. Finish that one first (`bin/nff jobs
-  stuck`), then run `bin/nff customers rename <old> <new> --apply
-  --resume`."
+- **Parks:** `move-refused`, and `stale-mark` (A stale mark, below).
+  `move-refused`'s guide: "Another move or a deletion holds
+  one of the two ledgers. 1. Run `bin/nff jobs stuck` and finish the
+  other job it lists for either address. 2. Run `bin/nff jobs resume
+  rename <key>`, with the key this alert names." (2026-12-16: this
+  sent the farm to `customers rename <old> <new>`, whose addresses
+  the alert masks.)
 - **`recall`:** both customer records, which hold the addresses from
   `record` to `drop-record`, with the record's terms. A rename cut
-  before `record` has moved nothing and recalls nothing: the
-  customer's next link or the farm's rerun starts it.
+  before `record` has moved nothing, and `recall` answers
+  `{ end: "unstarted" }` for it (criterion 22). (2026-12-16: this
+  said it recalled nothing and waited for the customer or the farm.)
 - **`adopt`:** a new record marked `renamedFrom` with `refOf(old)` is
   a rename cut short under today's order (ledger, orders, record), so
   `adopt` marks `record`, `freeze`, `copy`, `drop-ledger` and `orders`
@@ -1097,7 +1147,14 @@ old link resumed the job.)
 13. A new link asked for while a rename of the account is unfinished
     goes, and following it finishes that rename.
 14. A rename finished is answered `already` on a rerun, with nothing
-    written.
+    written, only while nothing stands at the old address: no customer
+    record, no ledger and no order under it. A new account there meets
+    criterion 19. A ledger or an order there with no record gets
+    today's words for no account, never `already`, so nothing made
+    since is passed over in silence. (2026-12-16: `already` was
+    answered whenever the old record was gone, as in the merge's hole
+    from QA's first look at pull request #1081, Move the merge onto
+    the job base.)
 15. A record marked `renamedFrom` is adopted: the rerun or the jobs
     finish it, and no record keeps the mark.
 16. A freeze with no job record (`movingTo`, no `movingBy`) is still
@@ -1106,6 +1163,457 @@ old link resumed the job.)
 17. `landMoves` finishes a move frozen into or out of an address
     through the move's own job.
 18. No record, log line or alert of the job holds an address.
+19. After a rename has finished, a new account at the old address is
+    never renamed into the account it went to: a rerun is refused
+    with today's words for an account at the new address, and both
+    accounts are left as they were. (2026-12-16: held by a staged
+    test of the `renamedFrom` mark, which the job removes.)
+20. A `renamedFrom` mark is adopted only when the record at the old
+    address equals the marked copy but for its address, consent log
+    and mark, as `record` compares them. A record there that differs
+    is never moved: the job clears the mark, parks `stale-mark` with
+    nothing else written, and the farm is told once. A mark whose old
+    record is gone has no job and no key: the jobs clear it and raise
+    one `rename.mark_cleared` alert, whose guide needs no key, and
+    Resend and Square are never asked to move the old address. A
+    legacy mark carries no job's tag (criterion 32), so the compare
+    stays its only test: an old record written to since only parks
+    `stale-mark` for the farm, which merges it if it is one person's,
+    and is never swallowed. (2026-12-16: the cleared mark's alert was
+    the park's, which named no key.)
+21. Two renames of different accounts into one new address, run at
+    once and cut at every write, end with exactly one renamed and the
+    other refused with today's words for an address taken, its
+    record, ledger, orders and sessions whole at its own address.
+22. A rename record cut before its `record` step wrote anything, so
+    with nothing moved, is ended `unstarted` by the first jobs run
+    after its last write is 10 minutes old (`PAGE_GRACE`), and no
+    alert of any kind, `job.rename.stuck` included, is sent for it
+    before, at or after that end: a record `recall` answers
+    `{ end }` for is never told stuck. A later rename of the account
+    to any address then runs as a first one does. Before then, the
+    same change asked again carries the record on, and a change to
+    another address is answered with today's `change-failed` words.
+23. The old address is closed from the moment the new record stands
+    until the job ends: a live rename record keyed on the address,
+    its `record` step started, and a customer record at its
+    `subject.to`. Before that the address is open and the account
+    whole there. A record that ends, `unstarted` (criterion 22),
+    refused or done, opens the address again, and a parked one keeps
+    it closed. (2026-12-16: this said a session or link made after
+    `auth` was moved to the new address by `drop-record`, which gave
+    a lost old inbox the renamed account.)
+24. While the address is closed, nothing new is made there. A
+    sign-in or sign-up link asked for it gets today's answer to any
+    link request, and nothing is sent. An earlier link to it signs no
+    one in and answers in today's words for where it stands: before
+    `auth`, while it still exists, "That sign-in link expired. Ask
+    for a new one below.", and after `auth` has deleted it, as today,
+    "That sign-in link was already used or isn't valid. Ask for a new
+    one below." (2026-12-16: this said the expired answer alone, as
+    the merge's 23 now reads.) A session for it is answered
+    as signed out, as `auth` leaves one today. Only the session of
+    the request that followed the change's link, which proved the
+    new inbox, is moved to the new address when `record` is written.
+    (2026-12-16: this was a final pass in `drop-record` that moved
+    what was made at the old address after its step ran, which swept
+    in a stranger's sign-up.)
+25. Each park's alert, and the base's `job.rename.stuck` and
+    `job.rename.tries`, names the job's key and both addresses, each
+    masked exactly once in the standard form (its first and last
+    three characters), and its guide's commands need nothing else:
+    `stuck` and `tries` give `bin/nff jobs resume rename <key>`,
+    never `customers rename <old> <new>`. The addresses come from the
+    customer records, and with one gone the alert names the key and
+    the one it can read, which is enough, since every command takes
+    the key alone. That is the cut of criterion 28, which the next
+    jobs run ends `finished` before it can be told stuck. `move-refused` gives
+    `bin/nff jobs stuck` and `bin/nff jobs resume rename <key>`, and
+    `stale-mark` gives `bin/nff customers list` to find the two
+    accounts by their masked addresses, `customers merge` only when
+    they are one person's, and `bin/nff jobs drop rename <key>`.
+    `move-refused`'s guide adds that the old address stays closed to
+    sign-in until the job ends.
+26. Every lookup that names a closed address resolves to the current
+    one, and nothing is left at a closed address when the job ends.
+    Criterion 35's table is the full list of what writes a customer
+    record, each with its answer, and the cases below are those that
+    resolve (2026-12-16: the list read as complete and missed the
+    unsubscribe link and Resend's webhook):
+    - a guest order placed with the old address is recorded at the
+      new one, at the write of its record. The answer to the request
+      names only the address it typed, so no one who typed the old
+      address learns the new one or that the account moved.
+      A guest order placed with a closed address is recorded on the
+      account it resolves to, but its receipt and every email about
+      it go to the address the guest typed, as today, and neither
+      their text nor their headers name the account's current
+      address. (2026-12-16: this sent the receipt to the new
+      address.)
+    - a gift card bought with the old address as its buyer or as its
+      recipient is recorded with the new one, at the sale and again
+      at its send, so it is emailed to the new inbox and claimed
+      into the new account
+    - a gift card claim, a help message, a buying group invite, and
+      a Square or Resend webhook naming the old address land at the
+      new one. Resend's webhook resolves the contact's address before
+      `resendLeft` reads a record (2026-12-16: it passed the address
+      as given)
+    - a round's reward or a farm grant to the old address, the host
+      of a group the `hosts` step has not yet reached included, is
+      granted at the new address (criterion 36)
+    - a claim or spend after `drop-ledger` reads the new address's
+      ledger, and a session at the old address never re-creates an
+      account there (criteria 24 and 29)
+    (2026-12-16: a guest order in the window was recorded at the old
+    address.)
+27. While the address is closed, each way an account could come to
+    exist at it, or be renamed into it, is answered in today's words:
+    - a sign-in link asked for it, which is how a new account is
+      made: today's answer to any link request, and nothing sent
+      (criterion 24)
+    - an earlier link to it, a buying group join included: the
+      answer criterion 24 gives, by whether `auth` has run
+    - another customer's email change into it: "That email address
+      already exists. For additional support, contact us."
+    - the farm's `customers rename` into it: today's "<address>
+      already has an account. Nothing changed."
+    - the farm's `customers merge` into it, which has no refusal for
+      an address with an account: today's words for a ledger mid-move
+      (lib/credit.mjs, `LedgerMoving`), "The credit of <address> is
+      moving to another address. Finish that move first. Nothing
+      changed." (2026-12-16: both were "today's refusal for an
+      address with an account".)
+    - any other farm `customers` command naming it: the rename's busy
+      words, "This rename is busy in another run. Nothing changed.
+      Run it again in a minute."
+    - a Farm News signup with it: today's answer to the form, with
+      nothing written and nothing sent
+    - a guest order or a gift card: not refused, but resolved to the
+      new address (criterion 26)
+    (2026-12-16: this said a sign-up was refused as taken.)
+28. A rename whose old record's delete landed with its answer lost
+    is ended by the next jobs run with nothing more done: `recall`
+    answers `{ end: "finished" }` when `drop-record` has started, the
+    old record is gone and the new one stands, so no record made at
+    the old address is ever deleted by the job.
+29. Once the job ends, the old address is an ordinary free address:
+    a sign-up there makes a new, empty account, and criterion 19
+    holds.
+30. A balance spend or a gift card claim at either address, from
+    `freeze` starting until `drop-ledger` is done, while the old
+    ledger is frozen and the new one marked `movingFrom`, is
+    answered with today's `MOVING` words ("We're moving your credit
+    to your new email address, so we couldn't use it just now. Try
+    again in a minute.", and the card's own form), and nothing waits.
+    Between `record` and `freeze` a spend uses only the new address's
+    own balance, since the old ledger is closed and not yet moved.
+    After `drop-ledger`, every spend and claim reads the new ledger
+    whole. In the window a claim's cap check counts the balance of
+    both ledgers of the move, so no claim lands that the cap would
+    have refused at the account as it will stand when the job ends.
+    A move itself is never refused or trimmed by the cap, and a
+    merge of two accounts may exceed it, as today. (2026-12-16: a
+    claim between `record` and `freeze` checked the new ledger's own
+    balance alone.)
+    What the account page and checkout show follows what a spend can
+    do in each band, as today's `balanceOf` reads a frozen ledger as
+    $0: from `freeze` until `drop-ledger` is done, $0 at both
+    addresses, the `movingFrom` mark included, between `record` and
+    `freeze` the new address's own balance, and after `drop-ledger`
+    the new ledger whole. No balance is offered that a spend then
+    refuses with the moving words. (2026-12-16: was unstated, and
+    the build showed a frozen ledger's $10.)
+    Readers that are not pages, in the band from `freeze` until
+    `drop-ledger` is done (2026-12-16: was unstated):
+    - the card-added email (`tellAdded`): reachable only from a claim
+      that landed before `freeze` and whose email goes after it, since
+      a claim in the band is refused. It states the balance its own
+      claim left on the ledger, passed from that write, and never
+      re-reads in the band
+    - `credit grant` and `groups credit --void`: refused in the band
+      with `LedgerMoving`'s words and nothing written, so neither
+      writes its log or audit line there. Outside the band a grant
+      resolves as criterion 26 says
+    - `groups credit <email>` without `--void`: a read, which runs.
+      It prints each kind's true total of the ledger it names, the
+      old one's with today's `moving to <address>` line and the new
+      one's with `moving here from another address`, where today a
+      frozen ledger printed $0
+    - every log and audit line records true amounts, the ledger's
+      own total and never the $0 a page shows
+    The pages' $0 is `creditBalance`'s answer, and the farm's views,
+    logs and audits read the entries' total.
+31. Venmo, gift cards and the cart in the window:
+    - a Venmo checkout made at the old address before the window
+      refuses the rename at `start`, as today. One that slipped past
+      that check and is captured in the window is recorded at the
+      new address, and its balance part meets criterion 30
+    - a gift card the renaming customer buys in the window is bought
+      from the session at the new address, with the new address as
+      its buyer
+    - a gift card someone else buys for the old address is recorded
+      and sent to the new address (criterion 26)
+    - a cart saved from a second device signed in at the old address
+      is answered signed out, as that session is (criterion 24), and
+      the cart the `cart` step moved is the account's
+32. `record` tags the new record with its job (`renamedBy`, the job
+    record's `createdAt`), and a new record carrying this job's tag
+    is its own on every rerun, whatever the old record holds now.
+    Only an untagged record, or one tagged by another job, refuses
+    `taken`. `drop-record` clears the tag. Under the closed rule
+    nothing writes to the old record once the new one stands, but a
+    write already in flight at that moment may land on it, and a path
+    the table of criterion 35 misses would too. `drop-record` reads
+    the old record once more before it deletes it and carries over
+    every field it changed since `record` copied it, by
+    `state.base`'s hashes:
+    - `lastOrderAt` and `interaction` when the old one's is later,
+      and `phone` when it came with that later order, as before
+    - consent by criterion 34: a withdrawal carried with its consent
+      log event and `resendLeftAt`, and a subscription never
+    - any other field the old record changed and the new one did not,
+      taking the old one's value. Where both changed, the new
+      record's stands
+    Each carried field is named, without its value, in one
+    `rename.carried` log line. (2026-12-16: this carried three named
+    fields, so an unsubscribe landing on the old record was lost, and
+    before that a rerun read its own record as a stranger's.)
+33. A gift card whose send day is set, naming the closed address as
+    recipient or buyer, goes to the current address whenever it is
+    sent. One scheduled before the window is re-addressed by the
+    `orders` step with the account's orders, and one scheduled in the
+    window is recorded with the new address (criterion 26), so a send
+    day inside the window or after the job ends both reach the new
+    inbox. A buyer's own order keeps the recipient address the buyer
+    typed, so no buyer is shown the new one.
+34. A withdrawal of consent made in the window, by any path (the
+    unsubscribe link, the one-click header, Resend's webhook, the
+    account page, the farm's command), holds at the new address when
+    the job ends, and a subscription never comes back because of the
+    move. A withdrawal resolves to the new record where the table of
+    criterion 35 says so, and one that lands on the old record anyway
+    is carried by `drop-record` (criterion 32). Where the two records
+    disagree at the carry-over, opted out wins, whichever is later.
+    The opposite way, a subscription made for the closed address in
+    the window is applied nowhere: the Farm News form gets today's
+    answer with nothing written (criterion 27), a confirm link from
+    an earlier email redirects to today's `?news=expired` and writes
+    nothing, an order's Farm News box ticked by someone who typed the
+    old address subscribes no one, and one that lands on the old
+    record is never carried. After the job ends the old address is
+    free (criterion 29), and its confirm link works as any does.
+    Resend's `contact.deleted` for the old address once the `resend`
+    step has started is the move's own delete and changes nothing.
+    Each writer is tested in a window cut before `auth` and after it.
+    (2026-12-16, from security's third look: an unsubscribe in 59 of
+    88 windows left the new record subscribed.)
+35. Every function that writes a customer record, found by grepping
+    for `saveCustomer`, `createCustomer`, `swapCustomer`,
+    `touchCustomer` and `deleteCustomer`, has one answer at the
+    closed address. `resolved` writes the new record, `skipped`
+    leaves the closed address alone until the job ends, `busy` is
+    the rename's busy words, and `signed out` or `link` is the answer
+    of criterion 24. A new writer is added here with its test.
+
+    | Writer (lib)              | Reached by                | Answer   |
+    |---------------------------|---------------------------|----------|
+    | `unsubscribe` (news)      | the list email's link and | resolved |
+    |                           | its one-click POST        |          |
+    | `resendLeft` (news)       | Resend's webhook          | resolved |
+    | `touchCustomer` (records) | checkout, Venmo's return, | resolved |
+    |                           | PayPal's rescue, the jobs | (34)     |
+    | `createFarmOrder`         | `orders create`,          | resolved |
+    |                           | `groups walkin`           |          |
+    | `syncAudience` (news)     | the jobs, `audience sync` | skipped  |
+    | `quietAccounts`           | the jobs                  | skipped  |
+    | `sendOwedWelcomes` (news) | `audience welcome`        | skipped  |
+    | `syncMembers`             | `members mint`            | skipped  |
+    | `confirmSubscribe` (news) | the confirm link          | (34)     |
+    | `optIn` from the form     | the Farm News form        | (27)     |
+    | `importSubscribers`,      | `audience import`,        | busy     |
+    | `removeImported`,         | `audience remove`,        |          |
+    | `applyAudience`           | `audience apply`          |          |
+    | `setCustomer`, `setNames` | `customers set`           | busy     |
+    | `decideAddress`           | `address approve`, `deny` | busy     |
+    | `removeCustomer`,         | `customers delete`,       | busy     |
+    | `forgetCustomer`          | `customers forget`        |          |
+    | `mergeCustomer`           | `customers merge`         | (27)     |
+    | `addPerk`, `removePerk`   | `perks add`, `remove`     | busy     |
+    | `setGroupHost` (groups)   | `groups set <key> host=`  | busy     |
+    | `removeMember`            | the host's group page,    | resolved |
+    | (membership)              | `groups remove`           |          |
+    | `joinGroup` (groups)      | an order with a group's   | (below)  |
+    |                           | code, `orders create`     |          |
+    | `sweepMadeCustomers`      | the jobs                  | skipped  |
+    | `syncSquareReference`     | the jobs' `member-square/`| resolved |
+    | (member-id)               | queue                     |          |
+    | `addPerk`, `linkSquare`   | an invite's use           | link     |
+    | `ensureCustomer`, `fillIn`| a sign-in or join link    | link     |
+    | `updateProfile`,          | the account page, its     | signed   |
+    | `saveAddress`, `leaving`, | member tab and group page | out      |
+    | `noteInteraction`,        |                           |          |
+    | `memberCode`, `joinGroup`,|                           |          |
+    | `leaveGroup`, deletion    |                           |          |
+    | the rename's own steps    | this job                  | itself   |
+    | e2e `OPS`                 | staging's test hooks      | not on   |
+    |                           |                           | prod     |
+
+    `touchCustomer` for an order that typed the closed address, a
+    guest's above all, stamps only `lastOrderAt` on the account at
+    the new address. It fills no empty name or phone from what was
+    typed, subscribes no one (criterion 34), and joins no group
+    (`joinGroup`), since the owner has just told us that address is
+    no longer theirs. The order keeps what was typed, its group
+    included. (2026-12-16: "resolved" let a guest's typed name and
+    phone fill the account's.)
+
+    The rows added on 2026-12-16, from security's fourth look:
+    - `groups set <key> host=` with the closed address answers the
+      rename's busy words and writes nothing, since the farm typed an
+      address mid-change. Where it was taken as given, `host=OLD`
+      outlived the job and sent the next reward to the old address.
+    - `removeMember` resolves the typed address to the new record,
+      from the host's page and from `groups remove` alike, and
+      removes the member there, with its `member.remove` line naming
+      the new address. The host's roster lists the member once, at
+      the new address, since lists skip the closed address. Where it
+      wrote the old record, the write was carried over but the
+      command answered "not in group" after `drop-record`.
+    - `sweepMadeCustomers`, which deletes a record a failed checkout
+      made, leaves the closed address alone until the job ends.
+    - `syncSquareReference` finds its customer by member id, which
+      the record carries to the new address, never by the queued
+      address.
+    How the table was made and missed these (2026-12-16): the first
+    pass grepped the direct callers of the customer store's five
+    writers, so it missed a writer one call away (`removeMember`,
+    through `leaveGroup`) and a record outside that store that holds
+    an address (a group's `host`). This pass follows callers two
+    levels from those writers and from every writer of an
+    address-holding record (`setGroupHost`, `swapRound`, `putAuth`,
+    `saveCart`, `saveCheckout`, `queueSquareReference`), up to the
+    handlers and `bin/nff` cases, and every path found is a row here
+    or a criterion: ledgers (30), links and sessions (24), carts and
+    Venmo checkouts (31), rounds through the grant rule (26).
+
+    A list that reads every record (`allCustomers`: the member list,
+    `perks list`, the quiet-account count) skips the closed address,
+    so no one is listed twice. (2026-12-16: added, by enumeration of
+    the record's writers, after the third review in a row found a
+    missed path.)
+36. A group whose `host` is the old address names the new one once
+    the job ends: `start` fixes `hosted`, and the `hosts` step sets
+    each and writes one `host.set` line per group, a rerun writing
+    none twice. It moves a group's host only while it still names the old
+    address: the step reads each group record afresh and sets it only then, and
+    a host the farm changed since `record` (to another person, since `groups
+    set` refuses the closed address) stands. The audit line records the host
+    that was really there, and a group whose host changed gets none.
+    (2026-12-16: the step reset any host to the new address and logged the old
+    one as the host it replaced.) A reward settled before `hosts` has run is
+    granted at the new address (criterion 26). A member's group is a field of
+    the customer record (`memberGroup`), so it moves with `record`, and the join
+    log holds the address only hashed. (2026-12-16: a rename left the host at
+    the old address, so a later round's reward went to whoever next signed up
+    there. This gap predates the job.)
+37. One move at a time per address: the merge's criterion 27, its
+    rule, matrix and race, holds for the rename too, and `start`
+    calls the same party check in place of `merging`. (2026-12-16:
+    `merging` found a merge of the old address or into it, but not a
+    move into or out of the new one.)
+
+QA's second look at round 2 is otherwise covered: claims and spends
+at the old address after `drop-ledger` (criteria 26 and 30), the cut
+inside `drop-record` after the delete (criterion 28), and a session
+at the old address re-creating an empty account (criteria 24 and
+29).
+
+**The old address in the window** (criteria 23 to 29, 2026-12-16,
+from security's second look at pull request #1079). One rule: from
+the moment the new record stands until the job ends, the old address
+is closed, and every lookup that names it resolves to the new one.
+Nothing can be made there to strand or sweep, so no step re-reads,
+and a lost old inbox gains nothing. The check is one read of
+`job/rename/<addressHash(address)>`, then one of the customer record
+at its `subject.to`, on sign-in, link, session, sign-up, change,
+checkout, claim and help-message paths. What the customer sees, in
+today's words:
+
+- their own change, cut after `record`: the answer waits on choice I
+  (Open choices). Today's "Continue using your current email
+  address" is wrong once the old address is closed, so this cannot
+  land until James answers it. Cut before `record`, nothing moved and
+  those words are true
+- a session at the old address, the farm's rename of an owner
+  mid-session included: signed out, as after today's change, and a
+  sign-in at the new address opens the account, its orders listed
+  in full once the jobs finish
+- a link asked for the old address: today's answer, and nothing sent
+- an order paid in the window, or a Venmo payment captured in it:
+  recorded at the new address. A Venmo payment under way before the
+  change refuses the rename at `start`, as today
+- an email already sent to the old inbox, a receipt included, is
+  where it went, as today
+
+The account page at the new address may list fewer orders until the
+jobs finish, within 25 minutes. Nothing in it needs new words. A
+rename cut in its first writes, before the new record stands, never
+closes the address. One that loses the race of criterion 21 closes
+its own address only until its refusal, which follows at once, or
+which the next jobs run makes when it was cut in between.
+
+**A stale mark** (criterion 20). Before the base, a rename deleted
+the old record and then cleared the mark, so a cut between the two
+left the mark with no old record, after every step but Resend,
+Square and the notice had run. Anyone who later takes the old
+address is a stranger to that rename. So `adopt` compares before it
+takes anything on, and with no match the jobs clear the mark and
+tell the farm, moving nothing. Guide for `job.rename.stale-mark`:
+"A rename cut short before the base left its new account marked,
+and the old address now holds another account or none. Nothing was
+moved, and the mark is cleared. The old address's newsletter contact
+and Square customer were never moved. 1. Run `bin/nff customers list`
+and find the accounts whose addresses match the two this alert masks
+(their first and last three characters). 2. If an account at the old
+address is the same person's, finish with `bin/nff customers merge
+<old> <new> --apply`. 3. Change the old address to the new one in
+Resend and in Square only where the contact is this person's. 4.
+Run `bin/nff jobs drop rename <key>`, with the key this alert
+names." (2026-12-16: step 1 used `customers show`, which needs the
+full address.) Needs property: none, since
+`adopt` may throw `Park` as any step may. A mark whose old record is
+gone raises `rename.mark_cleared` instead, with no job behind it, and
+its guide is steps 1 and 3 of this one: find the account by its
+masked address, and set Resend and Square right by hand where they
+are this person's (2026-12-16).
+
+**A record cut before it began** (criterion 22). The record step is
+the first write outside the job's own record, so a record without it
+has moved nothing, and `recall` cannot rebuild its input, since only
+the hash of the new address is held. Needs property: `recall` may
+answer `{ end: reason }` for a record no step has written for, and
+the sweep then ends it under the claim as `End(reason)` does, with
+no alert, and the end mark is `{ status: "ended",
+reason, at }`, here `reason` `unstarted` (`jobs drop` writes
+`dropped` for both instead). (2026-12-16: such a record was told stuck once
+and refused every later rename of the account until the farm dropped
+it.) `release` does not run: nothing has moved for such a record, so
+there is nothing to release, and with no input there is nothing to
+give it (2026-12-16: this said `release` runs).
+
+What the job's tests no longer hold, and why nothing is lost
+(2026-12-16):
+
+- the farm's alert for a cut-short change: the jobs finish it
+  (criterion 6), and the farm hears only from a park or the base's
+  `tries` (criterion 9)
+- the conditional delete of the old ledger: the claim keeps out a
+  second run (criterion 7), and the freeze keeps out every other
+  writer (criterion 8)
+- test 21 of test/giftcards-ledger-moves.test.mjs now expects a
+  failed copy to leave the old ledger frozen and the rerun to finish
+  the move, as criterion 10 has it
 
 ### Merge
 
@@ -2482,7 +2990,7 @@ what it should, that `recall` and `adopt` rebuild what they should,
 and that each step repeated after a cut converges, through
 `everyCut`, so a job's test is its setup and its `check`. That leaves:
 
-- **rename:** its 18 criteria (Email change and the farm's rename).
+- **rename:** its 19 criteria (Email change and the farm's rename).
 - **merge:** its 14 criteria (Merge).
 - **checkout:** its 41 criteria (Checkout), and round 2's R2-1 to
   R2-5 (test/job-checkout-3.test.mjs). (2026-12-15: this said the
@@ -2900,3 +3408,168 @@ For the coordinator:
     is a try of the job, and whatever finishes it (the retry, the
     sweep, `jobs resume`) meets the order recorded and clears the
     tags before it ends `already`.
+- 2026-12-16, phase 3 as built (email change and the farm's rename):
+  - lib/account-move.mjs holds what the rename shares with the merge:
+    `refuseVenmo`, `readdressOrders`, `moveSupport`, `moveAuth`, the
+    ledger's three steps by `ledgerSteps(movingBy, ends)`, the
+    `orders`, `support`, `auth` and `cart` steps, `outsideStep` for
+    Resend and Square, and `landMove`, which `landMoves` calls for
+    each move it lands.
+  - lib/credit.mjs exports `checkFreeze` (the freeze's checks, read
+    only), `freezeLedger`, `copyLedger` and `dropMovedLedger`.
+    `mergeLedger` is built from the same pieces and no longer thaws.
+  - An outside step's error words go to the report and, masked, to
+    the log. The state keeps only "not reached", since a record may
+    hold no address, masked or not.
+  - `orders` writes the new address's index entry on every run: a
+    run cut between an order's change and its index finds the order
+    changed, which writes nothing.
+  - The base sweeps records only, so the jobs run adopts a record
+    marked `renamedFrom` itself (`renamesAdopted`, before
+    `resumeStalled`).
+  - `tellStuckMoves` leaves a job's freeze (`movingBy`) to its job,
+    and drops a told freeze's mark once its ledger is no longer
+    frozen.
+  - `renameCustomer` also takes `notify` and `clock`, and maps the
+    job's refusals to today's words by reason (`no-customer`,
+    `taken`, `venmo`, `frozen`). A finished rename logs one masked
+    `customer.renamed` line.
+  - A run cut after `drop-record` deleted the old record, before its
+    done mark, cannot be recalled: the old address is gone from both
+    records. The base tells it stuck, and the farm's rerun ends it.
+  - Until choice I is answered, the customer's link cut short or
+    busy is answered "change-failed", today's words.
+- 2026-12-16, round 2 of pull request #1079 (Email change and rename
+  on the job base), as built:
+  - `record` writes through `createCustomer` (lib/records.mjs), the
+    store's `create`. A create that loses reads the winner, and only
+    this job's own copy carries on.
+  - `adopt` compares the marked copy with the record at the old
+    address before it takes anything on. With no match it clears the
+    mark and throws `Park("stale-mark")`. A mark with no old record
+    is cleared by `adoptRenames`, which raises the same alert under a
+    mute for the new address, since no job can be keyed without the
+    old address.
+  - `recall` answers `{ end: "unstarted" }` for a record whose
+    `record` step is not done, after `recallAfter` (10 minutes). The
+    base writes the end mark under its claim with no alert, and does
+    not run `release`: no step is done, and there is no input to give
+    it.
+  - `drop-record` is marked `outside`, so its start is written first.
+    It moves the cart unless the new address has one, then deletes
+    the old record. (2026-12-16: this said it then ran `finalPass`
+    for what was made at the old address since. Round 3 removed it
+    for the closed-address rule.)
+  - Each park's alert carries the job's `facts`: both addresses,
+    masked, where a customer record still holds each.
+  - A customer's gift card claim at an address whose own ledger a job
+    holds frozen (`movingBy`) answers today's `MOVING` words (409)
+    before anything is claimed, as a spend does (criterion 24). The
+    card is added at the new address once the job has moved the
+    ledger. A freeze no job holds, from before the base, is followed
+    as before, and so is the farm's `giftcards claim`.
+- 2026-12-16, round 3 of pull request #1079, as built:
+  - lib/closed-address.mjs holds the closed-address rule: `closedBy`,
+    `currentAddress`, `movingInto` and `refuseClosed` (the busy
+    words). It imports only lib/address-key.mjs, so lib/records.mjs
+    and lib/news.mjs can use it.
+  - `record` moves only the session that followed the change's link.
+    `finalPass` is gone.
+  - From `freeze` until `drop-ledger` the target ledger carries
+    `movingFrom`, and a spend or claim at either address gets the
+    moving words.
+- 2026-12-16, round 4 of pull request #1079, as built:
+  - `movingFrom` holds the old address's hash. `balanceOf` is 0 on a
+    ledger marked `movingTo`, `movingFrom` or `closing`, and
+    /api/me shows no ledger at an address a job is moving into, so
+    the account page shows $0 at both addresses in the moving band.
+    (2026-12-16, round 5: this said "a page", which the group page
+    and a claim's answer were not, since they read `creditBalance`.)
+  - `bin/credit-grant.mjs` and a round's reward grant at
+    `currentAddress`, so a grant in the moving band lands at the new
+    address.
+  - A `hosts` step after `cards` sets a group's host to the new
+    address and writes one `host.set` line, found again by the audit
+    log on a rerun.
+  - Every park's alert names `bin/nff jobs resume rename <key>` as
+    its rerun, never `customers rename`.
+  - `record` writes `renamedBase` on the new record with it: a hash
+    of each field it copied. The doc's `state.base` lives there, so
+    the hashes and the copy land in one write. `drop-record` carries
+    a field only the old record changed by those hashes, a
+    withdrawal by criterion 34, and clears `renamedBase` with the
+    other marks.
+  - `drop-record` moves the cart before it writes `renamedEtag`. A
+    delete that fails with the old record still there takes
+    `renamedEtag` off first, so the rerun reads the old record as
+    Pat's. A write whose answer is lost is read back and counts as
+    made, but for the delete, which stops the step for `recall`.
+    A record at the old address with another etag is Pat's only when
+    its birth (`createdAt` and first consent event) matches the new
+    record's.
+  - `auth` moves a Farm News confirm link marked `spent`, and
+    `confirmSubscribe` answers `expired` for a spent link or a
+    closed address, before it spends the token.
+  - The writers of criterion 35 resolve or refuse a closed address:
+    `unsubscribe`, `resendLeft` and Resend's webhook withdraw at the
+    current address, and `createFarmOrder` writes there. An order
+    typed with a closed address (`customer.typed`) has
+    `touchCustomer` stamp only `lastOrderAt` on the account at the
+    new address, filling no name or phone, and its Farm News box
+    subscribes no one. `allCustomers`, the audience sync's leftover
+    contacts, `sendOwedWelcomes` and `syncMembers` skip it. The
+    import, `audience remove`, `audience apply`, `customers set`,
+    the address decision and both perk commands refuse it with the
+    busy words.
+- 2026-12-16, round 5 of pull request #1079, as built:
+  - `creditBalance` is what a page states: 0 for a ledger marked
+    `movingTo`, `movingFrom` or `closing`, and for one a rename's
+    frozen source moves into (`movingInto`). /api/me, the group page
+    and a claim's answer read it, so each shows $0 at both addresses
+    in the moving band. `heldBalance` is the entries' true total, for
+    the farm's grant and void lines, and `groups credit` prints true
+    totals, with `moving here from another address` on a target.
+    `credit grant` and `groups credit --void` call `refuseMoving`
+    first, refused in the band with `LedgerMoving`'s words. The
+    card-added email states the balance its claim's grant left,
+    passed from that write. A claim's cap check reads `capBalance`:
+    the account's gift card money and, in a rename's window, the old
+    ledger's (`renameInto`, the job its tagged record names).
+  - `setGroupHost` refuses a closed address with the busy words.
+    `removeMember` resolves one to the new record. An order that
+    typed one (`customer.typed`, or a farm order whose address
+    resolved) joins no group. `sweepMadeCustomers` skips one. The
+    Square reference queue finds its record by member id
+    (`customerByMemberId`), then the current address.
+  - lib/move-party.mjs holds the party check of the merge's
+    criterion 27 for all three jobs: the live records keyed on the
+    address, then every live rename or merge whose target is its
+    hash, a record still in its own `start` and younger than the
+    asker's aside. The rename's `start` refuses an old address that
+    is a party with `running`, and a new one held by a merge with
+    `taken` or by a deletion with `closing`. A new address another
+    rename holds is left to `record`'s create.
+  - `record`'s tag names its job as well, `renamedJob` (the
+    record's key), since two renames started in one millisecond
+    share a `createdAt`.
+  - The freeze's mark on the target ledger is a compare-and-swap
+    that refuses a ledger marked `movingTo`, `closing` or another
+    source's `movingFrom`, and a refused mark thaws the source. A
+    source marked `movingFrom` is blocked as a frozen one is.
+  - `hosts` moves a host only while it is still the old address,
+    so one the farm set in the window stands. A host already the new
+    address is its own write whose line was lost, and gets the line.
+  - A job may give a park's alert its own rerun row (`reruns`), or
+    none: `stale-mark`'s alert offers no `jobs resume`, as its guide
+    drops the job.
+- 2026-12-16, round 6 of pull request #1079, as built:
+  - Today's `customers merge` asks lib/move-party.mjs about both
+    addresses before anything else, in the matrix's words: a
+    deletion's address the closing words, a target moving out the
+    moving words, a source a live rename moves from the rename's busy
+    words, and any other party the running words.
+  - Criterion 14: a rename whose old address holds a ledger or an
+    order and no record answers "No such customer." in place of
+    `already`.
+  - `forgetCustomer` (lib/forget.mjs) asks no party check yet. It is
+    the deletion's criterion 23, built with phase 6.

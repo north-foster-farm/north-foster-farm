@@ -23,6 +23,7 @@ import { sendMail } from "./mail.mjs";
 import { maskEmail } from "./mask.mjs";
 import { resendAllowed, resendRefusal } from "./resend-guard.mjs";
 import { readAddressed } from "./address-key.mjs";
+import { closedBy, currentAddress, refuseClosed } from "./closed-address.mjs";
 import {
   SCHEMA_DEFAULTS, allCustomers, consentLog, deleteCustomer,
   getCustomer, ordersFor, saveCustomer,
@@ -116,7 +117,8 @@ export const optOut = async (stores, email, {
 // unsubscribe overrules (#234). A consent here newer than the event (a
 // late redelivery) stands.
 export const resendLeft = async (stores, email, at, now = clock()) => {
-  const existing = await getCustomer(stores, normalizeEmail(email));
+  const existing = await getCustomer(stores,
+    await currentAddress(stores, normalizeEmail(email)));
   const when = Date.parse(at) || now.getTime();
 
   if (!existing) return null;
@@ -170,7 +172,9 @@ export const unsubscribe = async (stores, token, { now = clock() } = {}) => {
   const found = await stores.auth.get(`unsub/${hash(token)}`);
 
   if (!found) return { ok: false, reason: "unknown" };
-  await optOut(stores, found.email, {
+  // An address a rename closes withdraws at the new record (#1044
+  // criterion 34).
+  await optOut(stores, await currentAddress(stores, found.email), {
     source: "unsubscribe", detail: "the link in a list email",
   }, now);
 
@@ -375,6 +379,11 @@ export const confirmSubscribe = async (stores, token, {
   const found = await stores.auth.get(key);
 
   if (!found) return { ok: false, reason: "unknown" };
+  // A link to an address a rename closes subscribes no one, before its
+  // move or after (`spent`), and stays (#1044 criterion 34).
+  if (found.spent || await closedBy(stores, found.email)) {
+    return { ok: false, reason: "expired" };
+  }
 
   await deleteAuth(stores, key, found);
 
@@ -452,6 +461,10 @@ export const importSubscribers = async (stores, rows, {
     imported: [], skipped: [], declined: [], invalid: [], withheld: [],
     held: [],
   };
+
+  // A row naming an address a rename closes stops the import before
+  // anything is written (#1044 criterion 35).
+  for (const row of rows) await refuseClosed(stores, normalizeEmail(row.email));
 
   for (const row of rows) {
     const address = normalizeEmail(row.email);
@@ -554,8 +567,10 @@ export const sendOwedWelcomes = async (stores, {
   };
   const named = email ? normalizeEmail(email) : null;
   const holding = (c) => c && c.welcome && c.welcome.state !== "sent";
+  // An address a rename closes waits until the job ends (#1044).
   const candidates = named
-    ? [await getCustomer(stores, named)]
+    ? [await closedBy(stores, named) ? null
+      : await getCustomer(stores, named)]
     : await allCustomers(stores, { by });
   const owing = candidates.filter(holding)
     .sort((a, b) => a.email.localeCompare(b.email));
@@ -661,6 +676,9 @@ export const removeImported = async (stores, email, {
   by = null, dryRun = false, now = clock(),
 } = {}) => {
   const address = normalizeEmail(email);
+
+  await refuseClosed(stores, address);
+
   const customer = await getCustomer(stores, address);
   const report = { email: address, outcome: "none", cleared: [], dryRun };
 
@@ -928,6 +946,9 @@ export const syncAudience = async (stores, {
   }
 
   for (const [email, contact] of byEmail) {
+    // A rename's closed address is skipped until the job ends, so no
+    // record is made there (#1044 criterion 35).
+    if (await closedBy(stores, email)) continue;
     if (await stores.customers.get(forgottenKey(email))) {
       await call("DELETE", contactPath(email));
       if (!dryRun) await stores.customers.delete(forgottenKey(email));

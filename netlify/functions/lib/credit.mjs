@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import {
   addressHash, deleteAddressed, dropOldForms, findAddressed, listLatest,
 } from "./address-key.mjs";
+import { movingInto, renameInto } from "./closed-address.mjs";
 import { refOf } from "./group-log.mjs";
 import { log } from "./log.mjs";
 import { maskEmail } from "./mask.mjs";
@@ -94,11 +95,53 @@ export const worth = (entries, kind) => entries.filter(ofKind(kind))
 export const balanceOf = (ledger, now, kind = CREDIT) => {
   const value = worth(ledger.entries, kind);
 
-  return ledger.movingTo || ledger.closing ? 0 : value;
+  // A ledger mid-move, either side, spends nothing, so it shows none
+  // (#1044 criterion 30).
+  return ledger.movingTo || ledger.movingFrom || ledger.closing ? 0 : value;
 };
 
-export const creditBalance = async (stores, email, now = new Date(),
-  kind = CREDIT) => balanceOf(await getLedger(stores, email), now, kind);
+// What the ledger at `email` can spend of one kind, in cents: what
+// balanceOf gives, and none for a ledger a rename's frozen source moves
+// into (lib/closed-address.mjs movingInto), so on either side of a move,
+// from the freeze until `drop-ledger`, every reader that states a
+// balance shows what a spend there can use (#1044 criterion 30).
+export const creditBalance = async (stores, email, now, kind = CREDIT) =>
+  (await movingInto(stores, email) ? 0
+    : balanceOf(await getLedger(stores, email), now, kind));
+
+// What the ledger at `email` truly holds of one kind, in cents, mid-move
+// or not: the farm's views, logs and audits read this, never the $0 a
+// page shows (#1044 criterion 30).
+export const heldBalance = async (stores, email, kind = CREDIT) =>
+  worth((await getLedger(stores, email)).entries, kind);
+
+// What a claim's cap check counts at `email` (#1044 criterion 30): its
+// own gift card money and, in a rename's window, the old ledger's, so
+// no claim lands that the cap would refuse at the account as it will
+// stand. A move itself is never refused or trimmed by the cap.
+export const capBalance = async (stores, email) => {
+  const into = await renameInto(stores, email);
+  const old = into
+    && await stores.customers.get(`customer/${into.key}`);
+  const own = await heldBalance(stores, email, GIFT_CARD);
+
+  return old && old.email ? own + await heldBalance(stores, old.email,
+    GIFT_CARD) : own;
+};
+
+// The farm's writes to a ledger (`credit grant`, `groups credit
+// --void`) are refused, with nothing written, while a move holds it:
+// frozen toward another address, marked for one into it, or the target
+// of a rename's frozen source (#1044 criterion 30). Throws LedgerMoving.
+export const refuseMoving = async (stores, email) => {
+  const ledger = await getLedger(stores, email);
+
+  if (ledger.movingTo || ledger.movingFrom
+    || await movingInto(stores, email)) {
+    throw new LedgerMoving(`The credit of ${emailOf(email)} is moving. ` +
+      "Finish that move first. Nothing changed.");
+  }
+};
 
 // How many times a change reads the ledger again after losing a swap
 // to another writer before giving up.
@@ -405,10 +448,13 @@ export const dropClosedMarks = async (stores, { now = new Date() } = {}) => {
 // after the freeze leaves a frozen source that the rerun copies and
 // deletes. One after the copy leaves a frozen source whose grants the
 // target holds marked, so the rerun only deletes it. A write to the
-// target that fails with none of the grants there unfreezes the
-// source before the failure is raised. A source frozen for another
+// target that fails leaves the source frozen for the rerun, which
+// resumes it (2026-12-16, phase 3 of #1044: this thawed the source
+// when the target held none of it). A source frozen for another
 // address, or a target frozen itself, is refused: that move is
-// finished first.
+// finished first. The jobs that move a ledger (lib/account-move.mjs)
+// take these three as steps: freezeLedger, copyLedger and
+// dropMovedLedger.
 //
 // One masked credit.moved line, `by` who acted, for the move that
 // copied anything, written from values in hand before the delete.
@@ -417,13 +463,9 @@ export const mergeLedger = async (stores, from, into, {
   by = null, now = new Date(),
 } = {}) => {
   const target = emailOf(into);
-  const source = await freeze(stores, from, target, now);
-  const { entries } = source;
-  const ref = refOf(from);
-  const seen = { before: null, moved: 0 };
-  let after;
+  const source = await freeze(stores, from, target, { now });
 
-  if (!entries.length) {
+  if (!source.entries.length) {
     // Nothing to move, but a claim the old address made still follows.
     await stores.customers.set(movedKey(from), {
       to: target, at: now.toISOString(),
@@ -431,13 +473,164 @@ export const mergeLedger = async (stores, from, into, {
 
     return 0;
   }
-  try {
-    after = await swapLedger(stores, into, (ledger) =>
-      copyInto(ledger, entries, { ref, at: now.toISOString() }, seen));
-  } catch (error) {
-    await thaw(stores, from, into, ref);
-    throw error;
+
+  const moved = await copyFrozen(stores, source, target, { by, now });
+
+  // Every form of its key, one from before #758 included. Frozen, so
+  // nothing has changed it since it was copied.
+  await deleteLedger(stores, from);
+
+  return moved;
+};
+
+// Why a move may not start: the target closed for its account's
+// deletion or frozen by a move of its own, or the source frozen toward
+// another address. -> the error to throw, or null.
+const blocked = (source, into, target, from = null) => {
+  if (into.closing) return closingError(target);
+  // The target receiving another move (`movingFrom` another source's
+  // hash) is blocked as a frozen one is (#1044, the merge's criterion
+  // 27).
+  if (into.movingTo || (into.movingFrom && from
+    && into.movingFrom !== addressHash(emailOf(from)))) {
+    return new LedgerMoving(`The credit of ${target} is moving to another ` +
+      "address. Finish that move first. Nothing changed.");
   }
+  if (source && ((source.movingTo && source.movingTo !== target)
+    || source.movingFrom)) {
+    return new LedgerMoving(`The credit of ${emailOf(source.email)} is ` +
+      "moving to another address. Finish that move first. Nothing " +
+      "changed.");
+  }
+
+  return null;
+};
+
+// The freeze's own checks read ahead, writing nothing, so a job refuses
+// before it moves anything (docs/resumable-jobs.md, "Email change and
+// the farm's rename", `start`). Throws what the freeze would.
+export const checkFreeze = async (stores, from, into) => {
+  const target = emailOf(into);
+  const source = await getLedger(stores, from);
+
+  if (source.closing) throw closingError(from);
+
+  const error = blocked(source, await getLedger(stores, target), target,
+    from);
+
+  if (error) throw error;
+};
+
+// The move's first step: the source frozen toward `target`, by
+// compare-and-swap on the ledger the move then copies, with when it
+// froze (`movingSince`, which the jobs read to tell the farm of a move
+// left frozen) and, from a job, which job moves it (`movingBy`). A
+// source already frozen toward `target` is a rerun and stays as it is.
+// Refused, with nothing frozen, when the source is frozen toward
+// another address or the target is frozen itself: two moves crossing
+// never freeze both. A source or a target closed for its account's
+// deletion is refused too (LedgerClosing, thrown by swapLedger for the
+// source). -> the frozen source.
+const freeze = async (stores, from, target, { now, movingBy = null }) => {
+  const into = await getLedger(stores, target);
+  const before = blocked(null, into, target, from);
+
+  if (before) throw before;
+
+  return swapLedger(stores, from, (ledger) => {
+    const error = blocked(ledger, into, target, from);
+
+    if (error) throw error;
+
+    return ledger.movingTo || !ledger.entries.length ? null : {
+      ...ledger, movingTo: target, movingSince: now.toISOString(),
+      ...(movingBy ? { movingBy } : {}),
+    };
+  }, { moving: true });
+};
+
+// The target's `movingFrom` mark for a move from `from`, refused as
+// the freeze is.
+const markTarget = (stores, from, target) => {
+  const hash = addressHash(emailOf(from));
+
+  return swapLedger(stores, target, (ledger) => {
+    const error = blocked(null, ledger, target, from);
+
+    if (error) throw error;
+
+    return ledger.movingFrom === hash ? null
+      : { ...ledger, movingFrom: hash };
+  });
+};
+
+// The source's freeze toward `target` taken back when the target's
+// mark was refused, so a refused freeze leaves both ledgers as they
+// were.
+const thaw = (stores, from, target) => swapLedger(stores, from,
+  (ledger) => {
+    if (ledger.movingTo !== target) return null;
+
+    const rest = { ...ledger };
+
+    delete rest.movingTo;
+    delete rest.movingSince;
+    delete rest.movingBy;
+
+    return rest;
+  }, { moving: true });
+
+// A job's freeze (lib/account-move.mjs): as mergeLedger's, `movingBy`
+// the job's name, and for a source with nothing to move today's
+// `credit-moved/` mark, written once. -> whether there is a ledger to
+// copy.
+export const freezeLedger = async (stores, from, into, {
+  movingBy, now = new Date(),
+}) => {
+  const target = emailOf(into);
+
+  const source = await freeze(stores, from, target, { now, movingBy });
+
+  // The target is marked `movingFrom` the source's hash, never its
+  // address, so a spend or a claim there is answered as moving until
+  // `drop-ledger` clears it (#1044 criterion 30). The mark is a
+  // compare-and-swap refused as the freeze is, so of two moves into one
+  // target only one marks it: the other's source is thawed and it is
+  // refused with nothing copied (the merge's criterion 27). Between the
+  // freeze and this mark, the target's tagged record leads to the
+  // frozen source (lib/closed-address.mjs movingInto).
+  if (source.entries.length) {
+    try {
+      await markTarget(stores, from, target);
+    } catch (error) {
+      // Refused, never a write that failed: that one is the rerun's.
+      if (error instanceof LedgerMoving || error instanceof LedgerClosing) {
+        await thaw(stores, from, target);
+      }
+      throw error;
+    }
+
+    return true;
+  }
+
+  const mark = await stores.customers.get(movedKey(from));
+
+  if (!mark || mark.to !== target) {
+    await stores.customers.set(movedKey(from), {
+      to: target, at: now.toISOString(),
+    });
+  }
+
+  return false;
+};
+
+// The frozen source's grants onto the target, logged once when any
+// moved. -> how many moved.
+const copyFrozen = async (stores, source, target, { by, now }) => {
+  const ref = refOf(source.email);
+  const seen = { before: null, moved: 0 };
+  const after = await swapLedger(stores, target, (ledger) =>
+    copyInto(ledger, source.entries, { ref, at: now.toISOString() }, seen));
 
   if (seen.moved) {
     const both = (list) => ({
@@ -445,46 +638,53 @@ export const mergeLedger = async (stores, from, into, {
     });
 
     log.info({
-      event: "credit.moved", by, record: maskEmail(from),
+      event: "credit.moved", by, record: maskEmail(source.email),
       target: maskEmail(target), grants: seen.moved,
-      before: { record: both(entries), target: both(seen.before.entries) },
+      before: { record: both(source.entries),
+        target: both(seen.before.entries) },
       after: { record: both([]), target: both(after.entries) },
     });
   }
-  // Every form of its key, one from before #758 included. Frozen, so
-  // nothing has changed it since it was copied.
-  await deleteLedger(stores, from);
 
   return seen.moved;
 };
 
-// The move's first step: the source frozen toward `target`, by
-// compare-and-swap on the ledger the move then copies, with when it
-// froze (`movingSince`, which the jobs read to tell the farm of a move
-// left frozen). A source already frozen toward `target` is a rerun
-// and stays as it is. Refused, with nothing frozen, when the source
-// is frozen toward another address or the target is frozen itself:
-// two moves crossing never freeze both. A source or a target closed
-// for its account's deletion is refused too (LedgerClosing, thrown by
-// swapLedger for the source). -> the frozen source.
-const freeze = async (stores, from, target, now) => {
-  const into = await getLedger(stores, target);
+// A job's copy: the source, frozen toward `into`, copied onto it. A
+// failure leaves the source frozen, and the job's rerun copies again,
+// moving nothing twice. -> how many moved (0 for a source not frozen
+// toward `into`, which has nothing to move).
+export const copyLedger = async (stores, from, into, {
+  by = null, now = new Date(),
+} = {}) => {
+  const target = emailOf(into);
+  const source = await getLedger(stores, from);
 
-  if (into.closing) throw closingError(target);
-  if (into.movingTo) {
-    throw new LedgerMoving(`The credit of ${target} is moving to another ` +
-      "address. Finish that move first. Nothing changed.");
-  }
+  if (source.movingTo !== target || !source.entries.length) return 0;
 
-  return swapLedger(stores, from, (ledger) => {
-    if (ledger.movingTo && ledger.movingTo !== target) {
-      throw new LedgerMoving(`The credit of ${emailOf(from)} is moving to ` +
-        "another address. Finish that move first. Nothing changed.");
-    }
+  return copyFrozen(stores, source, target, { by, now });
+};
 
-    return ledger.movingTo || !ledger.entries.length ? null
-      : { ...ledger, movingTo: target, movingSince: now.toISOString() };
-  }, { moving: true });
+// A job's last ledger step: the source deleted, every form of its key,
+// once its grants are on `into`. Only a source frozen toward `into`
+// goes: one that is not was never frozen, holding nothing.
+export const dropMovedLedger = async (stores, from, into) => {
+  // The target's mark goes first, so a mark never outlives its source:
+  // until the source goes, the frozen source and the target's tagged
+  // record still answer a spend as moving (lib/closed-address.mjs
+  // movingInto).
+  await swapLedger(stores, into, (ledger) => {
+    if (!ledger.movingFrom) return null;
+
+    const rest = { ...ledger };
+
+    delete rest.movingFrom;
+
+    return rest;
+  });
+
+  const source = await getLedger(stores, from);
+
+  if (source.movingTo === emailOf(into)) await deleteLedger(stores, from);
 };
 
 // The target's change: the source's grants it does not hold yet,
@@ -518,39 +718,6 @@ const copyInto = (ledger, entries, { ref, at }, seen) => {
   return !adding.length ? null : {
     ...ledger, entries: [...ledger.entries, ...placed],
   };
-};
-
-// After a failed write to the target: when the target holds none of
-// the source's grants, the source is unfrozen, by compare-and-swap,
-// whole and usable. When it holds some, or cannot be read, the source
-// stays frozen for a rerun to finish. Never throws: the write's own
-// failure is the one raised.
-const thaw = async (stores, from, into, ref) => {
-  try {
-    const held = (await getLedger(stores, into)).entries
-      .some((e) => e.mergedFrom === ref);
-
-    if (held) return;
-    await swapLedger(stores, from, (ledger) => {
-      if (ledger.movingTo !== emailOf(into)) return null;
-
-      const rest = { ...ledger };
-
-      delete rest.movingTo;
-      delete rest.movingSince;
-
-      return rest;
-    }, { moving: true });
-    log.info({
-      event: "credit.thawed", record: maskEmail(from),
-      before: { movingTo: maskEmail(into) }, after: { movingTo: null },
-    });
-  } catch (error) {
-    log.warn({
-      event: "credit.thaw_failed", record: maskEmail(from),
-      error: String(error && error.message),
-    });
-  }
 };
 
 // The most moves followLedger follows, so a cycle cannot hold it.
@@ -831,14 +998,16 @@ export const voidCredit = async (stores, email, {
 export const STUCK_MS = 60 * 60_000;
 
 // Every ledger frozen for a move longer than STUCK_MS, or with no
-// time on its freeze. -> the ledgers
+// time on its freeze, that no job froze: a job's freeze (`movingBy`)
+// is finished by its job, and told by the base if it stops for good
+// (2026-12-16, phase 3 of #1044). -> the ledgers
 export const stuckMoves = async (stores, {
   now = new Date(), by = "site",
 } = {}) => {
   const listed = await listLatest(stores.customers, "credit", { by });
 
   return listed.map(({ value }) => value)
-    .filter((ledger) => ledger && ledger.movingTo
+    .filter((ledger) => ledger && ledger.movingTo && !ledger.movingBy
       && !(now.getTime() - Date.parse(ledger.movingSince) <= STUCK_MS));
 };
 

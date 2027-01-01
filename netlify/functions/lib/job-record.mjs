@@ -328,10 +328,12 @@ export const tell = async (held, reason, detail) => {
   const kind = `job.${job.name}.${reason}`;
   const mute = `${kind}/${record.key}`;
   const facts = await factsOf(job, stores, record);
+  const rerun = Object.hasOwn(job.reruns ?? {}, reason)
+    ? job.reruns[reason] : job.rerun;
 
   await alert(stores, kind, masked({
     job: job.name, key: record.key, ...facts, ...detail,
-    ...(job.rerun ? { rerun: job.rerun } : {}),
+    ...(rerun ? { rerun } : {}),
   }), { env: opts.env, mail: opts.mail, now: opts.clock(), mute,
     ref: refOf(mute), heldFor: "for this job and key" });
 };

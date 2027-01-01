@@ -144,8 +144,11 @@ export const completeOrder = async (stores, order, { square, payment }, {
     // member (#471): the next order needs no code when signed in. The
     // group's host is one already, by the group's record (#772): an
     // order tagged `byHost` when placed joins no one, whoever hosts
-    // by the time it is paid.
-    if (order.group && order.group.key && !order.group.byHost) {
+    // by the time it is paid. Nor does one that typed an address a
+    // rename closes (`typed`): the order keeps its group, and the
+    // account at the new address joins nothing (#1044 criterion 35).
+    if (order.group && order.group.key && !order.group.byHost
+      && !order.customer.typed) {
       await joinGroup(stores, order.customer.email, order.group.key, {
         now,
         via: order.group.viaCode

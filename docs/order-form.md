@@ -949,14 +949,19 @@ came from. `/api/me` reports `giftCard` beside `credit`. A rename, an
 email change or a merge moves the ledger to the new address
 (`mergeLedger`, logged as `credit.moved`): it freezes the old ledger
 with `movingTo` and `movingSince`, so every other write to it is
-refused and it reads as empty, copies it, then deletes it. A failed write to the new address unfreezes it, and a
-rerun finishes a move cut short. The jobs raise
-`credit.moving_stuck` for one frozen over an hour. Every order whose
-customer or `creditFrom` named the old address moves with it, found
-also through the ledger's own spends, so a refund lands where the
-credit now is, and a refund the ledger cannot return in full fails
-with nothing recorded. A rename marks the new record `renamedFrom`
-until the old one is gone, so it can be run again at any point.
+refused and it reads as empty, copies it, then deletes it. A failed
+write to the new address leaves it frozen, and a rerun finishes a
+move cut short (2026-12-16: a failed write unfroze it). A rename or an
+email change is the `rename` job (lib/rename-job.mjs,
+docs/resumable-jobs.md), whose freeze names it (`movingBy`) and whose
+steps the customer's next link, the farm's rerun or the jobs finish.
+The jobs raise `credit.moving_stuck` for a freeze over an hour old
+that no job made. Every order whose customer or `creditFrom` named
+the old address moves with it, found also through the ledger's own
+spends, so a refund lands where the credit now is, and a refund the
+ledger cannot return in full fails with nothing recorded. (2026-12-16:
+this said a rename marks the new record `renamedFrom`. The job holds
+its place instead, and finishes a record so marked before it.)
 
 ## Mail
 

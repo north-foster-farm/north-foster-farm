@@ -21,6 +21,7 @@
 import { randomInt } from "node:crypto";
 
 import { dropOldForms } from "./address-key.mjs";
+import { closedBy, currentAddress } from "./closed-address.mjs";
 import { audit } from "./group-log.mjs";
 import { memberKeyOf } from "./groups.mjs";
 import { log } from "./log.mjs";
@@ -207,6 +208,17 @@ export const squareQueueEntry = async (stores, id) => {
   return entry ? { id, ...entry } : null;
 };
 
+// The record a queued code is for, found by the code, never by the
+// queued address, which a rename may have closed since (#1044
+// criterion 35). -> the record holding the code, or null
+const queuedMember = async (stores, { id, email }) => {
+  const held = await customerByMemberId(stores, id);
+  const customer = await getCustomer(stores,
+    await currentAddress(stores, held ? held.email : email));
+
+  return customer && customer.memberId === id ? customer : null;
+};
+
 // The jobs run's step: each code due set in Square, one at a time, the
 // longest waiting first, at most `max` of them and none started after
 // `ms` of real time (`clock`, for tests). -> { done, left }, done
@@ -235,10 +247,10 @@ export const drainSquareQueue = async (stores, {
     const tries = entry.tries + 1;
 
     try {
-      const customer = await getCustomer(stores, entry.email);
+      const customer = await queuedMember(stores, entry);
       // A code no longer the record's (renamed away, deleted, replaced)
       // has nothing to set.
-      const r = customer && customer.memberId === entry.id
+      const r = customer
         ? await syncSquareReference(stores, customer, {
           by: by.role === "member" ? { role: "member",
             email: customer.email } : by,
@@ -337,6 +349,12 @@ export const syncMembers = async (stores, members, {
   const done = [];
 
   for (const email of members) {
+    // A rename's closed address waits until the job ends (#1044).
+    if (await closedBy(stores, email)) {
+      done.push({ email, memberId: null, minted: false, square: null,
+        skipped: "closed" });
+      continue;
+    }
     try {
       const own = await ensureMemberId(stores, email, {
         by, now, pick, apply,

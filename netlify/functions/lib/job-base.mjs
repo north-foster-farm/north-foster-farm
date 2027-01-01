@@ -98,21 +98,24 @@ const sameAsked = (subject, terms) => (record, input) =>
   same(record.subject, subject(input)) && same(record.terms, terms(input));
 
 // A job, made once at module load (docs/resumable-jobs.md, "A job").
+// `reruns` gives a park's alert its own rerun row in place of `rerun`,
+// or none (null), where its guide sends the farm elsewhere.
 export const defineJob = ({
   name, key, subject = () => ({}), terms = () => ({}), matches = null,
   adopt = null, start = async () => ({}), steps, recall = null,
-  release = null, rerun = null, abandon = null, parks = [], tries = 5,
-  stuckAfter = HOUR, lateRetry = false, recallAfter = 0, facts = null,
-  dropWords = null,
+  release = null, rerun = null, reruns = {}, abandon = null, parks = [],
+  tries = 5, stuckAfter = HOUR, lateRetry = false, recallAfter = 0,
+  facts = null, dropWords = null,
 }) => {
   check({ name, key, terms, steps, recall, release, rerun, abandon,
     parks, lateRetry });
-  recordSafe({ rerun });
+  recordSafe({ rerun, reruns });
 
   return register(Object.freeze({
     name, key, subject, terms, matches: matches || sameAsked(subject, terms),
     adopt,
-    start, steps, recall, release, rerun, abandon,
+    start, steps, recall, release, rerun,
+    reruns: Object.freeze({ ...reruns }), abandon,
     parks: Object.freeze([...parks]), tries, stuckAfter,
     lateRetry: lateRetry === true, recallAfter, facts, dropWords,
   }));

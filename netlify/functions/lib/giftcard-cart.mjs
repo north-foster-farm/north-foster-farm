@@ -17,6 +17,7 @@ import {
 } from "../../../assets/scripts/order/lib/gift-lines.mjs";
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { receivedEmail } from "../../../assets/scripts/utils/email.js";
+import { currentAddress } from "./closed-address.mjs";
 import { grantOwed } from "./giftcard-claims.mjs";
 import { cardLines } from "./giftcard-close.mjs";
 import {
@@ -98,8 +99,14 @@ export const issueOrderCards = async (stores, order) => {
   const made = [];
 
   for (const [i, line] of cardLines(order).entries()) {
+    const fields = cardFields(order, line);
+
+    // A recipient's closed address is recorded as the new one, while
+    // the order's line keeps what the buyer typed (lib/closed-address.mjs).
+    fields.recipient.email = await currentAddress(stores,
+      fields.recipient.email);
     made.push(await issueCard(stores, {
-      ...cardFields(order, line),
+      ...fields,
       ...(line.giftCard.anonymous ? anonymousSale(sale) : sale),
       number: line.card,
       key: keyOf(order.meta.idempotencyKey, i),
