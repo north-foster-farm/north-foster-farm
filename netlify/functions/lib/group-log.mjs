@@ -9,6 +9,14 @@
 //     { group, at, by: { role, email? }, action, target, before, after,
 //       refs }
 //
+// A merge's audit record sits beside them, masked the same way
+// (`masked`), and is made once by the merge's `log` step
+// (lib/merge-job.mjs):
+//
+//   merge-log/<key>/<createdAt>        a merge, by its job's key
+//     { event, by, record, target, orders, perks, credit, ..., id, at,
+//       run, refs }
+//
 // No record holds a full email address (James, #496 comment
 // 6453010087): every one is masked by lib/mask.mjs as it is written,
 // and `refs` maps the place each sat ("email", "by.email", "target",
@@ -68,8 +76,9 @@ const masking = (value, path = "", refs = {}) => {
   };
 };
 
-// The record as it is stored: masked, with its refs.
-const masked = (record) => {
+// The record as it is stored: masked, with its refs. A merge's audit
+// record is masked the same way (lib/merge-job.mjs, step 14).
+export const masked = (record) => {
   const { value, refs } = masking(record);
 
   return { ...value, refs };
@@ -99,6 +108,18 @@ const stamp = (at) => {
 
 export const joinKey = (key, at) => `group-join/${key}/${stamp(at)}`;
 export const logKey = (key, at) => `group-log/${key}/${stamp(at)}`;
+
+// A key a job's line always takes, from `once` (`{ at, seed }`: a time
+// the job keeps, and what names the line): a run that lost its claim
+// and writes the line late finds it written and adds none (the
+// resumable jobs base, property 38).
+const onceKey = (key, { at, seed }) => {
+  const hex = createHash("sha256").update(seed).digest("hex");
+
+  return `group-log/${key}/${at.replace(/[:.]/g, "-")}-${
+    String(Number.parseInt(hex.slice(0, 8), 16) % 1e8).padStart(8, "0")}-${
+    hex.slice(8, 16)}`;
+};
 
 // Oldest first: the list is sorted by key, which starts with the time.
 const listAll = async (stores, prefix) => {
@@ -132,7 +153,7 @@ export const joinLog = (stores, key) => listAll(stores, `group-join/${key}/`);
 // farm acts by the CLI and has no address here.
 export const audit = async (stores, {
   group, by, action, target = null, before = null, after = null,
-  now = new Date(),
+  now = new Date(), once = null,
 }) => {
   if (!by || !ROLES.includes(by.role)) {
     throw new Error(`Who acted is one of: ${ROLES.join(", ")}.`);
@@ -145,7 +166,8 @@ export const audit = async (stores, {
     action, target, before, after,
   });
 
-  await stores.orders.set(logKey(group, at), record);
+  if (once) await stores.orders.create(onceKey(group, once), record);
+  else await stores.orders.set(logKey(group, at), record);
 
   return record;
 };

@@ -79,10 +79,12 @@ const sendWith = async (stores, card, code, {
 };
 
 // A1, the card's own email, as its job sends it: the card and its code
-// to its address under `key`, noted by the job's own step.
-export const mailCard = (card, code, { key, env, mail }) => mailWith(card,
-  code, { to: addressOf(card), key, env, mail,
-    letter: (links) => giftCard(card, code, { links }) });
+// to its address, or `to`, under `key`, noted by the job's own step.
+export const mailCard = (card, code, {
+  key, env, mail, to = addressOf(card),
+}) => mailWith(card, code, {
+  to, key, env, mail, letter: (links) => giftCard(card, code, { links }),
+});
 
 // A1: the card to its recipient, with the code just made for it.
 export const sendCard = (stores, card, code, {
@@ -146,14 +148,18 @@ export const sendKept = async (made, {
 };
 
 // A2: an account's note that a card was added, with its new credit,
-// both kinds together (2026-12-15: the gift card money alone). A
-// failure is logged and swallowed: the card is added all the same.
-export const tellAdded = async (stores, email, { number, amount }, {
+// both kinds together (2026-12-15: the gift card money alone): the
+// `balance` its claim left, passed from that write, since a move may
+// have begun since (#1044 criterion 30), else read now. A failure is
+// logged and swallowed: the card is added all the same.
+export const tellAdded = async (stores, email, {
+  number, amount, balance: left = null,
+}, {
   env = process.env, mail = sendMail, now = new Date(),
 } = {}) => {
   try {
     const customer = await getCustomer(stores, email);
-    const balance = await creditBalance(stores, email, now)
+    const balance = left ?? await creditBalance(stores, email, now)
       + await creditBalance(stores, email, now, GIFT_CARD);
 
     await mail({

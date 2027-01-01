@@ -45,19 +45,40 @@ export const withholdCustomerEmail = (on = true) => {
 
 export const customerEmailWithheld = () => withheld;
 
+// An email about an order placed with a closed address
+// (lib/closed-address.mjs), which is recorded for the new one: it names
+// only the address typed (`customer.typed`), in its text and headers.
+// The request that typed it proved nothing about the new inbox.
+const asTyped = (order, message) => {
+  const { email, typed } = order.customer || {};
+
+  if (!typed || !email) return message;
+
+  const swap = (value) => (typeof value === "string"
+    ? value.split(email).join(typed)
+      .split(encodeURIComponent(email)).join(encodeURIComponent(typed))
+    : value);
+
+  return Object.fromEntries(Object.entries(message)
+    .map(([name, value]) => [name, swap(value)]));
+};
+
 // Sends one templated email about an order and notes it on the order.
 // The recipient is the customer unless `to` says otherwise. Never
 // throws: a mail failure is logged and the order is left for the next
 // run to retry. An email sent again for a new day passes its own
 // `idempotencyKey`, so Resend never takes it for the first.
-export const sendForOrder = async (stores, order, key, message, {
+export const sendForOrder = async (stores, order, key, given, {
   mail = sendMail,
   env = process.env,
   now = clock(),
-  to = order.customer.email,
+  to = order.customer.typed || order.customer.email,
   idempotencyKey = `${order.id}-${key}`,
 } = {}) => {
-  if (withheld && to === order.customer.email) {
+  const message = asTyped(order, given);
+
+  if (withheld && (to === order.customer.email
+    || to === order.customer.typed)) {
     const current = await getOrder(stores, order.id) || order;
 
     // A send already noted keeps its time and Resend id.

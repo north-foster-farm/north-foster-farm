@@ -10,7 +10,7 @@ import { confirmed } from "../bin/confirm.mjs";
 import { perksOf } from "../assets/scripts/order/lib/perks.mjs";
 import { mergeCustomer } from "../netlify/functions/lib/admin.mjs";
 import {
-  creditKey, getLedger, grantCredit, mergeLedger,
+  creditKey, getLedger, grantCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import { auditLog } from "../netlify/functions/lib/group-log.mjs";
 import {
@@ -35,22 +35,24 @@ const failing = async () => {
 // The store's delete of `key` throws the first time only, as a run
 // that fails partway would.
 const failOnce = (stores, key) => {
-  const del = stores.customers.delete.bind(stores.customers);
+  const swap = stores.customers.swap.bind(stores.customers);
   let armed = true;
 
-  stores.customers.delete = async (k) => {
-    if (armed && k === key) {
+  stores.customers.swap = async (k, value, ...rest) => {
+    if (armed && k === key && value?.tombstone === true) {
       armed = false;
       throw new Error("blobs down");
     }
 
-    return del(k);
+    return swap(k, value, ...rest);
   };
 };
 
 describe("customers merge, where both accounts hold the same", () => {
+  // (2026-12-16: this and the rerun test below drove mergeLedger,
+  // which the merge's criterion 38 removes. Both run the merge now.)
   it("keeps both grants when their ids match", async () => {
-    const stores = testStores();
+    const stores = await pair();
     const from = { group: "vff", round: "2026-11-01", kind: "host" };
 
     await grantCredit(stores, FROM, { amount: 500, from, now,
@@ -58,7 +60,11 @@ describe("customers merge, where both accounts hold the same", () => {
     await grantCredit(stores, INTO, { amount: 300, from, now,
       timeZone: "America/New_York" });
 
-    assert.equal(await mergeLedger(stores, FROM, INTO), 1);
+    const report = await mergeCustomer(stores, FROM, INTO, {
+      ...quiet, apply: true, fetchImpl: failing,
+    });
+
+    assert.equal(report.credit, 1);
     assert.deepEqual((await getLedger(stores, INTO)).entries
       .map((e) => [e.id, e.amount]), [
       ["vff/2026-11-01/host", 300], ["vff/2026-11-01/host~merged", 500],
@@ -96,22 +102,25 @@ describe("customers merge, where both accounts hold the same", () => {
   });
 
   it("moves no grant twice on a rerun after a failed delete", async () => {
-    const stores = testStores();
+    const stores = await pair();
     const from = { group: "vff", round: "2026-11-01", kind: "host" };
     const tz = { now, timeZone: "America/New_York" };
 
     await grantCredit(stores, FROM, { amount: 500, from, ...tz });
     await grantCredit(stores, INTO, { amount: 300, from, ...tz });
 
-    const kept = await getLedger(stores, FROM);
     const sum = async () => (await getLedger(stores, INTO)).entries
       .reduce((s, e) => s + e.amount, 0);
+    const run = () => mergeCustomer(stores, FROM, INTO, {
+      ...quiet, apply: true, fetchImpl: failing,
+    });
 
-    await mergeLedger(stores, FROM, INTO);
-    // The source's delete failed: its ledger is still there.
-    await stores.customers.set(creditKey(FROM), kept);
-    assert.equal(await mergeLedger(stores, FROM, INTO), 0);
-    assert.equal(await mergeLedger(stores, FROM, INTO), 0);
+    // The source's end failed: its ledger is still there for the rerun,
+    // and a second rerun finds nothing left to move.
+    failOnce(stores, creditKey(FROM));
+    await assert.rejects(run(), /blobs down/);
+    await run();
+    await run().catch(() => null);
     assert.equal(await sum(), 800);
     assert.equal((await getLedger(stores, INTO)).entries.length, 2);
   });

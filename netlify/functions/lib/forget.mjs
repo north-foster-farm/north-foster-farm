@@ -37,6 +37,7 @@
 
 import { listAddressed, listLatest } from "./address-key.mjs";
 import { normalizeEmail } from "./auth.mjs";
+import { refuseClosed } from "./closed-address.mjs";
 import {
   authRecordsFor, deleteAuth, deleteStaleIndex,
 } from "./auth-records.mjs";
@@ -269,6 +270,9 @@ export const forgetCustomer = async (stores, rawEmail, {
   mail,
 } = {}) => {
   const email = normalizeEmail(rawEmail);
+
+  await refuseClosed(stores, email, { now });
+
   const customer = await getCustomer(stores, email);
   const orders = await ordersFor(stores, email);
   const wait = await blocker(stores, email, orders);

@@ -45,13 +45,74 @@ export const addressSegments = (email) => {
 export const segmentAddress = (segment) =>
   normalAddress(String(segment).replaceAll(" ", "+"));
 
+// A record a job ended (docs/resumable-jobs.md, base property 38): a
+// customer record, a ledger, a cart or a member code's index swapped to
+// `{ tombstone: true, at, by }`, `by` the job's name. It holds nothing
+// personal, is never swept, and every read takes it for no record.
+export const isTombstone = (value) => value?.tombstone === true;
+
+// A raw read of one key of `store`, a tombstone read as nothing.
+// -> the value, or null
+export const liveAt = async (store, key) => {
+  const value = await store.get(key);
+
+  return isTombstone(value) ? null : value;
+};
+
+// As liveAt, with the etag. -> { value, etag }, or null
+export const liveTagged = async (store, key) => {
+  const found = await store.getTagged(key);
+
+  return isTombstone(found?.value) ? null : found;
+};
+
+// -> the tombstone a job `by` writes at `now`
+export const tombstoneOf = (by, now = new Date()) => ({
+  tombstone: true, at: now.toISOString(), by,
+});
+
+// A job's end of the single-key record `kind` at `email` (a cart),
+// never a delete (base property 38): the hashed key, read before the
+// job's fence, swapped to a tombstone of the job `by` on that read's
+// etag, so a record a new account wrote there since is left alone. One
+// under an old key only gets its tombstone at the hashed key by
+// `create`, and its old forms are deleted. Where none stands nothing is
+// written. -> whether one ended
+export const endAddressed = async (store, kind, email, {
+  by, now = new Date(),
+}) => {
+  const key = `${kind}/${addressHash(email)}`;
+  const found = await store.getTagged(key);
+
+  if (isTombstone(found?.value)) return false;
+  if (!found && !await findAddressed(store, kind, email)) return false;
+
+  const ended = found ? await store.swap(key, tombstoneOf(by, now),
+    found.etag) : await store.create(key, tombstoneOf(by, now));
+
+  if (ended) await dropOldForms(store, kind, email, { by });
+
+  return ended;
+};
+
+// As endAddressed, for a key named by its hash alone: one that stands
+// swapped to a tombstone on its etag. -> whether it ended
+export const endKey = async (store, key, { by, now = new Date() }) => {
+  const found = await store.getTagged(key);
+
+  return Boolean(found && !isTombstone(found.value)
+    && await store.swap(key, tombstoneOf(by, now), found.etag));
+};
+
 // The first record found for `email` under `kind/<segment>`, hashed
-// first. -> { key, value } or null.
+// first. A tombstone at the hashed key is no record, and the old keys
+// are not tried. -> { key, value } or null.
 export const findAddressed = async (store, kind, email) => {
   for (const segment of addressSegments(email)) {
     const key = `${kind}/${segment}`;
     const value = await store.get(key);
 
+    if (isTombstone(value)) return null;
     if (value !== null && value !== undefined) return { key, value };
   }
 
@@ -123,7 +184,8 @@ export const storedAs = async (store, listed) => {
 // address: where a hashed record and an old one name the same address,
 // the hashed one wins, since every write since the switch goes to it,
 // and the old one is deleted and logged. Of two old forms with no
-// hashed twin, the first listed is kept and the other ignored.
+// hashed twin, the first listed is kept and the other ignored. A
+// tombstone is no record, and is skipped.
 // -> [{ key, value }]
 export const listLatest = async (store, kind, { by = "site" } = {}) => {
   const prefix = `${kind}/`;
@@ -140,7 +202,7 @@ export const listLatest = async (store, kind, { by = "site" } = {}) => {
     const segment = record.key.slice(prefix.length);
 
     if (HASHED.test(segment)) {
-      out.push(record);
+      if (!isTombstone(record.value)) out.push(record);
       continue;
     }
 

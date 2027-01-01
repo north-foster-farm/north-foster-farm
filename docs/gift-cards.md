@@ -767,7 +767,8 @@ the build, then review by qa and security.
    as it was.
 8. `sweepStrandedCredit` returns a day-old hold of either kind whose
    order never appeared.
-9. `mergeLedger` moves entries of both kinds.
+9. A ledger's move takes entries of both kinds (2026-12-16: this
+   named `mergeLedger`, now removed).
 10. A customer's email change and the farm's rename move the ledger
     to the new address, with both kinds, and leave none at the old.
 11. `/api/me` reports `giftCard` (cents) beside `credit`. A member's

@@ -6,12 +6,15 @@
 // `--reason-text "..."`. One of the two is required. bin/confirm.mjs
 // asks on production.
 
+import { addressHash } from "../netlify/functions/lib/address-key.mjs";
+import { closedBy } from "../netlify/functions/lib/closed-address.mjs";
 import { dollars, toCents } from "../assets/scripts/order/lib/totals.mjs";
 import {
-  creditBalance, grantCredit,
+  getLedger, grantCredit, heldBalance, refuseMoving,
 } from "../netlify/functions/lib/credit.mjs";
 import { tellGrants } from "../netlify/functions/lib/credit-notice.mjs";
 import { log } from "../netlify/functions/lib/log.mjs";
+import { refuseMergedAway } from "../netlify/functions/lib/merge-job.mjs";
 import { maskEmail } from "../netlify/functions/lib/mask.mjs";
 import { CREDIT_REASONS } from "../netlify/functions/lib/templates.mjs";
 
@@ -57,14 +60,33 @@ const centsOf = (flags) => {
  * @public bin/nff imports it; Knip reads no file without an extension.
  */
 export const grantCommand = async (rest, { stores, flags = {}, out }) => {
-  const email = rest[0];
+  if (!rest[0]) throw new Error(USAGE);
+  // A merge's source left with no account (the merge's criterion 29).
+  await refuseMergedAway(stores, rest[0], {
+    newAddress: Boolean(flags["new-address"])
+      && flags["new-address"] !== "false",
+  });
 
-  if (!email) throw new Error(USAGE);
+  // A grant to an address a rename closes is granted at the address it
+  // moves to (lib/closed-address.mjs, #1044: the rename's criterion 26).
+  // A merge's source goes there once its own ledger has, and while that
+  // ledger is frozen the grant is refused in its words (the merge's 24).
+  const closed = await closedBy(stores, rest[0]);
+  const frozen = closed?.job === "merge"
+    && (await getLedger(stores, rest[0])).movingTo;
+  const email = closed && !frozen ? closed.to : rest[0];
 
   const amount = centsOf(flags);
-  const from = fromOf(flags);
+  const named = fromOf(flags);
+  const from = email === rest[0] ? named
+    : { ...named, via: addressHash(rest[0]) };
   const now = new Date();
-  const before = await creditBalance(stores, email, now);
+
+  // Refused while a move holds the ledger, and logged in true amounts
+  // (#1044 criterion 30).
+  await refuseMoving(stores, email);
+
+  const before = await heldBalance(stores, email);
   const ledger = await grantCredit(stores, email, { amount, from, now });
   const entry = ledger.entries.at(-1);
 
@@ -72,7 +94,7 @@ export const grantCommand = async (rest, { stores, flags = {}, out }) => {
     event: "credit.grant", by: "farm", id: entry.id, amount,
     reason: from.reason, account: maskEmail(email),
     before: { balance: before },
-    after: { balance: await creditBalance(stores, email, now) },
+    after: { balance: await heldBalance(stores, email) },
   });
 
   const told = await tellGrants(stores, email, { now });

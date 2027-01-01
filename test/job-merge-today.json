@@ -1,0 +1,86 @@
+{
+  "_source": "Captured 2026-12-16 from customers merge at 6e9a07436 (before phase 4) through test/job-merge-kit.mjs: what each case shows. Never edited by hand.",
+  "dryRun": {
+    "report": {
+      "summary": "pat+old@example.com is removed. Its records move to pat@example.com, which is kept.",
+      "apply": false,
+      "from": "pat+old@example.com",
+      "into": "pat@example.com",
+      "removed": "pat+old@example.com",
+      "kept": "pat@example.com",
+      "orders": [
+        "NFF-2610-FDZXQD",
+        "NFF-2610-5DBMYF"
+      ],
+      "perks": 1,
+      "credit": 2,
+      "supportMessages": 1,
+      "sessionsEnded": 1,
+      "signInLinksVoided": 1,
+      "linksRepointed": 2,
+      "group": "vff",
+      "groupDropped": null,
+      "hostOf": [
+        "vff"
+      ],
+      "cart": true,
+      "resend": "unconfigured",
+      "square": 0
+    }
+  },
+  "applied": {
+    "report": {
+      "summary": "pat+old@example.com is removed. Its records move to pat@example.com, which is kept.",
+      "apply": true,
+      "from": "pat+old@example.com",
+      "into": "pat@example.com",
+      "removed": "pat+old@example.com",
+      "kept": "pat@example.com",
+      "orders": [
+        "NFF-2610-6DWCHY",
+        "NFF-2610-4X5W9H"
+      ],
+      "perks": 1,
+      "credit": 2,
+      "supportMessages": 1,
+      "sessionsEnded": 1,
+      "signInLinksVoided": 1,
+      "linksRepointed": 2,
+      "group": "vff",
+      "groupDropped": null,
+      "hostOf": [
+        "vff"
+      ],
+      "cart": true,
+      "resend": "unconfigured",
+      "square": 0
+    }
+  },
+  "prompt": {
+    "phrase": "pat+old@example.com",
+    "asked": [
+      "Production: merge pat+old@example.com into pat@example.com, keeping pat@example.com and removing pat+old@example.com? Type \"pat+old@example.com\" to go ahead: "
+    ]
+  },
+  "refused: the same address": {
+    "refused": "The two addresses are the same."
+  },
+  "refused: no source record": {
+    "refused": "No such customer."
+  },
+  "refused: no account to merge into": {
+    "refused": "nobody@example.com has no account to merge into. Nothing changed."
+  },
+  "refused: a Venmo payment under way": {
+    "refused": "A Venmo payment from pat+old@example.com is under way. Try again once it has finished or lapsed (a day at most). Nothing changed."
+  },
+  "refused: the target's ledger closing": {
+    "refused": "The credit of pat@example.com is closing with its account. Nothing changed."
+  },
+  "refused: the target's ledger moving": {
+    "refused": "The credit of pat@example.com is moving to another address. Finish that move first. Nothing changed."
+  },
+  "refused: the source's ledger moving elsewhere": {
+    "refused": "The credit of pat+old@example.com is moving to another address. Finish that move first. Nothing changed."
+  }
+}

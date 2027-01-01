@@ -25,6 +25,7 @@ import {
   addDays, instant, today,
 } from "../../../assets/scripts/order/lib/zoned.mjs";
 import { applyChange, planChange } from "./account.mjs";
+import { currentAddress } from "./closed-address.mjs";
 import { grantCredit } from "./credit.mjs";
 import { tellOneAccount } from "./credit-notice.mjs";
 import {
@@ -295,9 +296,10 @@ export const settleReward = async (stores, group, prior, next, {
     ? claimed.settled.kind
     : (claimed.choice ? claimed.choice.kind : "keep");
   const from = (what) => ({ group: group.key, round: prior.round, kind: what });
-  const grant = (email, amount, what) => grantCredit(stores, email, {
-    amount, from: from(what), now,
-  });
+  // A host or member whose address a rename closes is granted at the
+  // address it moves to (lib/closed-address.mjs, #1044 criterion 26).
+  const grant = async (email, amount, what) => grantCredit(stores,
+    await currentAddress(stores, email), { amount, from: from(what), now });
   let shares = [];
   let leftover = 0;
   let settledAs = kind;

@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 
 import terms from "../../../data/delivery.json" with { type: "json" };
 import { today } from "../../../assets/scripts/order/lib/zoned.mjs";
+import { currentAddress } from "./closed-address.mjs";
 import { closeWhenSent } from "./giftcard-close.mjs";
 import { addressOf, mailCard, noted } from "./giftcard-emails.mjs";
 import {
@@ -160,8 +161,11 @@ const emailCard = async (ctx) => {
     }
     card = await setCardCode(stores, input.number, code, { now });
   }
+  // A recipient's closed address sends to the new one, under the same
+  // key, so the card goes once (lib/closed-address.mjs).
   await mailCard(card, code, {
     key: `giftcard-${input.number}-giftCard-${card.codes}`, env, mail,
+    to: await currentAddress(stores, addressOf(card)),
   });
 };
 

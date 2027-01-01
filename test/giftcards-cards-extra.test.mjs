@@ -21,7 +21,7 @@ import { createSession, COOKIE } from "../netlify/functions/lib/auth.mjs";
 import {
   CLOSED_MS, GIFT_CARD, LedgerClosing, MOVED_MS, closeLedger, creditBalance,
   creditKey, dropClosedMarks, grantCredit, grantGiftCard, markClosed,
-  mergeLedger, restoreCredit, spendCredit,
+  restoreCredit, spendCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import {
   ORDER_PENDING, finishDeletions, forgetCustomer,
@@ -48,6 +48,7 @@ import * as square from "../netlify/functions/lib/square.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 import { handle } from "../netlify/functions/gift-cards.mjs";
 import { giftcardsCommand } from "../bin/giftcards.mjs";
+import { landedMove } from "./ledger-move.mjs";
 
 const NOW = new Date("2026-12-12T15:00:00Z");
 const PAT = "pat.extra@example.com";
@@ -112,7 +113,7 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
       ...c, claimed: { ...c.claimed, grantedAt: null },
     }));
     await stores.orders.set(openKey(card.number), { since: NOW.toISOString() });
-    await mergeLedger(stores, PAT, SAM, { by: "test", now: NOW });
+    await landedMove(stores, PAT, SAM, { by: "test", now: NOW });
 
     assert.deepEqual(await finishClaims(stores, { now: NOW }),
       [card.number]);
@@ -494,7 +495,7 @@ describe("gift cards, step 3: the implementer's own (#1029)", () => {
     const stores = testStores();
     const later = (ms) => new Date(NOW.getTime() + ms);
 
-    await mergeLedger(stores, PAT, SAM, { by: "test", now: NOW });
+    await landedMove(stores, PAT, SAM, { by: "test", now: NOW });
     assert.equal((await stores.customers.list("credit-moved/")).length, 1);
     assert.equal(await dropClosedMarks(stores, { now: later(MOVED_MS - 1) }),
       0);

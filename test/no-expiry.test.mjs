@@ -30,13 +30,17 @@ import * as words from "../assets/scripts/order/lib/balance-words.mjs";
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
 import { grantCommand } from "../bin/credit-grant.mjs";
 import { handle as authHandle } from "../netlify/functions/auth.mjs";
-import { refundOrder } from "../netlify/functions/lib/admin.mjs";
+import {
+  mergeCustomer, refundOrder,
+} from "../netlify/functions/lib/admin.mjs";
 import { createSession } from "../netlify/functions/lib/auth.mjs";
 import * as credit from "../netlify/functions/lib/credit.mjs";
 import { tellGrants } from "../netlify/functions/lib/credit-notice.mjs";
 import { groupOf, setGroupHost } from "../netlify/functions/lib/groups.mjs";
 import * as sample from "../netlify/functions/lib/library.mjs";
-import { saveOrder } from "../netlify/functions/lib/records.mjs";
+import {
+  saveCustomer, saveOrder,
+} from "../netlify/functions/lib/records.mjs";
 import {
   closeRound, settleReward,
 } from "../netlify/functions/lib/rounds.mjs";
@@ -254,7 +258,14 @@ test("3. Store credit is spent oldest grant first.", async () => {
     amount: 1_000, from: { ...FROM, round: "2026-09-27" },
     now: at("2026-09-28"), timeZone: TZ,
   });
-  await credit.mergeLedger(merged, SAM, PAT, { now: at("2026-11-20") });
+  // The farm's merge (2026-12-16: mergeLedger, which the merge's
+  // criterion 38 removes).
+  await saveCustomer(merged, { email: PAT, name: "Pat" });
+  await saveCustomer(merged, { email: SAM, name: "Sam" });
+  await mergeCustomer(merged, SAM, PAT, {
+    apply: true, now: at("2026-11-20"), by: "tester",
+    env: { SQUARE_ENV: "fake", SITE_CONTEXT: "dev", MAIL_DRIVER: "log" },
+  });
 
   const spent = await credit.spendCredit(merged, PAT, {
     orderId: "NFF-2611-BBBB", amount: 1_200, now: at("2026-11-25"),

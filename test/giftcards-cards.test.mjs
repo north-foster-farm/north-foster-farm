@@ -58,7 +58,7 @@ import { sendSupport } from "../netlify/functions/lib/account.mjs";
 import { COOKIE, createSession } from "../netlify/functions/lib/auth.mjs";
 import { MOVING } from "../netlify/functions/lib/balance-spend.mjs";
 import {
-  creditBalance, grantCredit, grantGiftCard, kindOf, mergeLedger,
+  creditBalance, grantCredit, grantGiftCard, kindOf,
   restoreCredit, spendCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import * as fakeSquare from "../netlify/functions/lib/fake-square.mjs";
@@ -75,6 +75,7 @@ import {
   SHAPE_PATHS, touchesShape,
 } from "../bin/check-record-shape.mjs";
 import { resendFake } from "./resend-fixture.mjs";
+import { landedMove } from "./ledger-move.mjs";
 
 // Loaded in each test, so each fails on its own while they are missing.
 const lib = () => import("../netlify/functions/lib/giftcards.mjs");
@@ -442,7 +443,7 @@ const patsAccount = async ({ merged = true } = {}) => {
     await grantGiftCard(stores, SAM, {
       amount: 30000, card: "2026-901", now: NOW,
     });
-    await mergeLedger(stores, SAM, PAT, { by: "tester", now: NOW });
+    await landedMove(stores, SAM, PAT, { by: "tester", now: NOW });
   }
   box.sent.length = 0;
 
@@ -1713,7 +1714,7 @@ describe("gift cards, step 3 (#1029)", () => {
       const landings = {
         "an email change's move": {
           emails: [PAT, NEW],
-          land: (stores) => mergeLedger(stores, PAT, NEW, {
+          land: (stores) => landedMove(stores, PAT, NEW, {
             by: "tester", now: NOW,
           }),
         },
@@ -1943,7 +1944,7 @@ describe("gift cards, step 3 (#1029)", () => {
 
       return { stores, ...await issue(stores) };
     };
-    const move = (stores) => mergeLedger(stores, PAT, SAM, {
+    const move = (stores) => landedMove(stores, PAT, SAM, {
       by: "tester", now: NOW,
     });
     const retry = (stores, code) => redeemCard(stores, {
@@ -2109,7 +2110,7 @@ describe("gift cards, step 3 (#1029)", () => {
         await grantGiftCard(stores, PAT, {
           amount: 30000, card: "2026-902", now: NOW,
         });
-        await mergeLedger(stores, SAM, PAT, { by: "tester", now: NOW });
+        await landedMove(stores, SAM, PAT, { by: "tester", now: NOW });
         assert.equal(await giftBalance(stores, PAT), 60000);
         assert.equal((await forget(stores, PAT, box.mail)).ok, true,
           "the account can be deleted");
@@ -2375,7 +2376,7 @@ describe("gift cards, step 3 (#1029)", () => {
       await settled(redeemCard(stores, { code, email: PAT, now: NOW }));
       assert.equal(await giftBalance(stores, PAT), held,
         `${what}: the grant was cut short`);
-      await mergeLedger(stores, PAT, SAM, { by: "tester", now: NOW });
+      await landedMove(stores, PAT, SAM, { by: "tester", now: NOW });
       await jobs(stores);
       await jobs(stores);
       assert.equal(await giftBalance(stores, SAM), held + 5000,

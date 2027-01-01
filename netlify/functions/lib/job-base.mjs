@@ -98,27 +98,35 @@ const sameAsked = (subject, terms) => (record, input) =>
   same(record.subject, subject(input)) && same(record.terms, terms(input));
 
 // A job, made once at module load (docs/resumable-jobs.md, "A job").
+// `reruns` gives a park's alert its own rerun row in place of `rerun`,
+// or none (null), where its guide sends the farm elsewhere.
+// `undroppable(record, stores)` gives the words `jobs drop` prints in
+// place of a drop, or null where a drop is clean, read off the store
+// (property 37). `fence: true` fences the steps' writes and calls
+// (property 38): the rename, the merge and the deletion take it.
 export const defineJob = ({
   name, key, subject = () => ({}), terms = () => ({}), matches = null,
   adopt = null, start = async () => ({}), steps, recall = null,
-  release = null, rerun = null, abandon = null, parks = [], tries = 5,
-  stuckAfter = HOUR, lateRetry = false, recallAfter = 0, facts = null,
-  dropWords = null,
+  release = null, rerun = null, reruns = {}, abandon = null, parks = [],
+  tries = 5, stuckAfter = HOUR, lateRetry = false, recallAfter = 0,
+  facts = null, dropWords = null, undroppable = null, fence = false,
 }) => {
   check({ name, key, terms, steps, recall, release, rerun, abandon,
     parks, lateRetry });
-  recordSafe({ rerun });
+  recordSafe({ rerun, reruns });
 
   return register(Object.freeze({
     name, key, subject, terms, matches: matches || sameAsked(subject, terms),
     adopt,
-    start, steps, recall, release, rerun, abandon,
+    start, steps, recall, release, rerun,
+    reruns: Object.freeze({ ...reruns }), abandon,
     parks: Object.freeze([...parks]), tries, stuckAfter,
     lateRetry: lateRetry === true, recallAfter, facts, dropWords,
+    undroppable, fence: fence === true,
   }));
 };
 
-export { live, readJob, standsAt } from "./job-record.mjs";
+export { live, noticeOf, readJob, standsAt } from "./job-record.mjs";
 export { recallFor, resumeJob } from "./job-recall.mjs";
 export { claimJob, endJob, runJob, saveJob } from "./job-run.mjs";
 export { dropJob, resumeStalled } from "./job-sweep.mjs";

@@ -149,6 +149,7 @@ export const raise = async (stores, kind, detail = {}, {
   mute = kind,
   ref = null,
   heldFor = null,
+  idempotencyKey = null,
 } = {}) => {
   log.error({ event: "alert", kind, ...detail });
 
@@ -174,7 +175,8 @@ export const raise = async (stores, kind, detail = {}, {
     try {
       await mail({
         to,
-        idempotencyKey: `alert-${kind}-${ref ? `${ref}-` : ""}${now.getTime()}`,
+        idempotencyKey: idempotencyKey
+          ?? `alert-${kind}-${ref ? `${ref}-` : ""}${now.getTime()}`,
         ...farmAlert(kind, detail, {
           at: now, links: mailLinks(env), held: dedupe && (heldFor || true),
         }),

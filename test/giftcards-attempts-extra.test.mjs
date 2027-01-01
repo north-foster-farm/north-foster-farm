@@ -11,13 +11,14 @@ import { describe, it } from "node:test";
 import terms from "../data/delivery.json" with { type: "json" };
 import { instant } from "../assets/scripts/order/lib/zoned.mjs";
 import { handle as placeOrder } from "../netlify/functions/orders.mjs";
+import { renameCustomer } from "../netlify/functions/lib/admin.mjs";
 import { createSession } from "../netlify/functions/lib/auth.mjs";
 import { tellGrants } from "../netlify/functions/lib/credit-notice.mjs";
 import {
-  GIFT_CARD, getLedger, grantCredit, grantGiftCard, mergeLedger,
-  spendCredit,
+  GIFT_CARD, getLedger, grantCredit, grantGiftCard, spendCredit,
 } from "../netlify/functions/lib/credit.mjs";
 import { joinGroup, setGroupCode } from "../netlify/functions/lib/groups.mjs";
+import { saveCustomer } from "../netlify/functions/lib/records.mjs";
 import { testStores } from "../netlify/functions/lib/store.mjs";
 
 const TZ = terms.timeZone;
@@ -134,7 +135,13 @@ describe("a grant's email key", () => {
 
     const [grant] = (await getLedger(stores, EMAIL)).entries;
 
-    await mergeLedger(stores, EMAIL, NEW, { now });
+    // The move, by the farm's rename (2026-12-16: mergeLedger, which
+    // the merge's criterion 38 removes).
+    await saveCustomer(stores, { email: EMAIL, name: "Pat" });
+    await renameCustomer(stores, EMAIL, NEW, {
+      apply: true, now, by: "tester",
+      env: { SQUARE_ENV: "fake", SITE_CONTEXT: "dev", MAIL_DRIVER: "log" },
+    });
     await tellGrants(stores, NEW, { now, mail, env: {} });
     assert.deepEqual(keys, [`credit-granted/${grant.noticeKey}`]);
     assert.ok(grant.noticeKey);
