@@ -1,5 +1,10 @@
 {
-  "_source": "RECORDED from GitHub on 2026-11-18 by the pages-input lane with gh 2.104.0, for #615. dispatch: POST /repos/north-foster-farm/north-foster-farm/actions/workflows/e2e.yml/dispatches with ref lane/pages-input (54fa0731, the first commit whose e2e.yml takes pages), inputs.specs 'not-a-spec' (refused by the plan job, so the run cost nothing), inputs.pages '/about/' and return_run_details true. GitHub answered 200 with the run's details, so it took the pages input. Nothing to scrub: the answer holds only the run's id and links. Otherwise as GitHub sent it.",
+  "_source": {
+    "service": "github",
+    "recorded": "2026-11-18",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
+    "by": "RECORDED from GitHub on 2026-11-18 by the pages-input lane with gh 2.104.0, for #615. dispatch: POST /repos/north-foster-farm/north-foster-farm/actions/workflows/e2e.yml/dispatches with ref lane/pages-input (54fa0731, the first commit whose e2e.yml takes pages), inputs.specs 'not-a-spec' (refused by the plan job, so the run cost nothing), inputs.pages '/about/' and return_run_details true. GitHub answered 200 with the run's details, so it took the pages input. Nothing to scrub: the answer holds only the run's id and links. Otherwise as GitHub sent it."
+  },
   "dispatch": {
     "request": {
       "method": "POST",

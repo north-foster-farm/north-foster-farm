@@ -1,5 +1,10 @@
 {
-  "_source": "RECORDED from GitHub on 2026-12-15 by the release-tools-2 tests lane with gh, for #1056: GET /repos/north-foster-farm/north-foster-farm/actions/runs?head_sha=cc97787f818f8846b509c9957cc83f544ec222b4&per_page=100, read only. The workflow runs of the commit check-runs-green.json records: each check run's check_suite.id there is one run's check_suite_id here. Trimmed to the fields the gate reads and their neighbors (no actor, repository or commit objects, no display_title). Nothing else changed. The tests answer for any commit with this recording, head_sha set to the commit asked about, paged as GitHub pages it (DERIVED, not recorded).",
+  "_source": {
+    "service": "github",
+    "recorded": "2026-12-15",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
+    "by": "RECORDED from GitHub on 2026-12-15 by the release-tools-2 tests lane with gh, for #1056: GET /repos/north-foster-farm/north-foster-farm/actions/runs?head_sha=cc97787f818f8846b509c9957cc83f544ec222b4&per_page=100, read only. The workflow runs of the commit check-runs-green.json records: each check run's check_suite.id there is one run's check_suite_id here. Trimmed to the fields the gate reads and their neighbors (no actor, repository or commit objects, no display_title). Nothing else changed. The tests answer for any commit with this recording, head_sha set to the commit asked about, paged as GitHub pages it (DERIVED, not recorded)."
+  },
   "response": {
     "total_count": 35,
     "workflow_runs": [

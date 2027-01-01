@@ -23,6 +23,7 @@
     "start": "bin/dev",
     "start:bind": "HUGO_BIND_TO_IP=true bin/dev",
     "start:functions": "node bin/dev-functions.mjs",
+    "pretest": "node bin/fixtures/pretest",
     "test": "node --import ./test/setup.mjs --test \"test/**/!(quality-analysis|quality-knip|quality-ceilings).test.mjs\"",
     "test:analysis": "node --import ./test/setup.mjs --test-concurrency=1 --test test/quality-analysis.test.mjs test/quality-knip.test.mjs test/quality-ceilings.test.mjs",
     "test:gates": "node --import ./test/setup.mjs --test test/quality-gates.gates.mjs",

@@ -1,5 +1,10 @@
 {
-  "_source": "RECORDED from GitHub on 2026-12-15 by the release-tools-2 tests lane with gh, for #1056: GET /repos/north-foster-farm/north-foster-farm/actions/runs/{run_id}/jobs?filter=all&per_page=100, read only, for each CI, CodeQL and release-audit run in workflow-runs-green.json, keyed by run id. Each job's id is the id of its check run in check-runs-green.json. Trimmed to the fields the gate reads and their neighbors (no steps, labels or runner). Nothing else changed. The tests page it as GitHub does and set head_sha to the commit asked about (DERIVED, not recorded).",
+  "_source": {
+    "service": "github",
+    "recorded": "2026-12-15",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
+    "by": "RECORDED from GitHub on 2026-12-15 by the release-tools-2 tests lane with gh, for #1056: GET /repos/north-foster-farm/north-foster-farm/actions/runs/{run_id}/jobs?filter=all&per_page=100, read only, for each CI, CodeQL and release-audit run in workflow-runs-green.json, keyed by run id. Each job's id is the id of its check run in check-runs-green.json. Trimmed to the fields the gate reads and their neighbors (no steps, labels or runner). Nothing else changed. The tests page it as GitHub does and set head_sha to the commit asked about (DERIVED, not recorded)."
+  },
   "response": {
     "44288889834": {
       "total_count": 2,

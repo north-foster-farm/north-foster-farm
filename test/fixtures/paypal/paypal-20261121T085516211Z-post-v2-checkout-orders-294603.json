@@ -3,6 +3,7 @@
     "service": "paypal",
     "environment": "production",
     "recorded": "2026-11-21",
+    "route": "hand: README, Still to record by hand, step 1 (a buyer approves in a browser)",
     "by": "bin/fixtures/record, scrubbed by bin/fixtures/scrub"
   },
   "status": 201,

@@ -1,4 +1,9 @@
 {
-  "_source": "RECORDED from GitHub on 2026-11-18 by the hotfix-tests lane with gh 2.104.0, for #612: GET /repos/north-foster-farm/north-foster-farm/rulesets/25361439, read only. The ruleset as it stood after the #611 repair restored it. Nothing scrubbed: it holds no secret. No PUT was recorded, because recording one would change the real ruleset: test/hotfix.criteria.mjs answers a PUT by echoing this recording's shape with the fields the command sent (DERIVED from this GET, not recorded), and asserts on the requests the command sends.",
+  "_source": {
+    "service": "github",
+    "recorded": "2026-11-18",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
+    "by": "RECORDED from GitHub on 2026-11-18 by the hotfix-tests lane with gh 2.104.0, for #612: GET /repos/north-foster-farm/north-foster-farm/rulesets/25361439, read only. The ruleset as it stood after the #611 repair restored it. Nothing scrubbed: it holds no secret. No PUT was recorded, because recording one would change the real ruleset: test/hotfix.criteria.mjs answers a PUT by echoing this recording's shape with the fields the command sent (DERIVED from this GET, not recorded), and asserts on the requests the command sends."
+  },
   "ruleset": {"id":25361439,"name":"no force-push or deletion: next, staging, main","target":"branch","source_type":"Repository","source":"north-foster-farm/north-foster-farm","enforcement":"active","conditions":{"ref_name":{"exclude":[],"include":["refs/heads/next","refs/heads/staging","refs/heads/main"]}},"rules":[{"type":"deletion"},{"type":"non_fast_forward"}],"node_id":"RRS_lACqUmVwb3NpdG9yec4wBl2azgGC_B8","created_at":"2026-10-18T18:50:39.563-04:00","updated_at":"2026-11-18T03:26:43.751-05:00","bypass_actors":[],"current_user_can_bypass":"never","_links":{"self":{"href":"https://api.github.com/repos/north-foster-farm/north-foster-farm/rulesets/25361439"},"html":{"href":"https://github.com/north-foster-farm/north-foster-farm/rules/25361439"}}}
 }

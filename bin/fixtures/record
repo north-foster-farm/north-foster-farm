@@ -1140,7 +1140,7 @@ if [ "$FAILED" -gt 0 ]; then
 fi
 echo
 echo "Scrubbing them into test/fixtures/ ..."
-"$HERE/scrub"
+"$HERE/scrub" --cases
 echo
 echo "Hands-on, for James (PayPal and Venmo need a buyer's approval in a"
 echo "browser, so they are not scripted): see test/fixtures/README.md,"

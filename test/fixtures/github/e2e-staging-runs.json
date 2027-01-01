@@ -1,5 +1,10 @@
 {
-  "_source": "Run 40600000002 (failed) and its jobs are RECORDED from GitHub on 2026-10-28 by the coordinator: GET /repos/north-foster-farm/north-foster-farm/actions/runs/40608586178 and its /jobs, the full staging run on ccf8ab9f, trimmed to the fields bin/promote.mjs reads and their neighbors, with the run and job ids replaced by the placeholders the tests name. Runs 40600000001 (passed) and 40600000003 (stood down) stay shaped by cloud-502 after GitHub's REST reference, because no full staging run had yet passed or stood down to record: replace each with a recording once one exists. Tests rewrite head_sha.",
+  "_source": {
+    "service": "github",
+    "recorded": "2026-10-28",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
+    "by": "Run 40600000002 (failed) and its jobs are RECORDED from GitHub on 2026-10-28 by the coordinator: GET /repos/north-foster-farm/north-foster-farm/actions/runs/40608586178 and its /jobs, the full staging run on ccf8ab9f, trimmed to the fields bin/promote.mjs reads and their neighbors, with the run and job ids replaced by the placeholders the tests name. Runs 40600000001 (passed) and 40600000003 (stood down) stay shaped by cloud-502 after GitHub's REST reference, because no full staging run had yet passed or stood down to record: replace each with a recording once one exists. Tests rewrite head_sha."
+  },
   "runs": {
     "total_count": 3,
     "workflow_runs": [

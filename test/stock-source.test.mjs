@@ -1,7 +1,7 @@
 // Staging's stock read from production's public /api/stock, and the
 // pinned SKUs (#453). Production's answer is replayed from
 // test/fixtures/stock/production-api-stock.json, recorded by the
-// coordinator on 2026-10-28 (its `_source` says how).
+// coordinator on 2026-10-27 (its `_source` says how).
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

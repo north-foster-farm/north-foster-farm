@@ -1,0 +1,246 @@
+#!/usr/bin/env node
+// What `npm test` runs first (#1062, the 14-day rule). It prints one
+// line: how many fixtures are 14 days old or more and how many of those
+// a re-record would refresh. In CI it writes the whole list to the job
+// summary (GITHUB_STEP_SUMMARY), and bin/fixtures/age lists it anywhere.
+//
+// Without NFF_FIXTURES_ENV, which is every lane and the cloud, that is
+// all it does: it never records and never fails for age. With it set to
+// the path of the recorder's env file, it prints the list, and any
+// stale fixture routed `record` means one full run of
+// bin/fixtures/record (or of NFF_FIXTURES_RECORDER) into a scratch
+// folder. If the recorder passed, no fixture's shape changed and the
+// scrub left nothing to review, the new ones replace the old and the
+// tests start. Otherwise it says why, names the fixtures (never a
+// value), touches no fixture, and exits 1. Only the recorder opens the
+// env file: this script passes on its path.
+
+import { spawnSync } from "node:child_process";
+import {
+  appendFileSync, cpSync, existsSync, mkdtempSync, readFileSync, rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+import {
+  STALE_DAYS, cell, fixturesDir, jsonPaths, line, listing, plain,
+} from "./age";
+import { notePhrases, toReview } from "./scrub";
+
+const RECORD = fileURLToPath(new URL("record", import.meta.url));
+
+// A value's shape: the set of its types, with an object's keys and an
+// array's element shape (the union of its elements', null when empty).
+// Values never count, an array's length among them.
+const merge = (a, b) => {
+  if (!a || !b) return a || b;
+  const out = { ...a, ...b };
+
+  if (a.object && b.object) {
+    const keys = new Set([...Object.keys(a.object), ...Object.keys(b.object)]);
+
+    out.object = Object.fromEntries([...keys]
+      .map((key) => [key, merge(a.object[key], b.object[key])]));
+  }
+  if ("array" in a && "array" in b) out.array = merge(a.array, b.array);
+
+  return out;
+};
+
+const shapeOf = (value) => {
+  if (value === null) return { null: true };
+  if (Array.isArray(value)) {
+    return { array: value.map(shapeOf).reduce(merge, null) };
+  }
+  if (typeof value === "object") {
+    return { object: Object.fromEntries(Object.entries(value)
+      .map(([key, item]) => [key, shapeOf(item)])) };
+  }
+
+  return { [typeof value]: true };
+};
+
+const at = (path, key) => (path ? `${path}.${key}` : key);
+const named = (path) => plain(path || "the root");
+const types = (shape) => Object.keys(shape).sort().join(" or ");
+
+// The differences between two shapes, as "field path: what changed".
+const differences = (old, now, path = "") => {
+  if (types(old) !== types(now)) {
+    return [`${named(path)}: was ${types(old)}, now ${types(now)}`];
+  }
+  const found = [];
+
+  if (old.object) {
+    for (const key of Object.keys(old.object)) {
+      found.push(...(key in now.object
+        ? differences(old.object[key], now.object[key], at(path, key))
+        : [`${named(at(path, key))}: removed`]));
+    }
+    for (const key of Object.keys(now.object)) {
+      if (!(key in old.object)) found.push(`${named(at(path, key))}: added`);
+    }
+  }
+  if (old.array && now.array) {
+    found.push(...differences(old.array, now.array, `${path}[]`));
+  }
+
+  return found;
+};
+
+const read = (file) => JSON.parse(readFileSync(file, "utf8"));
+
+// A fixture's shape, its _source aside (ours, not the vendor's).
+const bodyShape = (json) => {
+  if (json && typeof json === "object" && !Array.isArray(json)) {
+    const body = { ...json };
+
+    delete body._source;
+
+    return shapeOf(body);
+  }
+
+  return shapeOf(json);
+};
+
+// Each re-recorded fixture whose shape is not the old one's.
+const shapeChanges = (dir, fresh) => jsonPaths(fresh)
+  .filter((path) => existsSync(join(dir, path)))
+  .flatMap((path) => differences(bodyShape(read(join(dir, path))),
+    bodyShape(read(join(fresh, path))))
+    .map((change) => `  ${plain(path)}: ${change}`));
+
+// The strings the scrub left to review -> { count, paths } (fixture
+// paths only, never a value).
+// A note's text come back under another key, in any fixture of the
+// recording, counts as the scrub's review counts it.
+const uncleared = (fresh) => {
+  const made = jsonPaths(fresh).map((path) => [path, read(join(fresh, path))]);
+  const phrases = notePhrases(made.map(([, json]) => json));
+  const held = made.map(([path, json]) => [path,
+    toReview(json, phrases).length])
+    .filter(([, count]) => count);
+
+  return {
+    count: held.reduce((sum, [, count]) => sum + count, 0),
+    paths: held.map(([path]) => plain(path)),
+  };
+};
+
+const summarize = (listed) => {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+
+  if (!file || !listed.length) return;
+  const rows = listed.map(({ path, route, age, orphan }) =>
+    `| ${cell(path)} | ${route ? cell(route) : "no route"}`
+    + ` | ${age ?? "no date"} | ${orphan ? "none" : ""} |`);
+
+  try {
+    appendFileSync(file, [
+      `### Fixtures ${STALE_DAYS} days old or more`, "",
+      "| Fixture | Route | Days old | Recorder case |",
+      "| --- | --- | --- | --- |", ...rows, "", "",
+    ].join("\n"));
+  } catch (error) {
+    console.log(`The job summary could not be written (${error.code
+      || "error"}); the run goes on.`);
+  }
+};
+
+// The one line: what the summary lists, counted, in words true at 1.
+const counted = (list, due) => {
+  const stale = list.filter((entry) => entry.stale).length;
+  const orphans = list.filter((entry) => entry.orphan).length;
+  const listed = list.filter((entry) => entry.stale || entry.orphan).length;
+  const parts = [
+    ...(stale ? [`${stale} ${stale === 1 ? "is" : "are"} ${STALE_DAYS}`
+      + ` days old or more, of which a re-record would refresh ${due}`] : []),
+    ...(orphans ? [`${orphans} ${orphans === 1 ? "has" : "have"} no`
+      + " recorder case"] : []),
+  ];
+
+  return listed ? `Fixtures: ${parts.join(", and ")}. bin/fixtures/age`
+    + ` lists ${listed === 1 ? "it" : "them"}.`
+    : `Fixtures: none are ${STALE_DAYS} days old or more, and each Square`
+      + " fixture has a recorder case.";
+};
+
+// Why a recording into fresh may not replace the fixtures in dir, as
+// lines; none when it may.
+const refusals = (dir, fresh) => {
+  const changes = shapeChanges(dir, fresh);
+  const { count, paths } = uncleared(fresh);
+
+  return [
+    ...(changes.length ? ["A re-recording changed these shapes:",
+      ...changes] : []),
+    ...(count ? [`The scrub left ${count} strings to review, in`
+      + ` ${paths.join(", ")}. Add a scrub rule for each.`] : []),
+  ];
+};
+
+// One full recording into a scratch folder -> 0 when the fixtures were
+// refreshed, 1 when they were left as they were.
+const rerecord = (dir, envFile, due) => {
+  const fresh = mkdtempSync(join(tmpdir(), "fixtures-fresh-"));
+  const recorder = process.env.NFF_FIXTURES_RECORDER || RECORD;
+
+  console.log(`Re-recording: ${due} fixtures routed record are`
+    + ` ${STALE_DAYS} days old or more.`);
+  try {
+    const ran = spawnSync(recorder, [envFile], {
+      stdio: "inherit", env: { ...process.env, NFF_FIXTURES_DIR: fresh },
+    });
+
+    if (ran.status !== 0) {
+      const how = ran.error?.code || ran.signal || `exit ${ran.status}`;
+
+      console.error(`The recorder failed (${how}). No fixture changed.`);
+      return 1;
+    }
+    const refused = refusals(dir, fresh);
+
+    if (refused.length) {
+      console.error([...refused, "No fixture changed."].join("\n"));
+      return 1;
+    }
+    cpSync(fresh, dir, { recursive: true });
+    console.log("Fixtures refreshed; every shape held.");
+
+    return 0;
+  } finally {
+    rmSync(fresh, { recursive: true, force: true });
+  }
+};
+
+const main = () => {
+  const dir = fixturesDir();
+  let list;
+
+  try {
+    list = listing(dir);
+  } catch (error) {
+    console.error(`bin/fixtures/pretest: ${error.message}`);
+    return 1;
+  }
+  const envFile = process.env.NFF_FIXTURES_ENV;
+  const listed = list.filter((entry) => entry.stale || entry.orphan);
+  const due = list.filter((entry) => entry.stale && !entry.orphan
+    && entry.route === "record").length;
+
+  if (!envFile) {
+    console.log(counted(list, due));
+    summarize(listed);
+    return 0;
+  }
+  for (const entry of listed) console.log(line(entry));
+  console.log(counted(list, due));
+  summarize(listed);
+
+  return due ? rerecord(dir, envFile, due) : 0;
+};
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = main();
+}

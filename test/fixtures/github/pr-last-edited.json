@@ -1,6 +1,7 @@
 {
   "_source": {
     "recorded": "2026-11-20",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
     "by": "the e2e-cmd lane, with gh, read-only, for #693",
     "requests": [
       "POST graphql: query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){number lastEditedAt}}} with north-foster-farm/north-foster-farm, 696",

@@ -84,6 +84,12 @@ const NOT_TEXT = new Set(["path", "href"]);
 const COMPANY = JSON.parse(readFileSync(
   new URL("../../data/company.json", import.meta.url), "utf8")).name;
 
+// The buying groups' keys (data/groups.json), which an order's metadata
+// names.
+const GROUP_KEYS = new Set(JSON.parse(readFileSync(
+  new URL("../../data/groups.json", import.meta.url), "utf8")).groups
+  .map((group) => group.key));
+
 // Keys that hold a secret or a one-off string: each distinct value gets
 // the next number of its kind.
 const NUMBERED = [
@@ -234,7 +240,20 @@ const SAFE_PATHS = [
   // one.
   [/(^|\.)(purchase_units\.description|note_to_payer)$/,
     (value) => companyOrder.test(value)],
+  // The recorder's own Venmo stand-ins (FIXTURE-VENMO-1), as an
+  // external tender's or payment's source (#1062, criterion 24).
+  [/(^|\.)(other_details|external_details)\.source_id$/,
+    (value) => /^FIXTURE-[A-Z]+-\d+$/.test(value)],
+  // A buying group's key, as our code writes it into an order.
+  [/(^|\.)metadata\.group$/, (value) => GROUP_KEYS.has(value)],
+  // A catalog variation's name as the sandbox's are: one plain word of
+  // lowercase letters ("each"), never a name, a street or a number.
+  [/(^|\.)variation_name$/, (value) => /^[a-z]+$/.test(value)],
 ];
+
+// An address at example.com, the reserved domain: the recorder's own
+// (fixture..<run>@example.com) or a scrubbed placeholder.
+const EXAMPLE_ADDRESS = /^[^@\s]+@example\.com$/;
 const safeAt = (keys, value) => {
   const path = keys.join(".");
 
@@ -422,6 +441,19 @@ const fileName = (name, request) => {
 
   return [parts[1], method, ...words, parts[2]].filter(Boolean).join("-");
 };
+
+// How a fixture is refreshed (#1062): `record`, by bin/fixtures/record,
+// or `hand: <why>`. PayPal's need a buyer to approve in a browser.
+const PAYPAL_ROUTE = "hand: README, Still to record by hand, step 1"
+  + " (a buyer approves in a browser)";
+const routeOf = (file) => (file.service === "paypal" ? PAYPAL_ROUTE
+  : "record");
+
+// The list of what the recorder makes, which bin/fixtures/age reads to
+// flag a Square fixture no recorder case makes.
+const CASES = "recorder-cases.txt";
+const CASES_HEAD = "# The fixtures bin/fixtures/record makes, written by"
+  + " bin/fixtures/scrub --cases\n# at the end of each recording.\n";
 
 // -> the envelopes' scrubbed fixtures, [{ service, name, json, review }].
 // Each file: { name, service, status, request, response, recorded }.
@@ -651,6 +683,7 @@ export const scrubAll = (files) => {
           service: file.service,
           environment: environment(file),
           recorded: file.recorded,
+          route: routeOf(file),
           ...(version ? { squareVersion: version } : {}),
           by: "bin/fixtures/record, scrubbed by bin/fixtures/scrub",
         },
@@ -698,6 +731,7 @@ const review = (side, root, noteWords) => {
     if (!echo && (keepValue(value) || PLACEHOLDER.test(value)
       || ENUM.test(value) || TIME.test(value) || NUMBER.test(value)
       || SQUARE_URL.test(value) || SAFE_KEYS.has(key) || isPlaceholder(value)
+      || EXAMPLE_ADDRESS.test(value)
       || safeAt([root, ...keys], value)
       // A link in one of PayPal's own forms, every id in it swapped.
       || (key === "href" && paypalLink(value)))) {
@@ -711,10 +745,91 @@ const review = (side, root, noteWords) => {
   return found;
 };
 
+// Keys whose text someone typed: an order's, a delivery's or a pickup's
+// note, a payment's, and PayPal's note to the payer.
+const NOTE_KEY = /^note(_to_payer)?$/;
+// How many words of a note, from its start or its end, make an echo of
+// it cut short. Our own note text sits in other fields in shorter runs
+// (a product's name, the farm's name), and four words or more of a note
+// sit nowhere else in a recording (2026-12-16).
+const ECHO_WORDS = 4;
+
+const wordsOf = (text) => text.toLowerCase().split(/\s+/).filter(Boolean);
+
+// The runs of words that mark a note's echo, from every note in a
+// recording's scrubbed fixtures: each note's first and last ECHO_WORDS
+// words, or the whole note when it is shorter. The scrub's own fixed
+// text and placeholders are nobody's note.
+export const notePhrases = (fixtures) => {
+  const phrases = new Set();
+
+  for (const json of fixtures) {
+    walk(json && typeof json === "object" ? { ...json, _source: null } : {},
+      (value, keys) => {
+        if (typeof value === "string" && NOTE_KEY.test(leafKey(keys))
+          && !isPlaceholder(value) && !companyOrder.test(value)) {
+          const words = wordsOf(value);
+
+          if (words.length) {
+            phrases.add(words.slice(0, ECHO_WORDS).join(" "));
+            phrases.add(words.slice(-ECHO_WORDS).join(" "));
+          }
+        }
+
+        return value;
+      });
+  }
+
+  return [...phrases];
+};
+
+// The paths of free text, under any key but a note's, that holds one of
+// the phrases: a note come back whole or cut short.
+const echoes = (side, phrases) => {
+  const found = [];
+
+  walk(side, (value, keys) => {
+    const key = leafKey(keys);
+
+    if (typeof value === "string" && /\s/.test(value)
+      && !NOTE_KEY.test(key) && !NOT_TEXT.has(key) && !isPlaceholder(value)) {
+      const text = ` ${wordsOf(value).join(" ")} `;
+
+      if (phrases.some((phrase) => text.includes(` ${phrase} `))) {
+        found.push(keys.join("."));
+      }
+    }
+
+    return value;
+  });
+
+  return found;
+};
+
+// The paths of a scrubbed fixture's strings still to review, as main
+// lists them, for bin/fixtures/pretest to hold a re-recording to
+// (#1062): with notePhrases of the whole recording, also each echo of
+// a note. [] for anything that is not a fixture object.
+export const toReview = (json, phrases = []) => {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return [];
+  const request = json.request || {};
+  const side = (part, root) => [...new Set([
+    ...review(part, root), ...echoes(part, phrases),
+  ])];
+
+  return [
+    ...side(json.response, "response"),
+    ...side(request, "request").map((path) => `request.${path}`),
+    ...(pathLeft(request.path) ? ["request.path"] : []),
+  ];
+};
+
 const main = async () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const raw = join(root, ".ignored", "fixtures-raw");
-  const out = join(root, "test", "fixtures");
+  // NFF_FIXTURES_DIR: where bin/fixtures/pretest takes a re-recording,
+  // to hold its shape to the old one's before any fixture is touched.
+  const out = process.env.NFF_FIXTURES_DIR || join(root, "test", "fixtures");
   const strict = process.argv.includes("--strict");
 
   if (!existsSync(raw)) {
@@ -748,6 +863,14 @@ const main = async () => {
       console.log(`    to review: ${path}`);
       listed += 1;
     }
+  }
+  // Only after a whole recording, which bin/fixtures/record passes: a
+  // scrub of PayPal's pulled records alone would list none of Square's.
+  if (process.argv.includes("--cases")) {
+    const cases = made.filter(({ json }) => json._source.route === "record")
+      .map(({ service, name }) => `${service}/${name}.json`).sort();
+
+    writeFileSync(join(out, CASES), `${CASES_HEAD}${cases.join("\n")}\n`);
   }
   console.log(`${made.length} fixtures written; ${listed} strings to review.`);
   if (strict && listed) process.exit(1);

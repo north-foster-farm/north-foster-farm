@@ -1,5 +1,10 @@
 {
-  "_source": "RECORDED from GitHub on 2026-11-18 by the e2e-cmd-tests lane with gh 2.104.0, for #623. Read-only requests only. run and jobs: gh api repos/north-foster-farm/north-foster-farm/actions/runs/44273965134 and its /jobs?per_page=100 (the run bin/nff e2e lost its verdict on: failed, lane/picker-out). The failed shard's log, gh api --allow-escape-sequences repos/north-foster-farm/north-foster-farm/actions/jobs/134697325837/logs, is e2e-verdict-escapes.txt beside this file, byte for byte. escapeRefusal: the same request without --allow-escape-sequences. notFound: gh api repos/north-foster-farm/north-foster-farm/actions/runs/1 (no such run; gh api -i showed HTTP/2.0 404). unreachable: gh api for the run with HTTPS_PROXY set to a closed local port, a failed answer that is not a 404. Scrubbed: the actor's login and the commit's author and committer. Otherwise as GitHub and gh sent them.",
+  "_source": {
+    "service": "github",
+    "recorded": "2026-11-18",
+    "route": "hand: README, GitHub (read with gh api, as by says)",
+    "by": "RECORDED from GitHub on 2026-11-18 by the e2e-cmd-tests lane with gh 2.104.0, for #623. Read-only requests only. run and jobs: gh api repos/north-foster-farm/north-foster-farm/actions/runs/44273965134 and its /jobs?per_page=100 (the run bin/nff e2e lost its verdict on: failed, lane/picker-out). The failed shard's log, gh api --allow-escape-sequences repos/north-foster-farm/north-foster-farm/actions/jobs/134697325837/logs, is e2e-verdict-escapes.txt beside this file, byte for byte. escapeRefusal: the same request without --allow-escape-sequences. notFound: gh api repos/north-foster-farm/north-foster-farm/actions/runs/1 (no such run; gh api -i showed HTTP/2.0 404). unreachable: gh api for the run with HTTPS_PROXY set to a closed local port, a failed answer that is not a 404. Scrubbed: the actor's login and the commit's author and committer. Otherwise as GitHub and gh sent them."
+  },
   "run": {
     "id": 44273965134,
     "name": "E2E",

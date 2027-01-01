@@ -26,12 +26,53 @@ holds no Resend key by design, so by default it skips that.
 lists the paths of any strings that no rule covers and that do not look
 harmless; add a rule for each, never edit a fixture by hand.
 
+## The 14-day rule
+
+Every fixture's `_source` holds `recorded`, the date of its answer,
+and `route`: `record` when `bin/fixtures/record` makes it, or
+`hand: <the step or reason>` when a person must. `npm test` runs
+`bin/fixtures/pretest` first, which prints one line counting the
+fixtures 14 days old or more, those a re-record would refresh, and
+the Square fixtures with no recorder case. CI's job summary lists
+them all (`recorder-cases.txt`, which the recorder writes, names the
+cases). `bin/fixtures/age` lists every fixture with its route
+and age (`--json` for a list), and always exits 0. Neither fails for
+age, though both refuse a malformed `NFF_FIXTURES_TODAY`.
+
+On the Mac, `NFF_FIXTURES_ENV=<the recorder's env file> npm test`
+prints the list and re-records too: any stale `record` fixture means
+one full run of the recorder into a scratch folder. The new fixtures
+replace the old, and the tests run, only if the recorder passed, every
+fixture kept its shape (the same keys and types; values and array
+lengths do not count), and the scrub left no string to review. If not,
+the run names the fixtures, and each changed shape's field path, never
+a value, and stops with no fixture touched. Only the recorder reads
+the env file.
+
+The review clears four kinds of string the recorder's fixtures hold
+(2026-12-16): a `FIXTURE-` Venmo stand-in as a tender's or payment's
+`source_id`, an address at `example.com`, a `metadata.group` that is a
+key in `data/groups.json`, and a catalog `variation_name` of one
+lowercase word (`each`). Anything else of those kinds is still listed.
+The re-record's check also lists any free text, under a key other
+than a note's, that holds a note's first or last four words (or the
+whole of a shorter note) from any fixture of the same recording: a
+typed note come back whole or cut short.
+
+Where a fixture's `_source` was a note (under `github/`, `netlify/`,
+`resend/` and `stock/`, `square/inventory-counts-hidden` and
+`paypal/refund-422-insufficient-funds`), the note is now `_source.by`
+and the date is that of the commit that added the file (2026-12-15).
+`netlify/redeploy.json` is shaped, never recorded. PayPal's are routed
+by hand (step 1 below).
+
 ## What a file holds
 
 ```json
 {
   "_source": { "service": "square", "environment": "sandbox",
-    "recorded": "2026-10-26", "squareVersion": "2026-09-16", "by": "..." },
+    "recorded": "2026-10-26", "route": "record",
+    "squareVersion": "2026-09-16", "by": "..." },
   "status": 200,
   "request": { "method": "POST", "path": "/v2/payments",
     "headers": {}, "body": {} },

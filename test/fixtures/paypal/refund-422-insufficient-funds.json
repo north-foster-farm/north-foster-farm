@@ -1,5 +1,10 @@
 {
-  "_source": "PayPal live, POST /v2/payments/captures/<CAPTURE_ID>/refund, a refused Venmo refund from bin/nff orders refund, posted by James on 2026-10-27 for #490 (issue comment). The capture id was replaced; the body is as PayPal answered.",
+  "_source": {
+    "service": "paypal",
+    "recorded": "2026-10-27",
+    "route": "hand: a refused Venmo refund James made from bin/nff",
+    "by": "PayPal live, POST /v2/payments/captures/<CAPTURE_ID>/refund, a refused Venmo refund from bin/nff orders refund, posted by James on 2026-10-27 for #490 (issue comment). The capture id was replaced; the body is as PayPal answered."
+  },
   "_shows": "A refund PayPal refuses answers 422 with the reason in details[0].issue and details[0].description, which the CLI prints (lib/paypal.mjs, describeError).",
   "status": 422,
   "path": "/v2/payments/captures/<CAPTURE_ID>/refund",

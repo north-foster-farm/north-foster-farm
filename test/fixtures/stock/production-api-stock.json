@@ -1,5 +1,10 @@
 {
-  "_source": "Recorded 2026-10-28 by the coordinator: GET https://www.northfosterfarm.com/api/stock on production, the public answer the live order page reads (status 200, content-type application/json, cache-control no-store). For #453: staging maps these items onto its catalog by SKU. Counts are as they stood then; tests may change quantities but keep the shape.",
+  "_source": {
+    "service": "stock",
+    "recorded": "2026-10-27",
+    "route": "hand: production's public /api/stock, read once",
+    "by": "Recorded 2026-10-27 by the coordinator: GET https://www.northfosterfarm.com/api/stock on production, the public answer the live order page reads (status 200, content-type application/json, cache-control no-store). For #453: staging maps these items onto its catalog by SKU. Counts are as they stood then; tests may change quantities but keep the shape."
+  },
   "request": {
     "method": "GET",
     "url": "https://www.northfosterfarm.com/api/stock"
