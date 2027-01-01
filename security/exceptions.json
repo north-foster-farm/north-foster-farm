@@ -1,10 +1,1 @@
-[
-  {
-    "package": "minimatch",
-    "advisory": "GHSA-p9q2-3w37-w9wr",
-    "why": "minimatch 11.0.25 is the lowest version that fixes it, but it was published 2026-12-25 21:29 UTC and check:supply holds it until 2027-01-01 21:29 UTC (the 7-day cooldown), so the lockfile cannot take it yet. Later versions are younger still. 11.0.25 also requires @isaacs/nonrecursive-glob-match 1.1.13, which the cooldown holds until 2027-01-01 17:58 UTC.",
-    "exposure": "Development only: minimatch is reached only through ESLint, which runs in development and CI on patterns from this repository's own configuration and commands. Nothing shipped to the browser or the Netlify functions uses it, and no customer or request input reaches it.",
-    "plan": "Update minimatch to 11.0.25 once it clears the cooldown, on or after 2027-01-02, and delete this exception in the same change.",
-    "reraisedFor": "11.0.25"
-  }
-]
+[]
